@@ -91,9 +91,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   if (!config) return { ok: false, errors };
 
   const isTest = process.env.BILLING_TEST !== "false";
-  const subscribed = body.goLive
-    ? (await billing.check({ plans: [PLAN.name], isTest })).hasActivePayment
-    : false;
+  let subscribed = false;
+  try {
+    if (body.goLive) subscribed = (await billing.check({ plans: [PLAN.name], isTest })).hasActivePayment;
+  } catch (e) {
+    return billingFailure(e);
+  }
 
   try {
     const staff = sessionToken?.sub ? BigInt(sessionToken.sub) : null;
@@ -107,18 +110,38 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 
   if (body.goLive) {
     if (!subscribed) {
-      // Sends the merchant to Shopify's approval page; they come back to ?activate=1.
-      await billing.request({
-        plan: PLAN.name,
-        isTest,
-        returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/setup?activate=1`,
-      });
+      // Sends the merchant to Shopify's approval page (thrown as a redirect Response);
+      // they come back to ?activate=1.
+      try {
+        await billing.request({
+          plan: PLAN.name,
+          isTest,
+          returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/setup?activate=1`,
+        });
+      } catch (e) {
+        if (e instanceof Response) throw e;
+        return billingFailure(e);
+      }
     }
     await syncSubscription(admin, ctx.shopId);
     throw redirect("/app?live=1");
   }
   return { ok: true, errors: {} as Record<string, string> };
 };
+
+/** Shopify refused to start billing: keep the merchant on the page with a clear message. */
+function billingFailure(e: unknown) {
+  const detail =
+    (e as { errorData?: { message?: string }[] })?.errorData?.map((d) => d.message).join(" ") ||
+    (e instanceof Error ? e.message : String(e));
+  console.error("[trimmings] billing request failed", detail);
+  return {
+    ok: false,
+    errors: {
+      form: "Shopify couldn't start the plan approval, so your upsell isn't live yet. Please try again, or contact us if it keeps happening.",
+    } as Record<string, string>,
+  };
+}
 
 type Step = 1 | 2 | 3;
 const STEP_NAMES: Record<Step, string> = { 1: "Pick products", 2: "Choose a style", 3: "Go live" };

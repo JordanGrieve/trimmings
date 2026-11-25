@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
@@ -17,6 +17,7 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
+import { isKnownDrawerTheme } from "../lib/theme-support";
 import type { loader as previewLoader } from "./app.preview-products";
 
 // Extension handles, from extensions/trimmings-cart/blocks/<handle>.liquid
@@ -47,7 +48,22 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     );
   }
 
+  // Published theme, for the placement step.
+  let theme: { name: string; supported: boolean } | null = null;
+  try {
+    const res = await admin.graphql(
+      `#graphql
+      query TrimmingsMainTheme { themes(first: 1, roles: [MAIN]) { nodes { name } } }`,
+    );
+    const json = (await res.json()) as { data?: { themes: { nodes: { name: string }[] } } };
+    const name = json.data?.themes.nodes[0]?.name;
+    if (name) theme = { name, supported: isKnownDrawerTheme(name) };
+  } catch {
+    theme = null;
+  }
+
   return {
+    theme,
     config: ctx.config,
     isNew: ctx.isNew,
     titles,
@@ -106,6 +122,31 @@ export default function Setup() {
   useEffect(() => {
     if (fetcher.data?.ok) shopify.toast.show("Saved");
   }, [fetcher.data, shopify]);
+
+  // Is the drawer embed switched on and the cart-page block added? Re-checked when the
+  // merchant comes back from the theme editor tab.
+  const [placement, setPlacement] = useState<{ embed: boolean; block: boolean } | null>(null);
+  const checkPlacement = useCallback(async () => {
+    try {
+      const exts = await shopify.app.extensions();
+      const acts = exts
+        .filter((e) => e.type === "theme_app_extension")
+        .flatMap((e) => (e.activations ?? []) as { handle?: string; status?: string }[]);
+      const on = (h: string) => acts.some((a) => a.handle === h && a.status === "active");
+      setPlacement({ embed: on(EMBED_HANDLE), block: on(CART_BLOCK_HANDLE) });
+    } catch {
+      setPlacement(null);
+    }
+  }, [shopify]);
+  useEffect(() => {
+    if (step !== 3) return;
+    const first = setTimeout(checkPlacement, 0);
+    window.addEventListener("focus", checkPlacement);
+    return () => {
+      clearTimeout(first);
+      window.removeEventListener("focus", checkPlacement);
+    };
+  }, [step, checkPlacement]);
 
   const update = (patch: Partial<UpsellConfig>) => setConfig((c) => ({ ...c, ...patch }));
 
@@ -307,14 +348,39 @@ export default function Setup() {
               Two one-click steps in your theme editor. Each opens in a new tab;
               click <s-text type="strong">Save</s-text> there, then come back.
             </s-paragraph>
-            <s-stack direction="inline" gap="base">
-              <s-button href={embedLink} target="_blank">
-                1. Turn on Trimmings (cart drawer)
-              </s-button>
-              <s-button href={blockLink} target="_blank">
-                2. Add to cart page
-              </s-button>
+            <s-stack direction="block" gap="small-200">
+              <s-stack direction="inline" gap="base">
+                <s-button href={embedLink} target="_blank">
+                  1. Turn on Trimmings (cart drawer)
+                </s-button>
+                <PlacementBadge on={placement?.embed} />
+              </s-stack>
+              <s-stack direction="inline" gap="base">
+                <s-button href={blockLink} target="_blank">
+                  2. Add to cart page
+                </s-button>
+                <PlacementBadge on={placement?.block} />
+              </s-stack>
             </s-stack>
+
+            {data.theme && (
+              <s-banner
+                tone={data.theme.supported ? "success" : "warning"}
+                heading={
+                  data.theme.supported
+                    ? `Your theme (${data.theme.name}) is supported`
+                    : `We haven't tested your theme (${data.theme.name}) yet`
+                }
+              >
+                {!data.theme.supported && (
+                  <s-paragraph>
+                    We&apos;ll still try to find your cart drawer automatically.
+                    Use &ldquo;Open my store to check&rdquo; below. If we
+                    can&apos;t find it, the upsell still shows on your cart page.
+                  </s-paragraph>
+                )}
+              </s-banner>
+            )}
 
             <s-heading>How should we place it in your cart drawer?</s-heading>
             <s-stack direction="inline" gap="small-200">
@@ -385,3 +451,12 @@ export default function Setup() {
 export const headers: HeadersFunction = (headersArgs) => {
   return boundary.headers(headersArgs);
 };
+
+function PlacementBadge({ on }: { on: boolean | undefined }) {
+  if (on === undefined) return <s-text color="subdued">Checking…</s-text>;
+  return on ? (
+    <s-badge tone="success">✓ Done</s-badge>
+  ) : (
+    <s-badge tone="warning">Not done yet</s-badge>
+  );
+}

@@ -1,0 +1,33 @@
+name: Trimmings CI
+
+on:
+  push:
+    paths: ["trimmings/**", ".github/workflows/trimmings-ci.yml"]
+  pull_request:
+    paths: ["trimmings/**", ".github/workflows/trimmings-ci.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: trimmings
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: trimmings/package-lock.json
+      - run: npm ci
+      - run: npx prisma generate && npx prisma validate
+        env:
+          DATABASE_URL: postgresql://ci:ci@localhost/ci
+          DIRECT_DATABASE_URL: postgresql://ci:ci@localhost/ci
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build

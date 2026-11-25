@@ -48,6 +48,17 @@ Then run `npx prisma migrate deploy`. The migration grants `app_rw` access when 
 npm run typecheck && npm run lint && npm test && npm run build
 ```
 
+## Done so far
+
+- **Durable job queue** in Postgres (pg-boss), with retries, a nightly reconcile of the last 48 hours of orders, and a daily best-seller refresh.
+- **Encrypted store tokens** (AES-256-GCM, bound to each shop, with key rotation).
+- **Row-level security tested** against the real migrations, using non-superuser roles (PGlite).
+- **Admin preview** runs the storefront's own JS/CSS with the merchant's real products.
+- **Go live step:**
+  - live status of the drawer embed and cart-page block (`shopify.app.extensions()`);
+  - whether the published theme is one we've mapped.
+- **CI** on every push: `.github/workflows/trimmings-ci.yml`.
+
 ## Before launch (not built yet)
 
 1. **Spikes on a dev store**, in this order:
@@ -57,14 +68,8 @@ npm run typecheck && npm run lint && npm test && npm run build
    4. `Shopify.actions.updateCart` works as written in `trimmings.js`.
    5. Refund amounts on tax-inclusive shops are right.
 2. **Drawer registry:** confirm the selectors in `trimmings.js` for Dawn, Horizon and the top paid themes.
-3. **Billing:** choose App Pricing (App Events API) or the legacy Billing API with a cap (see the docs), then build the usage ledger.
-4. **Reliability:**
-   - Move webhook processing from in-process to a durable Postgres queue (pg-boss).
-   - Add a nightly reconcile job.
-5. **Security:** replace the template's plaintext `Session` table with encrypted token storage.
-6. **Preview:** render the admin preview from the same code as the storefront card, with the merchant's real products.
-7. **App submission:**
+3. **Billing (needs a decision):** choose App Pricing (App Events API) or the legacy Billing API with a cap, then build the usage ledger.
+4. **App submission:**
    - Request protected customer data Level 1.
    - Add an IP allowlist.
-   - `[network_access]` is already declared in `shopify.app.toml`.
    - Work through `../docs/app-review-checklist.md`.

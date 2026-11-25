@@ -17,6 +17,7 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
+import type { loader as previewLoader } from "./app.preview-products";
 
 // Extension handles, from extensions/trimmings-cart/blocks/<handle>.liquid
 const EMBED_HANDLE = "trimmings-embed";
@@ -84,7 +85,22 @@ export default function Setup() {
   const [step, setStep] = useState<Step>(1);
   const [config, setConfig] = useState<UpsellConfig>(data.config);
   const [titles, setTitles] = useState<Record<string, string>>(data.titles);
+  const preview = useFetcher<typeof previewLoader>();
+  const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const errors = fetcher.data?.errors ?? {};
+
+  // Load the merchant's real products into the preview whenever the source changes.
+  const sourceKey = JSON.stringify(config.source);
+  useEffect(() => {
+    const q = new URLSearchParams();
+    if (config.source.mode === "collection" && config.source.collectionId) {
+      q.set("collectionId", config.source.collectionId);
+    } else {
+      config.source.productIds.forEach((id) => q.append("productId", id));
+    }
+    if ([...q.keys()].length) preview.load(`/app/preview-products?${q}`);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sourceKey]);
   const saving = fetcher.state !== "idle";
 
   useEffect(() => {
@@ -254,7 +270,31 @@ export default function Setup() {
               </s-stack>
             </s-stack>
             <s-box padding="base" background="subdued" borderRadius="base">
-              <CardPreview config={config} />
+              <s-stack direction="block" gap="small-200">
+                <s-stack direction="inline" gap="small-200">
+                  <s-button
+                    variant={device === "mobile" ? "primary" : "secondary"}
+                    onClick={() => setDevice("mobile")}
+                  >
+                    Mobile drawer
+                  </s-button>
+                  <s-button
+                    variant={device === "desktop" ? "primary" : "secondary"}
+                    onClick={() => setDevice("desktop")}
+                  >
+                    Desktop drawer
+                  </s-button>
+                </s-stack>
+                <CardPreview
+                  config={config}
+                  products={preview.data?.products ?? []}
+                  device={device}
+                />
+                <s-text color="subdued">
+                  Runs the same code as your store. Your theme&apos;s fonts and
+                  colours are applied on the live store.
+                </s-text>
+              </s-stack>
             </s-box>
           </s-grid>
         </s-section>

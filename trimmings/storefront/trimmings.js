@@ -60,14 +60,35 @@
       .slice(0, max);
   }
 
+  /* One polite live region per page, so screen readers hear "Added ..." without
+   * focus moving. Visually hidden, outside our re-rendered card. */
+  function announce(msg) {
+    var r = document.getElementById("trimmings-status");
+    if (!r) {
+      r = el("p", "trimmings-vh");
+      r.id = "trimmings-status";
+      r.setAttribute("role", "status");
+      document.body.appendChild(r);
+    }
+    r.textContent = "";
+    setTimeout(function () { r.textContent = msg; }, 50);
+  }
+
+  function vh(text) { return el("span", "trimmings-vh", text); }
+
+  var uid = 0;
   function build(place) {
     var items = candidates(place);
     var wrap = el("section", "trimmings trimmings--" + (cfg.style || "row"));
     wrap.setAttribute("data-trimmings", place);
-    wrap.setAttribute("aria-label", cfg.heading || "Suggested products");
     if (!items.length) { wrap.hidden = true; return wrap; }
 
-    wrap.appendChild(el("h2", "trimmings__heading", cfg.heading || ""));
+    // In a drawer the theme's own title is usually an h2, so ours sits below it.
+    var h = el(place === "drawer" ? "h3" : "h2", "trimmings__heading", cfg.heading || "You may also like");
+    h.id = "trimmings-h-" + place + "-" + (++uid);
+    h.tabIndex = -1; // focus target if the list empties after an add
+    wrap.setAttribute("aria-labelledby", h.id);
+    wrap.appendChild(h);
     var list = el("ul", "trimmings__list");
     items.forEach(function (it) { list.appendChild(card(it)); });
     wrap.appendChild(list);
@@ -78,69 +99,118 @@
     var p = it.p, v = it.variants[0];
     var li = el("li", "trimmings__card");
     if (p.image) {
+      // Decorative: the product name is the link right next to it.
       var img = el("img", "trimmings__img");
-      img.src = p.image; img.alt = p.imageAlt || ""; img.loading = "lazy"; img.width = 120; img.height = 120;
+      img.src = p.image; img.alt = ""; img.loading = "lazy"; img.width = 120; img.height = 120;
       li.appendChild(img);
     }
     var info = el("div", "trimmings__info");
     var a = el("a", "trimmings__title", p.title); a.href = p.url;
     info.appendChild(a);
-    var price = el("div", "trimmings__price");
-    var now = el("span", "trimmings__now", v.price);
-    if (cfg.showCompareAt && v.compareAt) {
-      var was = el("s", "trimmings__was", v.compareAt);
-      was.setAttribute("aria-label", "Was " + v.compareAt);
-      price.appendChild(was);
+
+    var price = el("p", "trimmings__price");
+    function showPrice(x) {
+      price.textContent = "";
+      if (cfg.showCompareAt && x.compareAt) {
+        var was = el("s", "trimmings__was");
+        was.appendChild(vh("Original price "));
+        was.appendChild(document.createTextNode(x.compareAt));
+        price.appendChild(was);
+        price.appendChild(document.createTextNode(" "));
+        price.appendChild(vh("Sale price "));
+      }
+      price.appendChild(el("span", "trimmings__now", x.price));
     }
-    price.appendChild(now);
+    showPrice(v);
     info.appendChild(price);
 
     var select = null;
     if (it.variants.length > 1) {
+      var sid = "trimmings-v-" + p.id + "-" + (++uid);
+      var lab = el("label", "trimmings-vh", "Option for " + p.title);
+      lab.htmlFor = sid;
       select = el("select", "trimmings__variant");
-      select.setAttribute("aria-label", "Option for " + p.title);
+      select.id = sid;
       it.variants.forEach(function (x) {
         var o = el("option", null, x.title); o.value = x.id; select.appendChild(o);
       });
       select.addEventListener("change", function () {
         var x = it.variants.filter(function (y) { return String(y.id) === select.value; })[0];
-        if (x) now.textContent = x.price;
+        if (x) showPrice(x);
       });
+      info.appendChild(lab);
       info.appendChild(select);
     }
     li.appendChild(info);
 
+    // Visible text first, product name added for screen readers. Voice control
+    // users can say the visible word ("Add"); the accessible name starts with it.
     var btn = el("button", "trimmings__add trimmings__add--" + (cfg.buttonStyle || "outline"), cfg.buttonText || "Add");
     btn.type = "button";
-    btn.setAttribute("aria-label", (cfg.buttonText || "Add") + " " + p.title);
+    btn.appendChild(vh(" " + p.title));
     btn.addEventListener("click", function () {
-      add(select ? select.value : v.id, btn);
+      if (btn.getAttribute("aria-disabled") === "true") return;
+      add(select ? select.value : v.id, btn, p.title);
     });
     li.appendChild(btn);
     return li;
   }
 
-  function add(variantId, btn) {
-    btn.disabled = true;
+  /* Remember where keyboard focus was in our card so a re-render doesn't drop it
+   * back to the top of the page. */
+  var pendingFocus = null;
+  function rememberFocus(btn) {
+    var section = btn.closest("[data-trimmings]");
+    if (!section) return;
+    var cards = [].slice.call(section.querySelectorAll(".trimmings__card"));
+    pendingFocus = { where: section.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")) };
+  }
+  function restoreFocus() {
+    if (!pendingFocus) return;
+    var f = pendingFocus;
+    pendingFocus = null;
+    var section = document.querySelector("[data-trimmings='" + f.where + "']");
+    if (!section || section.hidden) return;
+    var btns = section.querySelectorAll(".trimmings__add");
+    var target = btns[Math.min(Math.max(f.index, 0), btns.length - 1)] || section.querySelector(".trimmings__heading");
+    if (target) target.focus();
+  }
+
+  function add(variantId, btn, title) {
+    btn.setAttribute("aria-disabled", "true");
+    btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
-    var done = function () { btn.disabled = false; refreshCart(); };
+    var hadFocus = function () { return document.activeElement === btn || btn.contains(document.activeElement); };
+    var ok = function () {
+      announce(title + " added to your cart.");
+      if (hadFocus()) rememberFocus(btn);
+      btn.removeAttribute("aria-disabled");
+      btn.classList.remove("is-busy");
+      refreshCart();
+    };
+    var fail = function () {
+      announce("Sorry, " + title + " could not be added. Please try again.");
+      btn.removeAttribute("aria-disabled");
+      btn.classList.remove("is-busy");
+    };
     var A = window.Shopify && Shopify.actions;
     if (A && typeof A.updateCart === "function") {
-      // Spike: confirm merchandiseId format and that the theme refreshes itself.
       A.updateCart(
         { lines: [{ merchandiseId: "gid://shopify/ProductVariant/" + variantId, quantity: 1, attributes: attrs }] },
         { event: { context: "dialog" } }
-      ).then(done, done);
+      ).then(function (r) { if (r && r.userErrors && r.userErrors.length) fail(); else ok(); }, fail);
       return;
     }
     fetch(ROOT + "cart/add.js", {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({ items: [{ id: Number(variantId), quantity: 1, properties: { _upsell: attrs[0].value } }] })
-    }).then(function () {
+    }).then(function (res) {
+      if (!res.ok) { fail(); return; }
+      announce(title + " added to your cart.");
       // No standard way to refresh an unknown theme's drawer: reload is ugly but correct.
       location.reload();
-    }, done);
+    }, fail);
   }
 
   function refreshCart() {
@@ -154,14 +224,36 @@
       .catch(function () { renderAll(); });
   }
 
+  /* Take the theme's own text and background colours from where the card sits, so
+   * the filled button is the theme's colours swapped: its contrast always equals
+   * the theme's body-text contrast, on light and dark themes alike. */
+  function solidBackground(node) {
+    for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+      var c = getComputedStyle(n).backgroundColor;
+      var m = c.match(/rgba?\(([^)]+)\)/);
+      if (m) {
+        var parts = m[1].split(/[ ,\/]+/).filter(Boolean);
+        var a = parts.length > 3 ? parseFloat(parts[3]) : 1;
+        if (a > 0.5) return c;
+      }
+    }
+    return "rgb(255, 255, 255)";
+  }
+  function applyThemeColors(section) {
+    if (!section.parentElement) return;
+    section.style.setProperty("--trm-fg", getComputedStyle(section).color);
+    section.style.setProperty("--trm-bg", solidBackground(section.parentElement));
+  }
+
   function place(container, where, mode) {
     var scope = mode === "append" ? container : document;
     var old = scope.querySelector("[data-trimmings='" + where + "']");
     var fresh = build(where);
-    if (old) { old.replaceWith(fresh); return; }
-    if (mode === "append") container.appendChild(fresh);
+    if (old) old.replaceWith(fresh);
+    else if (mode === "append") container.appendChild(fresh);
     else if (mode === "after") container.parentNode.insertBefore(fresh, container.nextSibling);
     else container.parentNode.insertBefore(fresh, container);
+    applyThemeColors(fresh);
   }
 
   function findDrawer() {
@@ -211,6 +303,7 @@
       if (target) place(target, "drawer", "before");
     }
     hideUpsellProperties();
+    restoreFocus();
     if (DEBUG) badge();
   }
 
@@ -241,6 +334,7 @@
     var b = document.getElementById("trimmings-debug") || el("div");
     b.id = "trimmings-debug";
     b.className = "trimmings-debug";
+    b.setAttribute("role", "status");
     b.textContent = data.template === "cart"
       ? "Trimmings: cart page " + cartStatus + "."
       : "Trimmings: cart drawer " + status + ". Open your cart drawer to re-check.";

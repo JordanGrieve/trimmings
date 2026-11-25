@@ -105,8 +105,9 @@ DO $$
 DECLARE t text;
 BEGIN
   FOREACH t IN ARRAY ARRAY['shops','webhook_inbox','upsell_orders','config_audit','gdpr_requests'] LOOP
+    -- Enabled, NOT forced: the owner role (migrations and the two SECURITY DEFINER
+    -- lookups below) bypasses RLS; app_rw, which is not the owner, never does.
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
     EXECUTE format($p$CREATE POLICY tenant_isolation ON %I
                       USING (shop_id = app_current_shop())
                       WITH CHECK (shop_id = app_current_shop())$p$, t);

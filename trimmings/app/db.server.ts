@@ -42,6 +42,13 @@ export async function resolveShopId(domain: string): Promise<bigint | null> {
   return rows[0]?.id ?? null;
 }
 
+/** Every active shop (id + domain), for cron fan-out. */
+export async function activeShops(): Promise<{ shopId: bigint; domain: string }[]> {
+  const rows = await prisma.$queryRaw<{ shop_id: bigint; domain: string }[]>`
+    select shop_id, domain from active_shops()`;
+  return rows.map((r) => ({ shopId: r.shop_id, domain: r.domain }));
+}
+
 export async function withShopDomain<T>(
   domain: string,
   fn: (tx: Tx, shopId: bigint) => Promise<T>,

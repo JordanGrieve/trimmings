@@ -5,8 +5,15 @@ import { createReadableStreamFromReadable } from "@react-router/node";
 import { type EntryContext } from "react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
+import { getBoss } from "./jobs/queue.server";
 
 export const streamTimeout = 5000;
+
+// Start the background job workers with the server. Set JOBS=off to run a web-only
+// process (e.g. extra instances at peak) that still queues jobs but doesn't work them.
+if (process.env.JOBS !== "off") {
+  getBoss().catch((err) => console.error("[trimmings] job queue failed to start", err));
+}
 
 export default async function handleRequest(
   request: Request,

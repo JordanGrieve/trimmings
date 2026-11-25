@@ -1,58 +1,46 @@
 import { Prisma } from "@prisma/client";
 import { withShop, withShopDomain } from "../db.server";
-import type { Admin } from "./shop.server";
-import { syncOrder } from "./orders.server";
+import { enqueueOrder } from "../jobs/queue.server";
 
 /**
- * Record a webhook delivery once. Returns the shop id if this is the first time we've
- * seen `webhookId`, or null for duplicates and unknown shops.
+ * Record a webhook delivery once and queue the work. Returns quickly so we answer
+ * Shopify well inside its 5-second limit.
+ *
+ * Duplicates (same X-Shopify-Webhook-Id) and unknown shops are ignored. If queueing
+ * fails we remove the inbox row and throw, so Shopify gets a 500 and retries.
  */
-export async function recordDelivery(
-  shopDomain: string,
-  webhookId: string,
-  topic: string,
-  resourceId: bigint | null,
-): Promise<bigint | null> {
+export async function acceptOrderWebhook(opts: {
+  shop: string;
+  webhookId: string;
+  topic: string;
+  orderId: bigint;
+  orderGid: string;
+}): Promise<void> {
+  let shopId: bigint | null;
   try {
-    return await withShopDomain(shopDomain, async (tx, shopId) => {
-      await tx.webhookInbox.create({ data: { webhookId, shopId, topic, resourceId } });
-      return shopId;
+    shopId = await withShopDomain(opts.shop, async (tx, id) => {
+      await tx.webhookInbox.create({
+        data: { webhookId: opts.webhookId, shopId: id, topic: opts.topic, resourceId: opts.orderId },
+      });
+      return id;
     });
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return null; // duplicate
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return; // duplicate
     throw e;
   }
-}
+  if (shopId === null) return;
 
-/**
- * Process after we've already answered Shopify (it needs a reply within 5 s).
- * TODO(reliability): move to a durable Postgres queue (pg-boss) plus a nightly
- * reconcile job, so work isn't lost if the process restarts mid-job.
- */
-export function processInBackground(
-  admin: Admin | undefined,
-  shopId: bigint,
-  webhookId: string,
-  orderGid: string,
-) {
-  if (!admin) return;
-  void (async () => {
-    try {
-      await withShop(shopId, async (tx) => {
-        await syncOrder(admin, tx, shopId, orderGid);
-        await tx.webhookInbox.update({
-          where: { webhookId },
-          data: { processedAt: new Date(), attempts: { increment: 1 } },
-        });
-      }, );
-    } catch (err) {
-      console.error(`[trimmings] order sync failed`, { webhookId, err });
-      await withShop(shopId, (tx) =>
-        tx.webhookInbox.update({
-          where: { webhookId },
-          data: { attempts: { increment: 1 }, lastError: String(err).slice(0, 500) },
-        }),
-      ).catch(() => {});
-    }
-  })();
+  try {
+    await enqueueOrder({
+      shop: opts.shop,
+      shopId: shopId.toString(),
+      orderGid: opts.orderGid,
+      webhookId: opts.webhookId,
+    });
+  } catch (e) {
+    await withShop(shopId, (tx) =>
+      tx.webhookInbox.delete({ where: { webhookId: opts.webhookId } }),
+    ).catch(() => {});
+    throw e;
+  }
 }

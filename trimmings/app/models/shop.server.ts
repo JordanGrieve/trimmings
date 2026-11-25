@@ -173,3 +173,52 @@ export async function saveConfig(
     });
   });
 }
+
+/**
+ * Daily job: re-rank the product list (best sellers change, items sell out) without
+ * touching the merchant's settings. Skips shops that haven't finished setup.
+ */
+export async function refreshProductList(admin: Admin): Promise<"updated" | "skipped"> {
+  const data = await gql<{
+    currentAppInstallation: { id: string; config: { jsonValue: UpsellConfig } | null };
+  }>(
+    admin,
+    `#graphql
+    query TrimmingsInstallation {
+      currentAppInstallation {
+        id
+        config: metafield(namespace: "${NS}", key: "config") { jsonValue }
+      }
+    }`,
+  );
+  const config = data.currentAppInstallation.config?.jsonValue;
+  if (!config) return "skipped";
+
+  const productIds = await resolveUpsellProducts(admin, config);
+  if (productIds.length === 0) return "skipped"; // keep the last good list rather than blanking it
+
+  const res = await gql<{
+    metafieldsSet: { userErrors: { message: string }[] };
+  }>(
+    admin,
+    `#graphql
+    mutation TrimmingsRefreshProducts($metafields: [MetafieldsSetInput!]!) {
+      metafieldsSet(metafields: $metafields) { userErrors { message } }
+    }`,
+    {
+      metafields: [
+        {
+          ownerId: data.currentAppInstallation.id,
+          namespace: NS,
+          key: "products",
+          type: "list.product_reference",
+          value: JSON.stringify(productIds),
+        },
+      ],
+    },
+  );
+  if (res.metafieldsSet.userErrors.length) {
+    throw new Error(res.metafieldsSet.userErrors.map((e) => e.message).join("; "));
+  }
+  return "updated";
+}

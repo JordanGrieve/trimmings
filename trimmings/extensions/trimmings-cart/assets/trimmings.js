@@ -27,8 +27,17 @@
     { name: "Generic", root: "[id*='CartDrawer'], [class*='cart-drawer'], [data-cart-drawer]", before: "[class*='footer'], footer" }
   ];
 
+  /* Full cart pages, used when the theme has no app block slot (e.g. vintage themes).
+   * We insert above `before` (subtotal / checkout area), else after the cart form. */
+  var CART_PAGE = [
+    { name: "Debut", root: "form.cart", before: ".cart__footer" },
+    { name: "Dawn", root: "cart-items", before: null },
+    { name: "Generic", root: "form[action$='/cart'], form[action*='/cart?']", before: "[class*='footer'], [class*='subtotal']" }
+  ];
+
   var inCart = {};
   var status = "not checked";
+  var cartStatus = "not checked";
 
   function el(tag, cls, text) {
     var n = document.createElement(tag);
@@ -149,6 +158,7 @@
     var fresh = build(where);
     if (old) { old.replaceWith(fresh); return; }
     if (mode === "append") container.appendChild(fresh);
+    else if (mode === "after") container.parentNode.insertBefore(fresh, container.nextSibling);
     else container.parentNode.insertBefore(fresh, container);
   }
 
@@ -172,21 +182,66 @@
     return null;
   }
 
+  function findCartPage() {
+    for (var i = 0; i < CART_PAGE.length; i++) {
+      var r = CART_PAGE[i], root;
+      try { root = document.querySelector(r.root); } catch (e) { continue; }
+      if (!root) continue;
+      var before = r.before ? root.querySelector(r.before) : null;
+      cartStatus = "found (" + r.name + ")";
+      return before ? { el: before, mode: "before" } : { el: root, mode: "after" };
+    }
+    cartStatus = "not found";
+    return null;
+  }
+
   function renderAll() {
     var slots = document.querySelectorAll("[data-trimmings-slot='cart-page']");
     for (var i = 0; i < slots.length; i++) place(slots[i], "cart-page", "append");
+    if (data.template === "cart" && !slots.length) {
+      var spot = findCartPage();
+      if (spot) place(spot.el, "cart-page", spot.mode);
+    } else if (slots.length) {
+      cartStatus = "found (app block)";
+    }
     if (data.template !== "cart") {
       var target = findDrawer();
       if (target) place(target, "drawer", "before");
     }
+    hideUpsellProperties();
     if (DEBUG) badge();
+  }
+
+  /* Themes should hide line properties starting with "_" but older ones (e.g. Debut)
+   * print them, so shoppers would see "_upsell: abc". Hide just that line. Checkout
+   * hides it already, and the property still reaches the order. */
+  var PROP_RE = /^_upsell\s*:?\s*\S*$/;
+  var norm = function (t) { return String(t || "").replace(/\s+/g, " ").trim(); };
+  function hideUpsellProperties() {
+    var scopes = document.querySelectorAll(
+      "form[action*='/cart'], cart-drawer, cart-drawer-component, #CartDrawer, [data-cart-drawer], [class*='cart-drawer'], [id*='CartDrawer']"
+    );
+    for (var i = 0; i < scopes.length; i++) {
+      var w = document.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT), n;
+      while ((n = w.nextNode())) {
+        if (n.nodeValue.indexOf("_upsell") === -1) continue;
+        var el = n.parentElement;
+        if (!el || el.closest("[data-trimmings]")) continue;
+        while (el.parentElement && el.parentElement !== scopes[i] && PROP_RE.test(norm(el.parentElement.textContent))) {
+          el = el.parentElement;
+        }
+        if (PROP_RE.test(norm(el.textContent))) el.style.display = "none";
+      }
+    }
   }
 
   function badge() {
     var b = document.getElementById("trimmings-debug") || el("div");
     b.id = "trimmings-debug";
     b.className = "trimmings-debug";
-    b.textContent = "Trimmings: cart drawer " + status + ". Open your cart drawer to re-check.";
+    b.textContent = data.template === "cart"
+      ? "Trimmings: cart page " + cartStatus + "."
+      : "Trimmings: cart drawer " + status + ". Open your cart drawer to re-check.";
     if (!b.parentNode) document.body.appendChild(b);
   }
 
@@ -202,7 +257,10 @@
       var slotsOk = true;
       var slots = document.querySelectorAll("[data-trimmings-slot='cart-page']");
       for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
+      if (data.template === "cart" && !slots.length && cartStatus.indexOf("found") === 0 &&
+          !document.querySelector("[data-trimmings='cart-page']")) slotsOk = false;
       if (!drawerOk || !slotsOk) renderAll();
+      else hideUpsellProperties();
     });
   }
 

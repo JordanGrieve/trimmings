@@ -3,3 +3,6 @@ build
 public/build
 */*.yml
 .shopify
+
+# generated (minified) from storefront/trimmings.js
+extensions/trimmings-cart/assets/trimmings.js

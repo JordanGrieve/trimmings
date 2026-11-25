@@ -29,7 +29,7 @@ You need Node 22+, a Shopify Partner account and a development store, and a Post
 
 ```bash
 npm install
-cp .env.example .env              # fill DATABASE_URL and DIRECT_DATABASE_URL
+neon init && neon deploy        # writes DATABASE_URL_UNPOOLED (owner) into .env; then add APP_DATABASE_URL (app_rw)
 npm run config:link               # creates/links the app in your Partner account
 npm run dev                       # runs migrations, starts the tunnel, installs on your dev store
 ```

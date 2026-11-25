@@ -1,5 +1,5 @@
 -- Trimmings initial schema (Postgres 16+).
--- Run as the OWNER role (DIRECT_DATABASE_URL). The app connects at runtime as `app_rw`,
+-- Run as the OWNER role (DATABASE_URL_UNPOOLED). The app connects at runtime as `app_rw`,
 -- which is NOT the owner and has NOBYPASSRLS, so every tenant query is filtered by
 -- app.current_shop (set per transaction in app/db.server.ts → withShop()).
 --

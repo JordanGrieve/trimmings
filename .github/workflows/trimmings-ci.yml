@@ -25,8 +25,8 @@ jobs:
       - run: npm ci
       - run: npx prisma generate && npx prisma validate
         env:
-          DATABASE_URL: postgresql://ci:ci@localhost/ci
-          DIRECT_DATABASE_URL: postgresql://ci:ci@localhost/ci
+          APP_DATABASE_URL: postgresql://ci:ci@localhost/ci
+          DATABASE_URL_UNPOOLED: postgresql://ci:ci@localhost/ci
       - run: npm run typecheck
       - run: npm run lint
       - run: npm test

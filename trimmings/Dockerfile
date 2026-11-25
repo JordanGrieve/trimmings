@@ -12,5 +12,5 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app ./
 EXPOSE 3000
-# Migrations run as the owner role via DIRECT_DATABASE_URL; the app connects as app_rw.
+# Migrations run as the Neon owner (DATABASE_URL_UNPOOLED); the app connects as app_rw (APP_DATABASE_URL).
 CMD ["npm", "run", "docker-start"]

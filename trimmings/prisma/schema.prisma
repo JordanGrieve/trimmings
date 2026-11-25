@@ -9,8 +9,8 @@ generator client {
 
 datasource db {
   provider  = "postgresql"
-  url       = env("DATABASE_URL") // runtime role (app_rw, NOBYPASSRLS), pooled
-  directUrl = env("DIRECT_DATABASE_URL") // owner role, migrations only
+  url       = env("APP_DATABASE_URL") // runtime role app_rw (NOBYPASSRLS), pooled
+  directUrl = env("DATABASE_URL_UNPOOLED") // Neon owner role, direct host: migrations only
 }
 
 // Template session storage (offline, expiring tokens).

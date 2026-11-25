@@ -44,8 +44,8 @@ export function getBoss(): Promise<PgBoss> {
 }
 
 async function start(): Promise<PgBoss> {
-  const connectionString = process.env.DIRECT_DATABASE_URL || process.env.DATABASE_URL;
-  if (!connectionString) throw new Error("DATABASE_URL is not set");
+  const connectionString = process.env.DATABASE_URL_UNPOOLED;
+  if (!connectionString) throw new Error("DATABASE_URL_UNPOOLED is not set");
 
   const boss = new PgBoss({ connectionString, schema: "pgboss" });
   boss.on("error", (err) => console.error("[trimmings] queue error", err));

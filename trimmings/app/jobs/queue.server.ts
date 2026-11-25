@@ -2,7 +2,8 @@ import { PgBoss, type Job } from "pg-boss";
 import { unauthenticated } from "../shopify.server";
 import { activeShops, withShop } from "../db.server";
 import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
-import { refreshProductList } from "../models/shop.server";
+import { refreshProductList, setEnabled } from "../models/shop.server";
+import { refreshFxRates, reportUsage, syncSubscription } from "../models/billing.server";
 
 /**
  * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
@@ -19,6 +20,9 @@ export const Q = {
   reconcile: "reconcile-orders",
   refreshAll: "refresh-all",
   reconcileAll: "reconcile-all",
+  usage: "report-usage",
+  usageAll: "report-usage-all",
+  fx: "fx-rates",
 } as const;
 
 interface ShopJob { shop: string; shopId: string }
@@ -53,6 +57,9 @@ async function start(): Promise<PgBoss> {
   await boss.createQueue(Q.reconcile, retry);
   await boss.createQueue(Q.refreshAll);
   await boss.createQueue(Q.reconcileAll);
+  await boss.createQueue(Q.usage, retry);
+  await boss.createQueue(Q.usageAll);
+  await boss.createQueue(Q.fx, retry);
 
   if (process.env.JOBS === "off") return boss; // producer only
 
@@ -61,10 +68,15 @@ async function start(): Promise<PgBoss> {
   await boss.work<ShopJob>(Q.reconcile, { localConcurrency: 2 }, eachJob(reconcileOrders));
   await boss.work(Q.refreshAll, () => fanOut(Q.refreshProducts));
   await boss.work(Q.reconcileAll, () => fanOut(Q.reconcile));
+  await boss.work<ShopJob>(Q.usage, { localConcurrency: 2 }, eachJob(sendUsage));
+  await boss.work(Q.usageAll, () => fanOut(Q.usage, 10 * 60));
+  await boss.work(Q.fx, () => refreshFxRates());
 
   // UTC. Jittered per shop by the fan-out so we don't hit Shopify all at once.
   await boss.schedule(Q.refreshAll, "15 3 * * *");
   await boss.schedule(Q.reconcileAll, "45 4 * * *");
+  await boss.schedule(Q.usageAll, "5 * * * *"); // hourly safety net for usage charges
+  await boss.schedule(Q.fx, "30 16 * * *"); // after ECB publishes (~16:00 CET)
 
   console.log("[trimmings] job queue started");
   return boss;
@@ -93,10 +105,14 @@ export async function enqueueRefreshProducts(shop: string, shopId: bigint) {
   );
 }
 
-async function fanOut(queue: string) {
+export async function enqueueUsage(shop: string, shopId: bigint) {
+  const boss = await getBoss();
+  await boss.send(Q.usage, { shop, shopId: shopId.toString() }, { singletonKey: shopId.toString() });
+}
+
+async function fanOut(queue: string, spreadSeconds = 30 * 60) {
   const boss = await getBoss();
   const shops = await activeShops();
-  const spreadSeconds = 30 * 60;
   for (const s of shops) {
     await boss.send(
       queue,
@@ -114,19 +130,32 @@ async function fanOut(queue: string) {
 async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
   const { admin } = await unauthenticated.admin(shop);
   const id = BigInt(shopId);
-  await withShop(id, async (tx) => {
-    await syncOrder(admin, tx, id, orderGid);
+  const changed = await withShop(id, async (tx) => {
+    const { billableChanged } = await syncOrder(admin, tx, id, orderGid);
     if (webhookId) {
       await tx.webhookInbox.updateMany({
         where: { webhookId },
         data: { processedAt: new Date(), attempts: { increment: 1 } },
       });
     }
+    return billableChanged;
   });
+  if (changed) await enqueueUsage(shop, id);
 }
 
-async function refreshProducts({ shop }: ShopJob) {
+async function sendUsage({ shop, shopId }: ShopJob) {
   const { admin } = await unauthenticated.admin(shop);
+  await reportUsage(admin, BigInt(shopId));
+}
+
+async function refreshProducts({ shop, shopId }: ShopJob) {
+  const { admin } = await unauthenticated.admin(shop);
+  // Plan gating: no active subscription → switch the storefront upsell off.
+  const subscribed = await syncSubscription(admin, BigInt(shopId));
+  if (!subscribed) {
+    await setEnabled(admin, false);
+    return;
+  }
   await refreshProductList(admin);
 }
 
@@ -166,7 +195,10 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
       const isUpsell = o.lineItems.nodes.some((li) =>
         li.customAttributes.some((a) => a.key === UPSELL_PROPERTY),
       );
-      if (isUpsell) await withShop(id, (tx) => syncOrder(admin, tx, id, o.id));
+      if (isUpsell) {
+        const r = await withShop(id, (tx) => syncOrder(admin, tx, id, o.id));
+        if (r.billableChanged) await enqueueUsage(shop, id);
+      }
     }
     if (!orders.pageInfo.hasNextPage) return;
     after = orders.pageInfo.endCursor;

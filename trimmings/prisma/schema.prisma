@@ -36,18 +36,25 @@ model Session {
 }
 
 model Shop {
-  shopId        BigInt    @id @map("shop_id")
-  domain        String    @unique
-  currency      String    @db.Char(3)
-  taxesIncluded Boolean   @default(true) @map("taxes_included")
-  offerId       String    @map("offer_id") // value written into the `_upsell` line property
-  configVersion Int       @default(0) @map("config_version")
-  status        String    @default("active") // active | uninstalled
-  installedAt   DateTime  @default(now()) @map("installed_at")
-  uninstalledAt DateTime? @map("uninstalled_at")
+  shopId                 BigInt    @id @map("shop_id")
+  domain                 String    @unique
+  currency               String    @db.Char(3)
+  taxesIncluded          Boolean   @default(true) @map("taxes_included")
+  offerId                String    @map("offer_id") // value written into the `_upsell` line property
+  configVersion          Int       @default(0) @map("config_version")
+  status                 String    @default("active") // active | uninstalled
+  installedAt            DateTime  @default(now()) @map("installed_at")
+  uninstalledAt          DateTime? @map("uninstalled_at")
+  // Billing (legacy Billing API usage subscription)
+  subscriptionLineItemId String?   @map("subscription_line_item_id")
+  periodEnd              DateTime? @map("period_end")
+  billingTest            Boolean   @default(true) @map("billing_test")
 
-  orders UpsellOrder[]
-  audits ConfigAudit[]
+  orders  UpsellOrder[]
+  audits  ConfigAudit[]
+  cycles  BillingCycle[]
+  ledger  UsageLedger[]
+  charges UsageCharge[]
 
   @@map("shops")
 }
@@ -108,4 +115,59 @@ model GdprRequest {
   completedAt DateTime? @map("completed_at")
 
   @@map("gdpr_requests")
+}
+
+model BillingCycle {
+  shopId           BigInt   @map("shop_id")
+  cycleStart       DateTime @map("cycle_start")
+  cycleEnd         DateTime @map("cycle_end")
+  netSalesUsdCents BigInt   @default(0) @map("net_sales_usd_cents")
+  feesSentCents    BigInt   @default(0) @map("fees_sent_cents")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, cycleStart])
+  @@map("billing_cycles")
+}
+
+model UsageLedger {
+  shopId             BigInt   @map("shop_id")
+  ledgerId           BigInt   @default(autoincrement()) @map("ledger_id")
+  orderId            BigInt   @map("order_id")
+  cycleStart         DateTime @map("cycle_start")
+  currency           String   @db.Char(3)
+  amountDeltaMinor   BigInt   @map("amount_delta_minor")
+  usdPerUnit         Float    @map("usd_per_unit")
+  salesDeltaUsdCents BigInt   @map("sales_delta_usd_cents")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, ledgerId])
+  @@index([shopId, orderId])
+  @@map("usage_ledger")
+}
+
+model UsageCharge {
+  idempotencyKey String    @id @map("idempotency_key")
+  shopId         BigInt    @map("shop_id")
+  cycleStart     DateTime  @map("cycle_start")
+  feeCents       BigInt    @map("fee_cents")
+  status         String    @default("pending")
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  sentAt         DateTime? @map("sent_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@map("usage_charges")
+}
+
+model FxRate {
+  rateDate   DateTime @map("rate_date") @db.Date
+  currency   String   @db.Char(3)
+  usdPerUnit Float    @map("usd_per_unit")
+
+  @@id([rateDate, currency])
+  @@map("fx_rates")
 }

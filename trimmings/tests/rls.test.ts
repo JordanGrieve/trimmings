@@ -92,3 +92,19 @@ test("resolve_shop and active_shops work without a shop context", async () => {
   const all = await asApp(null, () => db.query("select * from active_shops()"));
   assert.equal(all.rows.length, 2);
 });
+
+test("the app can append to the billing ledger but never edit or delete it", async () => {
+  const insert = () =>
+    db.query(
+      `insert into usage_ledger (shop_id, order_id, cycle_start, currency, amount_delta_minor, usd_per_unit, sales_delta_usd_cents)
+       values ($1, 1, now(), 'GBP', 100, 1.25, 125)`,
+      [A.toString()],
+    );
+  const ok = await asApp(A, async () => {
+    await insert();
+    return db.query("select count(*)::int as n from usage_ledger");
+  });
+  assert.equal((ok.rows[0] as { n: number }).n, 1);
+  await assert.rejects(asApp(A, async () => { await insert(); await db.query("update usage_ledger set sales_delta_usd_cents = 0"); }), /permission denied/);
+  await assert.rejects(asApp(A, async () => { await insert(); await db.query("delete from usage_ledger"); }), /permission denied/);
+});

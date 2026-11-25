@@ -2,12 +2,14 @@ import "@shopify/shopify-app-react-router/adapters/node";
 import {
   ApiVersion,
   AppDistribution,
+  BillingInterval,
   shopifyApp,
 } from "@shopify/shopify-app-react-router/server";
 import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
 import { EncryptedSessionStorage } from "./lib/encrypted-session-storage";
 import { parseKeyring } from "./lib/token-crypto";
+import { PLAN } from "./lib/pricing";
 
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
@@ -22,6 +24,20 @@ const shopify = shopifyApp({
     parseKeyring(process.env.TOKEN_KEYS),
   ),
   distribution: AppDistribution.AppStore,
+  // Usage plan: the merchant approves a $79 cap per 30 days; we charge 1.5% of
+  // upsell sales above $150 per cycle (app/lib/pricing.ts, app/models/billing.server.ts).
+  billing: {
+    [PLAN.name]: {
+      lineItems: [
+        {
+          amount: Number(PLAN.capCents) / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Usage,
+          terms: PLAN.terms,
+        },
+      ],
+    },
+  },
   future: {
     expiringOfflineAccessTokens: true,
   },

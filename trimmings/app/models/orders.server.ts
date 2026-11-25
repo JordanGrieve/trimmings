@@ -1,6 +1,7 @@
 import type { Tx } from "../db.server";
 import type { Admin } from "./shop.server";
 import { summariseOrder, type ShopifyOrder } from "../lib/order-summary";
+import { recordOrderSales, usdPerUnit } from "./billing.server";
 
 export { UPSELL_PROPERTY } from "../lib/order-summary";
 
@@ -13,7 +14,7 @@ export async function syncOrder(
   tx: Tx,
   shopId: bigint,
   orderGid: string,
-): Promise<"recorded" | "not-upsell"> {
+): Promise<{ result: "recorded" | "not-upsell"; billableChanged: boolean }> {
   const res = await admin.graphql(
     `#graphql
     query TrimmingsOrder($id: ID!) {
@@ -43,7 +44,8 @@ export async function syncOrder(
   );
   const { data } = (await res.json()) as { data?: { order: ShopifyOrder | null } };
   const summary = data?.order ? summariseOrder(data.order) : null;
-  if (!summary) return "not-upsell";
+  if (!summary) return { result: "not-upsell", billableChanged: false };
+  const rate = await usdPerUnit(summary.currency);
 
   const { orderId, isPaid, ...rest } = summary;
   const existing = await tx.upsellOrder.findUnique({
@@ -60,6 +62,6 @@ export async function syncOrder(
     create: { shopId, orderId, ...record },
     update: record,
   });
-  // TODO(billing): append usage_ledger rows (charge / reversal) once the billing path is chosen.
-  return "recorded";
+  const billableChanged = await recordOrderSales(tx, shopId, summary, rate);
+  return { result: "recorded", billableChanged };
 }

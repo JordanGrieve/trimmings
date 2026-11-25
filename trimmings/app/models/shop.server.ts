@@ -222,3 +222,42 @@ export async function refreshProductList(admin: Admin): Promise<"updated" | "ski
   }
   return "updated";
 }
+
+/** Switch the storefront upsell on or off without touching other settings. */
+export async function setEnabled(admin: Admin, enabled: boolean): Promise<void> {
+  const data = await gql<{
+    currentAppInstallation: { id: string; config: { jsonValue: UpsellConfig } | null };
+  }>(
+    admin,
+    `#graphql
+    query TrimmingsEnabled {
+      currentAppInstallation {
+        id
+        config: metafield(namespace: "${NS}", key: "config") { jsonValue }
+      }
+    }`,
+  );
+  const config = data.currentAppInstallation.config?.jsonValue;
+  if (!config || config.enabled === enabled) return;
+  const res = await gql<{ metafieldsSet: { userErrors: { message: string }[] } }>(
+    admin,
+    `#graphql
+    mutation TrimmingsSetEnabled($metafields: [MetafieldsSetInput!]!) {
+      metafieldsSet(metafields: $metafields) { userErrors { message } }
+    }`,
+    {
+      metafields: [
+        {
+          ownerId: data.currentAppInstallation.id,
+          namespace: NS,
+          key: "config",
+          type: "json",
+          value: JSON.stringify({ ...config, enabled }),
+        },
+      ],
+    },
+  );
+  if (res.metafieldsSet.userErrors.length) {
+    throw new Error(res.metafieldsSet.userErrors.map((e) => e.message).join("; "));
+  }
+}

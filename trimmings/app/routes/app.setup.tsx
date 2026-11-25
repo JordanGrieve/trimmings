@@ -8,7 +8,9 @@ import { redirect, useFetcher, useLoaderData } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { ensureShop, saveConfig, UserFacingError } from "../models/shop.server";
+import { ensureShop, saveConfig, setEnabled, UserFacingError } from "../models/shop.server";
+import { syncSubscription } from "../models/billing.server";
+import { PLAN } from "../lib/pricing";
 import {
   MAX_PICKED_PRODUCTS,
   validateConfig,
@@ -27,6 +29,14 @@ const CART_BLOCK_HANDLE = "trimmings-cart-block";
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
+
+  // Back from Shopify's charge approval page: switch the upsell on.
+  if (new URL(request.url).searchParams.get("activate") === "1") {
+    if (await syncSubscription(admin, ctx.shopId)) {
+      await setEnabled(admin, true);
+      throw redirect("/app?live=1");
+    }
+  }
 
   // Titles for whatever is already picked, so the form can show them.
   const ids = [
@@ -73,21 +83,40 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin, sessionToken } = await authenticate.admin(request);
+  const { admin, sessionToken, billing, session } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
   const body = (await request.json()) as { config: unknown; goLive: boolean };
 
   const { config, errors } = validateConfig(body.config);
   if (!config) return { ok: false, errors };
 
+  const isTest = process.env.BILLING_TEST !== "false";
+  const subscribed = body.goLive
+    ? (await billing.check({ plans: [PLAN.name], isTest })).hasActivePayment
+    : false;
+
   try {
     const staff = sessionToken?.sub ? BigInt(sessionToken.sub) : null;
-    await saveConfig(admin, ctx, { ...config, enabled: body.goLive || config.enabled }, staff);
+    // Only live once the merchant has approved the plan.
+    const enabled = body.goLive ? subscribed : ctx.config.enabled;
+    await saveConfig(admin, ctx, { ...config, enabled }, staff);
   } catch (e) {
     if (e instanceof UserFacingError) return { ok: false, errors: { form: e.message } };
     throw e;
   }
-  if (body.goLive) throw redirect("/app");
+
+  if (body.goLive) {
+    if (!subscribed) {
+      // Sends the merchant to Shopify's approval page; they come back to ?activate=1.
+      await billing.request({
+        plan: PLAN.name,
+        isTest,
+        returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/setup?activate=1`,
+      });
+    }
+    await syncSubscription(admin, ctx.shopId);
+    throw redirect("/app?live=1");
+  }
   return { ok: true, errors: {} as Record<string, string> };
 };
 
@@ -428,6 +457,13 @@ export default function Setup() {
                 Open my store to check
               </s-button>
             </s-banner>
+
+            <s-paragraph>
+              <s-text type="strong">Pricing: </s-text>
+              free for your first $150 of upsell sales every 30 days, then 1.5%
+              of upsell sales, never more than $79 per 30 days. Shopify asks you
+              to approve this when you go live.
+            </s-paragraph>
 
             <s-stack direction="inline" gap="base">
               <s-button

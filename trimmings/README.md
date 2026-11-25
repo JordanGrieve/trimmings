@@ -57,6 +57,13 @@ npm run typecheck && npm run lint && npm test && npm run build
 - **Go live step:**
   - live status of the drawer embed and cart-page block (`shopify.app.extensions()`);
   - whether the published theme is one we've mapped.
+- **Billing**: first $150 of upsell sales per 30-day cycle free, then 1.5%, capped at $79.
+  - Built on the Billing API usage plan, so the merchant approves the cap on Go live.
+  - The sales ledger is append-only per order.
+  - Hourly charges send "fee so far − fee sent", with idempotency keys.
+  - Refunds and cancellations reduce the cycle total.
+  - The storefront switches off if the subscription ends.
+  - The code is in `app/lib/pricing.ts`, `app/lib/ledger.ts` and `app/models/billing.server.ts`.
 - **CI** on every push: `.github/workflows/trimmings-ci.yml`.
 
 ## Before launch (not built yet)
@@ -68,7 +75,7 @@ npm run typecheck && npm run lint && npm test && npm run build
    4. `Shopify.actions.updateCart` works as written in `trimmings.js`.
    5. Refund amounts on tax-inclusive shops are right.
 2. **Drawer registry:** confirm the selectors in `trimmings.js` for Dawn, Horizon and the top paid themes.
-3. **Billing (needs a decision):** choose App Pricing (App Events API) or the legacy Billing API with a cap, then build the usage ledger.
+3. **Billing path:** confirm in the Partner Dashboard that this app can use the Billing API usage plan. If it's on Shopify App Pricing instead, swap `reportUsage()` for App Events API calls; the ledger and pricing stay the same.
 4. **App submission:**
    - Request protected customer data Level 1.
    - Add an IP allowlist.

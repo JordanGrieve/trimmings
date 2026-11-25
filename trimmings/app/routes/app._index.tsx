@@ -1,8 +1,11 @@
-import type { HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { redirect, useLoaderData } from "react-router";
+import { useEffect } from "react";
+import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import { redirect, useFetcher, useLoaderData, useSearchParams } from "react-router";
+import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { ensureShop } from "../models/shop.server";
+import { ensureShop, setEnabled } from "../models/shop.server";
+import { currentCycleSummary, syncSubscription } from "../models/billing.server";
 import { homeStats } from "../models/stats.server";
 import { formatMinor } from "../lib/money";
 
@@ -11,13 +14,38 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const ctx = await ensureShop(admin);
   if (ctx.isNew) throw redirect("/app/setup");
 
-  const stats = await homeStats(admin, ctx.shopId, ctx.currency);
-  return { enabled: ctx.config.enabled, stats };
+  const [stats, cycle] = await Promise.all([
+    homeStats(admin, ctx.shopId, ctx.currency),
+    currentCycleSummary(ctx.shopId),
+  ]);
+  return { enabled: ctx.config.enabled, stats, cycle };
+};
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { admin } = await authenticate.admin(request);
+  const ctx = await ensureShop(admin);
+  const intent = (await request.formData()).get("intent");
+  if (intent === "pause") await setEnabled(admin, false);
+  if (intent === "resume") {
+    // Resuming needs an approved plan; otherwise finish setup (which asks for approval).
+    if (!(await syncSubscription(admin, ctx.shopId))) throw redirect("/app/setup");
+    await setEnabled(admin, true);
+  }
+  return { ok: true };
 };
 
 export default function Home() {
-  const { enabled, stats } = useLoaderData<typeof loader>();
+  const { enabled, stats, cycle } = useLoaderData<typeof loader>();
   const money = (m: string) => formatMinor(m, stats.currency);
+  const usd = (c: string) => formatMinor(c, "USD", "en-US");
+  const fetcher = useFetcher<typeof action>();
+  const shopify = useAppBridge();
+  const [params] = useSearchParams();
+  useEffect(() => {
+    if (params.get("live") === "1") shopify.toast.show("Your cart upsell is live");
+  }, [params, shopify]);
+  const toggle = (intent: "pause" | "resume") =>
+    fetcher.submit({ intent }, { method: "POST" });
   const pct =
     stats.totalOrders && stats.totalOrders > 0
       ? `${((stats.upsellOrders / stats.totalOrders) * 100).toFixed(1)}%`
@@ -30,13 +58,23 @@ export default function Home() {
       </s-button>
 
       {enabled ? (
-        <s-banner tone="success" heading="Your cart upsell is live" />
+        <s-banner tone="success" heading="Your cart upsell is live">
+          <s-button slot="secondary-actions" onClick={() => toggle("pause")}>
+            Pause upsell
+          </s-button>
+        </s-banner>
       ) : (
         <s-banner tone="warning" heading="Your cart upsell is switched off">
           <s-paragraph>Shoppers won&apos;t see it until you go live.</s-paragraph>
-          <s-button slot="secondary-actions" href="/app/setup">
-            Finish setup
-          </s-button>
+          {cycle.subscribed ? (
+            <s-button slot="secondary-actions" onClick={() => toggle("resume")}>
+              Switch back on
+            </s-button>
+          ) : (
+            <s-button slot="secondary-actions" href="/app/setup">
+              Finish setup
+            </s-button>
+          )}
         </s-banner>
       )}
 
@@ -110,6 +148,25 @@ export default function Home() {
           </s-unordered-list>
         </s-section>
       )}
+
+      <s-section slot="aside" heading="Your bill this cycle">
+        <s-paragraph>
+          Upsell sales: <s-text type="strong">{usd(cycle.netSalesUsdCents)}</s-text>
+        </s-paragraph>
+        <s-paragraph>
+          Fee so far: <s-text type="strong">{usd(cycle.feeUsdCents)}</s-text>
+        </s-paragraph>
+        {cycle.freeLeftUsdCents !== "0" && (
+          <s-paragraph>
+            Free allowance left: {usd(cycle.freeLeftUsdCents)}
+          </s-paragraph>
+        )}
+        <s-text color="subdued">
+          First $150 of upsell sales free every 30 days, then 1.5%, never more
+          than $79. Resets {new Date(cycle.cycleEnd).toLocaleDateString("en-GB")}.
+          Shown in USD, which is how Shopify bills apps.
+        </s-text>
+      </s-section>
 
       <s-section slot="aside" heading="How we count this">
         <s-paragraph>

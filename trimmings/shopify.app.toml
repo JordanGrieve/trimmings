@@ -1,43 +1,50 @@
-# Trimmings: Cart Drawer Upsell
-# client_id is filled in by `shopify app config link` (needs a Partner/Dev Dashboard login).
-client_id = ""
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "ee348c87a93c062f8914f2456997c0da"
 name = "Trimmings"
 embedded = true
+application_url = "https://shopify.dev/apps/default-app-home"
 
 [access_scopes]
 # read_products: collection products + best-seller sort for the upsell list
 # read_orders:   re-fetch orders from webhooks to count upsell sales (needs protected customer data Level 1)
-# read_themes:   placement check (theme name/version, cart template @app support). Read only.
+# read_themes:   placement check (theme name, cart template). Read only.
 scopes = "read_products,read_orders,read_themes"
 
 # Required from 1 Dec 2026 for apps with a theme app extension.
 # Our storefront code only talks to Shopify origins, so the list is empty.
 [network_access]
-allowed_sources = []
+allowed_sources = [ ]
 
 [webhooks]
-api_version = "2026-10"
+api_version = "2026-10" # match ApiVersion.October26 in app/shopify.server.ts
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/app/uninstalled"
-  topics = ["app/uninstalled"]
+  topics = [ "app/uninstalled" ]
 
   [[webhooks.subscriptions]]
-  topics = ["app/scopes_update"]
   uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
 
   # Only orders containing a Trimmings line (hidden `_upsell` line property).
-  # Spike S2: confirm this filter delivers. If not, remove `filter` and drop non-upsell orders on receipt.
+  # Spike S2: confirm this filter delivers.
   [[webhooks.subscriptions]]
-  topics = ["orders/create", "orders/paid", "orders/cancelled"]
   uri = "/webhooks/orders"
+  topics = [ "orders/create", "orders/paid", "orders/cancelled" ]
   filter = "line_items.properties.name:_upsell"
 
   [[webhooks.subscriptions]]
-  topics = ["refunds/create"]
   uri = "/webhooks/refunds/create"
+  topics = [ "refunds/create" ]
 
-  # Mandatory compliance topics for public apps
   [[webhooks.subscriptions]]
   uri = "/webhooks/compliance"
-  compliance_topics = ["customers/data_request", "customers/redact", "shop/redact"]
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
+[auth]
+redirect_urls = [ "https://shopify.dev/apps/default-app-home/api/auth" ]
+
+[build]
+include_config_on_deploy = true
+automatically_update_urls_on_dev = true

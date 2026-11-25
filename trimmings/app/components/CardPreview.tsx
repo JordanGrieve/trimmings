@@ -1,9 +1,12 @@
 import { useMemo } from "react";
 import type { UpsellConfig } from "../lib/upsell-config";
 import type { PreviewProduct } from "../routes/app.preview-products";
-// The exact files the storefront loads, so the preview can't drift from the live card.
-import storefrontJs from "../../extensions/trimmings-cart/assets/trimmings.js?raw";
-import storefrontCss from "../../extensions/trimmings-cart/assets/trimmings.css?raw";
+// The storefront card's own source (minified into the theme extension on build), so the
+// preview can't drift from the live card. Not imported from extensions/: in dev, the
+// Shopify CLI proxy owns /extensions/* and those module requests 404, which stopped
+// this whole page from hydrating.
+import storefrontJs from "../../storefront/trimmings.js?raw";
+import storefrontCss from "../../storefront/trimmings.css?raw";
 
 const SAMPLE: PreviewProduct[] = [
   { id: 1, title: "Canvas tote", url: "#", available: true, image: null, imageAlt: "", variants: [{ id: 11, title: "Default", available: true, price: "£22.00", compareAt: "£28.00" }] },

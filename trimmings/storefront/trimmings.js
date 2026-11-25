@@ -232,7 +232,7 @@
       var c = getComputedStyle(n).backgroundColor;
       var m = c.match(/rgba?\(([^)]+)\)/);
       if (m) {
-        var parts = m[1].split(/[ ,\/]+/).filter(Boolean);
+        var parts = m[1].split(/[ ,/]+/).filter(Boolean);
         var a = parts.length > 3 ? parseFloat(parts[3]) : 1;
         if (a > 0.5) return c;
       }

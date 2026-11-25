@@ -33,7 +33,7 @@ function buildDoc(config: UpsellConfig, products: PreviewProduct[], device: "mob
   .ck{background:#1d1d1b;color:#fff;text-align:center;padding:12px;border-radius:8px;font-weight:600}
   .trimmings__img:not([src]){background:#e5e0d5}
 ${storefrontCss}
-</style></head><body>
+</style></head><body inert>
 <cart-drawer>
   <div class="hd"><span>Your cart (1)</span><span aria-hidden="true">✕</span></div>
   <div class="ln"><div class="im"></div><div style="flex:1">Linen shirt<br><small>M / Sand</small></div>£48.00</div>
@@ -55,8 +55,18 @@ export function CardPreview({
   device?: "mobile" | "desktop";
 }) {
   const doc = useMemo(() => buildDoc(config, products, device), [config, products, device]);
+  const shown = (products.length ? products : SAMPLE).slice(0, config.style === "row" ? 3 : 2);
+  const styleName = config.style === "row" ? "compact row" : config.style === "carousel" ? "carousel" : "two-up grid";
   return (
-    <iframe
+    <>
+      {/* The visual preview is decorative for assistive tech (and not focusable);
+          this sentence says the same thing. */}
+      <p style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
+        {`Preview: a ${styleName} headed "${config.heading}" showing ${shown.map((p) => p.title).join(", ")}, each with a "${config.buttonText}" button${config.buttonStyle === "filled" ? " in your theme's colours" : ""}.`}
+      </p>
+      <iframe
+      aria-hidden="true"
+      tabIndex={-1}
       title="Preview of the upsell in a cart drawer"
       srcDoc={doc}
       sandbox="allow-scripts"
@@ -70,5 +80,6 @@ export function CardPreview({
         background: "#fff",
       }}
     />
+    </>
   );
 }

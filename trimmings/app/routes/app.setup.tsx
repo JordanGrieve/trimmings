@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
@@ -121,6 +121,39 @@ export const action = async ({ request }: ActionFunctionArgs) => {
 };
 
 type Step = 1 | 2 | 3;
+const STEP_NAMES: Record<Step, string> = { 1: "Pick products", 2: "Choose a style", 3: "Go live" };
+
+/** Single-select radio group (real radios: keyboard, screen reader and voice friendly). */
+function Choices({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: [value: string, label: string, details?: string][];
+  onChange: (value: string) => void;
+}) {
+  return (
+    <s-choice-list
+      label={label}
+      name={label}
+      values={[value]}
+      onChange={(e) => {
+        const v = e.currentTarget.values?.[0];
+        if (v && v !== value) onChange(v);
+      }}
+    >
+      {options.map(([v, text, details]) => (
+        <s-choice key={v} value={v} selected={v === value}>
+          {text}
+          {details && <s-text slot="details">{details}</s-text>}
+        </s-choice>
+      ))}
+    </s-choice-list>
+  );
+}
 
 export default function Setup() {
   const data = useLoaderData<typeof loader>();
@@ -128,6 +161,15 @@ export default function Setup() {
   const fetcher = useFetcher<typeof action>();
 
   const [step, setStep] = useState<Step>(1);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const moved = useRef(false);
+  const goTo = (s: Step) => {
+    moved.current = true;
+    setStep(s);
+  };
+  useEffect(() => {
+    if (moved.current) stepHeading.current?.focus();
+  }, [step]);
   const [config, setConfig] = useState<UpsellConfig>(data.config);
   const [titles, setTitles] = useState<Record<string, string>>(data.titles);
   const preview = useFetcher<typeof previewLoader>();
@@ -221,17 +263,25 @@ export default function Setup() {
 
   return (
     <s-page heading={data.isNew ? "Set up your cart upsell" : "Upsell"}>
-      <s-stack direction="inline" gap="small-200">
-        {([1, 2, 3] as Step[]).map((s) => (
-          <s-button
-            key={s}
-            variant={step === s ? "primary" : "secondary"}
-            onClick={() => setStep(s)}
-          >
-            {s === 1 ? "1 · Pick products" : s === 2 ? "2 · Choose a style" : "3 · Go live"}
-          </s-button>
-        ))}
-      </s-stack>
+      <nav aria-label="Setup steps">
+        <s-stack direction="inline" gap="small-200">
+          {([1, 2, 3] as Step[]).map((s) => (
+            <s-button
+              key={s}
+              variant={step === s ? "primary" : "secondary"}
+              accessibilityLabel={`Step ${s} of 3: ${STEP_NAMES[s]}${step === s ? ", current step" : ""}`}
+              onClick={() => goTo(s)}
+            >
+              {`${s} · ${STEP_NAMES[s]}`}
+            </s-button>
+          ))}
+        </s-stack>
+      </nav>
+      {/* Not colour alone: the current step is also written out, and focus moves
+          here on every step change so screen readers announce it. */}
+      <h2 ref={stepHeading} tabIndex={-1} style={{ margin: "12px 0 0", fontSize: "13px", fontWeight: 600, outlineOffset: 2 }}>
+        {`Step ${step} of 3: ${STEP_NAMES[step]}`}
+      </h2>
 
       {Object.keys(errors).length > 0 && (
         <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
@@ -248,19 +298,23 @@ export default function Setup() {
       {step === 1 && (
         <s-section heading="Which products should we suggest in the cart?">
           <s-stack direction="block" gap="base">
+            <Choices
+              label="Suggest products from"
+              value={config.source.mode}
+              options={[
+                ["collection", "A collection", "Best sellers first."],
+                ["products", `Products I pick (up to ${MAX_PICKED_PRODUCTS})`, "Shown in the order you pick them."],
+              ]}
+              onChange={(mode) =>
+                update({ source: { ...config.source, mode: mode as "collection" | "products" } })
+              }
+            />
             <s-stack direction="inline" gap="base">
-              <s-button
-                variant={config.source.mode === "collection" ? "primary" : "secondary"}
-                onClick={pickCollection}
-              >
-                A collection
-              </s-button>
-              <s-button
-                variant={config.source.mode === "products" ? "primary" : "secondary"}
-                onClick={pickProducts}
-              >
-                Products I pick (up to {MAX_PICKED_PRODUCTS})
-              </s-button>
+              {config.source.mode === "collection" ? (
+                <s-button onClick={pickCollection}>Choose collection</s-button>
+              ) : (
+                <s-button onClick={pickProducts}>Choose products</s-button>
+              )}
             </s-stack>
             <s-paragraph>
               <s-text type="strong">Selected: </s-text>
@@ -272,7 +326,7 @@ export default function Setup() {
             </s-text>
             {errors.source && <s-banner tone="critical" heading={errors.source} />}
             <s-stack direction="inline" gap="base">
-              <s-button variant="primary" onClick={() => setStep(2)}>
+              <s-button variant="primary" onClick={() => goTo(2)}>
                 Next
               </s-button>
             </s-stack>
@@ -284,17 +338,16 @@ export default function Setup() {
         <s-section heading="Choose a style">
           <s-grid gridTemplateColumns="1fr 1fr" gap="large">
             <s-stack direction="block" gap="base">
-              <s-stack direction="inline" gap="small-200">
-                {(["row", "carousel", "grid"] as CardStyle[]).map((s) => (
-                  <s-button
-                    key={s}
-                    variant={config.style === s ? "primary" : "secondary"}
-                    onClick={() => update({ style: s, maxItems: s === "row" ? 3 : 6 })}
-                  >
-                    {s === "row" ? "Compact row" : s === "carousel" ? "Carousel" : "Two-up grid"}
-                  </s-button>
-                ))}
-              </s-stack>
+              <Choices
+                label="Card style"
+                value={config.style}
+                options={[
+                  ["row", "Compact row", "Up to 3 products. Keeps checkout visible on small phones."],
+                  ["carousel", "Carousel", "Bigger images; shoppers scroll sideways."],
+                  ["grid", "Two-up grid", "Best on the cart page. Two products in the drawer."],
+                ]}
+                onChange={(s) => update({ style: s as CardStyle, maxItems: s === "row" ? 3 : 6 })}
+              />
               <s-text-field
                 label="Heading"
                 value={config.heading}
@@ -309,20 +362,15 @@ export default function Setup() {
                 error={errors.buttonText}
                 onInput={(e) => update({ buttonText: e.currentTarget.value })}
               />
-              <s-stack direction="inline" gap="small-200">
-                <s-button
-                  variant={config.buttonStyle === "outline" ? "primary" : "secondary"}
-                  onClick={() => update({ buttonStyle: "outline" })}
-                >
-                  Outline button
-                </s-button>
-                <s-button
-                  variant={config.buttonStyle === "filled" ? "primary" : "secondary"}
-                  onClick={() => update({ buttonStyle: "filled" })}
-                >
-                  Filled button
-                </s-button>
-              </s-stack>
+              <Choices
+                label="Button style"
+                value={config.buttonStyle}
+                options={[
+                  ["outline", "Outline"],
+                  ["filled", "Filled (uses your theme's colours)"],
+                ]}
+                onChange={(b) => update({ buttonStyle: b as "outline" | "filled" })}
+              />
               <s-checkbox
                 label="Show compare-at price"
                 checked={config.showCompareAt}
@@ -334,27 +382,22 @@ export default function Setup() {
                 Fonts and colours come from your theme, so the card matches your store.
               </s-text>
               <s-stack direction="inline" gap="base">
-                <s-button variant="primary" onClick={() => setStep(3)}>
+                <s-button variant="primary" onClick={() => goTo(3)}>
                   Next
                 </s-button>
               </s-stack>
             </s-stack>
             <s-box padding="base" background="subdued" borderRadius="base">
               <s-stack direction="block" gap="small-200">
-                <s-stack direction="inline" gap="small-200">
-                  <s-button
-                    variant={device === "mobile" ? "primary" : "secondary"}
-                    onClick={() => setDevice("mobile")}
-                  >
-                    Mobile drawer
-                  </s-button>
-                  <s-button
-                    variant={device === "desktop" ? "primary" : "secondary"}
-                    onClick={() => setDevice("desktop")}
-                  >
-                    Desktop drawer
-                  </s-button>
-                </s-stack>
+                <Choices
+                  label="Preview size"
+                  value={device}
+                  options={[
+                    ["mobile", "Mobile drawer"],
+                    ["desktop", "Desktop drawer"],
+                  ]}
+                  onChange={(d) => setDevice(d as "mobile" | "desktop")}
+                />
                 <CardPreview
                   config={config}
                   products={preview.data?.products ?? []}
@@ -411,24 +454,16 @@ export default function Setup() {
               </s-banner>
             )}
 
-            <s-heading>How should we place it in your cart drawer?</s-heading>
-            <s-stack direction="inline" gap="small-200">
-              {(
-                [
-                  ["auto", "Automatic (recommended)"],
-                  ["selector", "Advanced: CSS selector"],
-                  ["off", "Cart page only"],
-                ] as [DrawerMode, string][]
-              ).map(([m, label]) => (
-                <s-button
-                  key={m}
-                  variant={config.drawer.mode === m ? "primary" : "secondary"}
-                  onClick={() => update({ drawer: { ...config.drawer, mode: m } })}
-                >
-                  {label}
-                </s-button>
-              ))}
-            </s-stack>
+            <Choices
+              label="How should we place it in your cart drawer?"
+              value={config.drawer.mode}
+              options={[
+                ["auto", "Automatic (recommended)", "We find your theme's cart drawer and add it above checkout."],
+                ["selector", "Advanced: CSS selector", "For developers, if automatic placement misses your drawer."],
+                ["off", "Cart page only", "Don't show it in the drawer."],
+              ]}
+              onChange={(m) => update({ drawer: { ...config.drawer, mode: m as DrawerMode } })}
+            />
             {config.drawer.mode === "selector" && (
               <s-text-field
                 label="Insert the upsell before this element"

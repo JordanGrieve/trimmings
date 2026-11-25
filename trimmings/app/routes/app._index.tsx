@@ -81,13 +81,13 @@ export default function Home() {
       <s-section heading="Last 30 days">
         <s-grid gridTemplateColumns="2fr 1fr 1fr" gap="base">
           <s-box padding="base" borderWidth="base" borderRadius="base">
-            <s-text>Sales from your cart upsell</s-text>
-            <s-heading>{money(stats.salesMinor)}</s-heading>
+            <s-heading>Sales from your cart upsell</s-heading>
+            <s-paragraph><s-text type="strong">{money(stats.salesMinor)}</s-text></s-paragraph>
             <s-text color="subdued">{stats.upsellOrders} paid orders</s-text>
           </s-box>
           <s-box padding="base" borderWidth="base" borderRadius="base">
-            <s-text>Orders with an upsell</s-text>
-            <s-heading>{pct}</s-heading>
+            <s-heading>Orders with an upsell</s-heading>
+            <s-paragraph><s-text type="strong">{pct}</s-text></s-paragraph>
             {stats.totalOrders !== null && (
               <s-text color="subdued">
                 {stats.upsellOrders} of {stats.totalOrders} orders
@@ -95,8 +95,8 @@ export default function Home() {
             )}
           </s-box>
           <s-box padding="base" borderWidth="base" borderRadius="base">
-            <s-text>Average upsell order</s-text>
-            <s-heading>{money(stats.avgMinor)}</s-heading>
+            <s-heading>Average upsell order</s-heading>
+            <s-paragraph><s-text type="strong">{money(stats.avgMinor)}</s-text></s-paragraph>
           </s-box>
         </s-grid>
       </s-section>
@@ -119,7 +119,11 @@ export default function Home() {
               {stats.recent.map((o) => (
                 <s-table-row key={o.orderId}>
                   <s-table-cell>
-                    <s-link href={`shopify://admin/orders/${o.orderId}`} target="_top">
+                    <s-link
+                      href={`shopify://admin/orders/${o.orderId}`}
+                      target="_top"
+                      accessibilityLabel={`Order ${o.orderName} in Shopify`}
+                    >
                       {o.orderName}
                     </s-link>
                   </s-table-cell>

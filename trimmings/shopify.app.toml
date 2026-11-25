@@ -27,12 +27,12 @@ api_version = "2026-10" # match ApiVersion.October26 in app/shopify.server.ts
   uri = "/webhooks/app/scopes_update"
   topics = [ "app/scopes_update" ]
 
-  # Only orders containing a Trimmings line (hidden `_upsell` line property).
-  # Spike S2: confirm this filter delivers.
+  # No server-side filter: on the dev store, `filter = "line_items.properties.name:_upsell"`
+  # produced no deliveries for an order that had the property. The handler drops
+  # orders without an `_upsell` line before touching the database instead.
   [[webhooks.subscriptions]]
   uri = "/webhooks/orders"
   topics = [ "orders/create", "orders/paid", "orders/cancelled" ]
-  filter = "line_items.properties.name:_upsell"
 
   [[webhooks.subscriptions]]
   uri = "/webhooks/refunds/create"

@@ -46,8 +46,10 @@
     return n;
   }
 
-  function candidates() {
+  function candidates(place) {
     var max = Math.max(1, Math.min(cfg.maxItems || 3, 8));
+    // A two-up grid taller than one row pushes checkout off small screens.
+    if (place === "drawer" && cfg.style === "grid") max = Math.min(max, 2);
     return (data.products || [])
       .filter(function (p) { return p.available && !inCart[p.id]; })
       .map(function (p) {
@@ -59,7 +61,7 @@
   }
 
   function build(place) {
-    var items = candidates();
+    var items = candidates(place);
     var wrap = el("section", "trimmings trimmings--" + (cfg.style || "row"));
     wrap.setAttribute("data-trimmings", place);
     wrap.setAttribute("aria-label", cfg.heading || "Suggested products");

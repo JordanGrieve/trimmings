@@ -20,8 +20,12 @@
   /* Known cart drawers. `root` finds the drawer; `before` is the element we insert
    * the upsell above (usually the footer with the checkout button).
    * UNVERIFIED: every selector here must be confirmed on a real store of each theme. */
+  /* `into`: append at the end of that element (e.g. a scrolling items list).
+   * `before`: insert above that element (e.g. the footer with checkout).
+   * Horizon: verified against the theme's snippets/cart-drawer.liquid (Nov 2026).
+   * The items list scrolls while the summary stays fixed, so we join the list. */
   var REGISTRY = [
-    { name: "Horizon", root: "cart-drawer-component", before: ".cart-drawer__summary, .cart__summary" },
+    { name: "Horizon", root: "cart-drawer-component", into: ".cart-drawer__items" },
     { name: "Dawn", root: "cart-drawer", before: ".drawer__footer" },
     { name: "Dawn (legacy id)", root: "#CartDrawer", before: ".drawer__footer" },
     { name: "Generic", root: "[id*='CartDrawer'], [class*='cart-drawer'], [data-cart-drawer]", before: "[class*='footer'], footer" }
@@ -30,6 +34,7 @@
   /* Full cart pages, used when the theme has no app block slot (e.g. vintage themes).
    * We insert above `before` (subtotal / checkout area), else after the cart form. */
   var CART_PAGE = [
+    { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
     { name: "Debut", root: "form.cart", before: ".cart__footer" },
     { name: "Dawn", root: "cart-items", before: null },
     { name: "Generic", root: "form[action$='/cart'], form[action*='/cart?']", before: "[class*='footer'], [class*='subtotal']" }
@@ -246,7 +251,7 @@
   }
 
   function place(container, where, mode) {
-    var scope = mode === "append" ? container : document;
+    var scope = where === "drawer" ? document : (mode === "append" ? container : document);
     var old = scope.querySelector("[data-trimmings='" + where + "']");
     var fresh = build(where);
     if (old) old.replaceWith(fresh);
@@ -262,15 +267,20 @@
       try {
         var t = document.querySelector(cfg.drawer.selector);
         status = t ? "found via your selector" : "your selector matched nothing";
-        return t;
+        return t ? { el: t, mode: "before" } : null;
       } catch (e) { status = "your selector is invalid"; return null; }
     }
     for (var i = 0; i < REGISTRY.length; i++) {
       var r = REGISTRY[i], root;
       try { root = document.querySelector(r.root); } catch (e) { continue; }
       if (!root) continue;
+      if (r.into) {
+        var box = root.querySelector(r.into);
+        if (box) { status = "found (" + r.name + ")"; return { el: box, mode: "append" }; }
+        continue;
+      }
       var before = root.querySelector(r.before);
-      if (before) { status = "found (" + r.name + ")"; return before; }
+      if (before) { status = "found (" + r.name + ")"; return { el: before, mode: "before" }; }
     }
     status = "not found";
     return null;
@@ -281,6 +291,12 @@
       var r = CART_PAGE[i], root;
       try { root = document.querySelector(r.root); } catch (e) { continue; }
       if (!root) continue;
+      if (r.into) {
+        var box = root.querySelector(r.into);
+        if (!box) continue;
+        cartStatus = "found (" + r.name + ")";
+        return { el: box, mode: "append" };
+      }
       var before = r.before ? root.querySelector(r.before) : null;
       cartStatus = "found (" + r.name + ")";
       return before ? { el: before, mode: "before" } : { el: root, mode: "after" };
@@ -300,7 +316,7 @@
     }
     if (data.template !== "cart") {
       var target = findDrawer();
-      if (target) place(target, "drawer", "before");
+      if (target) place(target.el, "drawer", target.mode);
     }
     hideUpsellProperties();
     restoreFocus();
@@ -347,7 +363,9 @@
   function ensure() {
     if (queued) return;
     queued = true;
-    requestAnimationFrame(function () {
+    // A timer, not requestAnimationFrame: rAF is paused in hidden tabs, so a drawer
+    // re-rendered in the background would otherwise stay without the card.
+    setTimeout(function () {
       queued = false;
       var drawerOk = data.template === "cart" || !findDrawer() || document.querySelector("[data-trimmings='drawer']");
       var slotsOk = true;
@@ -357,7 +375,7 @@
           !document.querySelector("[data-trimmings='cart-page']")) slotsOk = false;
       if (!drawerOk || !slotsOk) renderAll();
       else hideUpsellProperties();
-    });
+    }, 30);
   }
 
   ["shopify:cart:lines-update", "cart:updated", "cart:refresh", "cart:change"].forEach(function (ev) {

@@ -1,0 +1,111 @@
+// Trimmings data model. Shopify is the source of truth; we keep only what Shopify can't:
+// which shops are installed, upsell sales we've counted, and an audit trail.
+// Every tenant table is keyed by shopId and protected by Postgres row-level security
+// (see prisma/migrations/*_rls). Runtime must connect as a role that cannot bypass RLS.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL") // runtime role (app_rw, NOBYPASSRLS), pooled
+  directUrl = env("DIRECT_DATABASE_URL") // owner role, migrations only
+}
+
+// Template session storage (offline, expiring tokens).
+// TODO(security): replace with encrypted storage over shop_tokens (architecture_v1.md §2).
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+model Shop {
+  shopId        BigInt    @id @map("shop_id")
+  domain        String    @unique
+  currency      String    @db.Char(3)
+  taxesIncluded Boolean   @default(true) @map("taxes_included")
+  offerId       String    @map("offer_id") // value written into the `_upsell` line property
+  configVersion Int       @default(0) @map("config_version")
+  status        String    @default("active") // active | uninstalled
+  installedAt   DateTime  @default(now()) @map("installed_at")
+  uninstalledAt DateTime? @map("uninstalled_at")
+
+  orders UpsellOrder[]
+  audits ConfigAudit[]
+
+  @@map("shops")
+}
+
+model WebhookInbox {
+  webhookId   String    @id @map("webhook_id") // X-Shopify-Webhook-Id, for dedupe
+  shopId      BigInt    @map("shop_id")
+  topic       String
+  resourceId  BigInt?   @map("resource_id")
+  receivedAt  DateTime  @default(now()) @map("received_at")
+  processedAt DateTime? @map("processed_at")
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+
+  @@index([shopId, receivedAt])
+  @@map("webhook_inbox")
+}
+
+model UpsellOrder {
+  shopId        BigInt    @map("shop_id")
+  orderId       BigInt    @map("order_id")
+  orderName     String    @map("order_name") // "#1042". No customer PII stored.
+  offerId       String    @map("offer_id")
+  currency      String    @db.Char(3)
+  createdAt     DateTime  @map("created_at")
+  paidAt        DateTime? @map("paid_at")
+  cancelledAt   DateTime? @map("cancelled_at")
+  grossMinor    BigInt    @map("gross_minor") // upsell lines, net of discounts and included tax
+  refundedMinor BigInt    @default(0) @map("refunded_minor")
+  lines         Json // [{lineId, productId, variantId, title, qty, amountMinor, refundedQty}]
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, orderId])
+  @@index([shopId, paidAt(sort: Desc)])
+  @@map("upsell_orders")
+}
+
+model ConfigAudit {
+  shopId      BigInt   @map("shop_id")
+  version     Int
+  changedAt   DateTime @default(now()) @map("changed_at")
+  staffUserId BigInt?  @map("staff_user_id")
+  config      Json
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, version])
+  @@map("config_audit")
+}
+
+model GdprRequest {
+  webhookId   String    @id @map("webhook_id")
+  shopId      BigInt    @map("shop_id")
+  topic       String
+  receivedAt  DateTime  @default(now()) @map("received_at")
+  completedAt DateTime? @map("completed_at")
+
+  @@map("gdpr_requests")
+}

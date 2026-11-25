@@ -1,0 +1,347 @@
+import { useEffect, useState } from "react";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
+import { redirect, useFetcher, useLoaderData } from "react-router";
+import { useAppBridge } from "@shopify/app-bridge-react";
+import { boundary } from "@shopify/shopify-app-react-router/server";
+import { authenticate } from "../shopify.server";
+import { ensureShop, saveConfig, UserFacingError } from "../models/shop.server";
+import {
+  MAX_PICKED_PRODUCTS,
+  validateConfig,
+  type CardStyle,
+  type DrawerMode,
+  type UpsellConfig,
+} from "../lib/upsell-config";
+import { CardPreview } from "../components/CardPreview";
+
+// Extension handles, from extensions/trimmings-cart/blocks/<handle>.liquid
+const EMBED_HANDLE = "trimmings-embed";
+const CART_BLOCK_HANDLE = "trimmings-cart-block";
+
+export const loader = async ({ request }: LoaderFunctionArgs) => {
+  const { admin, session } = await authenticate.admin(request);
+  const ctx = await ensureShop(admin);
+
+  // Titles for whatever is already picked, so the form can show them.
+  const ids = [
+    ...(ctx.config.source.collectionId ? [ctx.config.source.collectionId] : []),
+    ...ctx.config.source.productIds,
+  ];
+  let titles: Record<string, string> = {};
+  if (ids.length) {
+    const res = await admin.graphql(
+      `#graphql
+      query TrimmingsTitles($ids: [ID!]!) {
+        nodes(ids: $ids) { id ... on Collection { title } ... on Product { title } }
+      }`,
+      { variables: { ids } },
+    );
+    const json = (await res.json()) as { data?: { nodes: ({ id: string; title?: string } | null)[] } };
+    titles = Object.fromEntries(
+      (json.data?.nodes ?? []).filter(Boolean).map((n) => [n!.id, n!.title ?? ""]),
+    );
+  }
+
+  return {
+    config: ctx.config,
+    isNew: ctx.isNew,
+    titles,
+    shop: session.shop,
+    apiKey: process.env.SHOPIFY_API_KEY || "",
+  };
+};
+
+export const action = async ({ request }: ActionFunctionArgs) => {
+  const { admin, sessionToken } = await authenticate.admin(request);
+  const ctx = await ensureShop(admin);
+  const body = (await request.json()) as { config: unknown; goLive: boolean };
+
+  const { config, errors } = validateConfig(body.config);
+  if (!config) return { ok: false, errors };
+
+  try {
+    const staff = sessionToken?.sub ? BigInt(sessionToken.sub) : null;
+    await saveConfig(admin, ctx, { ...config, enabled: body.goLive || config.enabled }, staff);
+  } catch (e) {
+    if (e instanceof UserFacingError) return { ok: false, errors: { form: e.message } };
+    throw e;
+  }
+  if (body.goLive) throw redirect("/app");
+  return { ok: true, errors: {} as Record<string, string> };
+};
+
+type Step = 1 | 2 | 3;
+
+export default function Setup() {
+  const data = useLoaderData<typeof loader>();
+  const shopify = useAppBridge();
+  const fetcher = useFetcher<typeof action>();
+
+  const [step, setStep] = useState<Step>(1);
+  const [config, setConfig] = useState<UpsellConfig>(data.config);
+  const [titles, setTitles] = useState<Record<string, string>>(data.titles);
+  const errors = fetcher.data?.errors ?? {};
+  const saving = fetcher.state !== "idle";
+
+  useEffect(() => {
+    if (fetcher.data?.ok) shopify.toast.show("Saved");
+  }, [fetcher.data, shopify]);
+
+  const update = (patch: Partial<UpsellConfig>) => setConfig((c) => ({ ...c, ...patch }));
+
+  const pickCollection = async () => {
+    const picked = await shopify.resourcePicker({ type: "collection", multiple: false });
+    const c = picked?.[0];
+    if (!c) return;
+    setTitles((t) => ({ ...t, [c.id]: c.title }));
+    update({ source: { mode: "collection", collectionId: c.id, productIds: [] } });
+  };
+
+  const pickProducts = async () => {
+    const picked = await shopify.resourcePicker({
+      type: "product",
+      multiple: MAX_PICKED_PRODUCTS,
+      selectionIds: config.source.productIds.map((id) => ({ id })),
+    });
+    if (!picked) return;
+    setTitles((t) => ({ ...t, ...Object.fromEntries(picked.map((p) => [p.id, p.title])) }));
+    update({
+      source: { mode: "products", collectionId: null, productIds: picked.map((p) => p.id) },
+    });
+  };
+
+  const submit = (goLive: boolean) =>
+    fetcher.submit(
+      { config, goLive } as never,
+      { method: "POST", encType: "application/json" },
+    );
+
+  const editor = `shopify://admin/themes/current/editor`;
+  const embedLink = `${editor}?context=apps&template=index&activateAppId=${data.apiKey}/${EMBED_HANDLE}`;
+  const blockLink = `${editor}?template=cart&addAppBlockId=${data.apiKey}/${CART_BLOCK_HANDLE}&target=newAppsSection`;
+
+  const sourceLabel =
+    config.source.mode === "collection"
+      ? config.source.collectionId
+        ? titles[config.source.collectionId] ?? "Selected collection"
+        : "No collection picked yet"
+      : config.source.productIds.length
+        ? config.source.productIds.map((id) => titles[id] ?? "Product").join(", ")
+        : "No products picked yet";
+
+  return (
+    <s-page heading={data.isNew ? "Set up your cart upsell" : "Upsell"}>
+      <s-stack direction="inline" gap="small-200">
+        {([1, 2, 3] as Step[]).map((s) => (
+          <s-button
+            key={s}
+            variant={step === s ? "primary" : "secondary"}
+            onClick={() => setStep(s)}
+          >
+            {s === 1 ? "1 · Pick products" : s === 2 ? "2 · Choose a style" : "3 · Go live"}
+          </s-button>
+        ))}
+      </s-stack>
+
+      {Object.keys(errors).length > 0 && (
+        <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
+          <s-unordered-list>
+            {Object.entries(errors)
+              .filter(([k]) => k !== "form")
+              .map(([k, msg]) => (
+                <s-list-item key={k}>{msg}</s-list-item>
+              ))}
+          </s-unordered-list>
+        </s-banner>
+      )}
+
+      {step === 1 && (
+        <s-section heading="Which products should we suggest in the cart?">
+          <s-stack direction="block" gap="base">
+            <s-stack direction="inline" gap="base">
+              <s-button
+                variant={config.source.mode === "collection" ? "primary" : "secondary"}
+                onClick={pickCollection}
+              >
+                A collection
+              </s-button>
+              <s-button
+                variant={config.source.mode === "products" ? "primary" : "secondary"}
+                onClick={pickProducts}
+              >
+                Products I pick (up to {MAX_PICKED_PRODUCTS})
+              </s-button>
+            </s-stack>
+            <s-paragraph>
+              <s-text type="strong">Selected: </s-text>
+              {sourceLabel}
+            </s-paragraph>
+            <s-text color="subdued">
+              From a collection we show best sellers first. Sold-out products and
+              products already in the cart are always hidden.
+            </s-text>
+            {errors.source && <s-banner tone="critical" heading={errors.source} />}
+            <s-stack direction="inline" gap="base">
+              <s-button variant="primary" onClick={() => setStep(2)}>
+                Next
+              </s-button>
+            </s-stack>
+          </s-stack>
+        </s-section>
+      )}
+
+      {step === 2 && (
+        <s-section heading="Choose a style">
+          <s-grid gridTemplateColumns="1fr 1fr" gap="large">
+            <s-stack direction="block" gap="base">
+              <s-stack direction="inline" gap="small-200">
+                {(["row", "carousel", "grid"] as CardStyle[]).map((s) => (
+                  <s-button
+                    key={s}
+                    variant={config.style === s ? "primary" : "secondary"}
+                    onClick={() => update({ style: s, maxItems: s === "row" ? 3 : 6 })}
+                  >
+                    {s === "row" ? "Compact row" : s === "carousel" ? "Carousel" : "Two-up grid"}
+                  </s-button>
+                ))}
+              </s-stack>
+              <s-text-field
+                label="Heading"
+                value={config.heading}
+                maxLength={60}
+                error={errors.heading}
+                onInput={(e) => update({ heading: e.currentTarget.value })}
+              />
+              <s-text-field
+                label="Button text"
+                value={config.buttonText}
+                maxLength={20}
+                error={errors.buttonText}
+                onInput={(e) => update({ buttonText: e.currentTarget.value })}
+              />
+              <s-stack direction="inline" gap="small-200">
+                <s-button
+                  variant={config.buttonStyle === "outline" ? "primary" : "secondary"}
+                  onClick={() => update({ buttonStyle: "outline" })}
+                >
+                  Outline button
+                </s-button>
+                <s-button
+                  variant={config.buttonStyle === "filled" ? "primary" : "secondary"}
+                  onClick={() => update({ buttonStyle: "filled" })}
+                >
+                  Filled button
+                </s-button>
+              </s-stack>
+              <s-checkbox
+                label="Show compare-at price"
+                checked={config.showCompareAt}
+                onChange={(e) =>
+                  update({ showCompareAt: e.currentTarget.checked })
+                }
+              />
+              <s-text color="subdued">
+                Fonts and colours come from your theme, so the card matches your store.
+              </s-text>
+              <s-stack direction="inline" gap="base">
+                <s-button variant="primary" onClick={() => setStep(3)}>
+                  Next
+                </s-button>
+              </s-stack>
+            </s-stack>
+            <s-box padding="base" background="subdued" borderRadius="base">
+              <CardPreview config={config} />
+            </s-box>
+          </s-grid>
+        </s-section>
+      )}
+
+      {step === 3 && (
+        <s-section heading="Go live">
+          <s-stack direction="block" gap="base">
+            <s-paragraph>
+              Two one-click steps in your theme editor. Each opens in a new tab;
+              click <s-text type="strong">Save</s-text> there, then come back.
+            </s-paragraph>
+            <s-stack direction="inline" gap="base">
+              <s-button href={embedLink} target="_blank">
+                1. Turn on Trimmings (cart drawer)
+              </s-button>
+              <s-button href={blockLink} target="_blank">
+                2. Add to cart page
+              </s-button>
+            </s-stack>
+
+            <s-heading>How should we place it in your cart drawer?</s-heading>
+            <s-stack direction="inline" gap="small-200">
+              {(
+                [
+                  ["auto", "Automatic (recommended)"],
+                  ["selector", "Advanced: CSS selector"],
+                  ["off", "Cart page only"],
+                ] as [DrawerMode, string][]
+              ).map(([m, label]) => (
+                <s-button
+                  key={m}
+                  variant={config.drawer.mode === m ? "primary" : "secondary"}
+                  onClick={() => update({ drawer: { ...config.drawer, mode: m } })}
+                >
+                  {label}
+                </s-button>
+              ))}
+            </s-stack>
+            {config.drawer.mode === "selector" && (
+              <s-text-field
+                label="Insert the upsell before this element"
+                details="For developers. Example: cart-drawer .drawer__footer"
+                value={config.drawer.selector}
+                error={errors.selector}
+                onInput={(e) =>
+                  update({
+                    drawer: { ...config.drawer, selector: e.currentTarget.value },
+                  })
+                }
+              />
+            )}
+
+            <s-banner tone="info" heading="Check it on your store">
+              <s-paragraph>
+                Open your store with a debug badge that says whether we found your
+                cart drawer. If we can&apos;t, the upsell still shows on your cart
+                page, and you can send us your theme name so we add support.
+              </s-paragraph>
+              <s-button
+                slot="secondary-actions"
+                href={`https://${data.shop}/?trimmings_debug=1`}
+                target="_blank"
+              >
+                Open my store to check
+              </s-button>
+            </s-banner>
+
+            <s-stack direction="inline" gap="base">
+              <s-button
+                variant="primary"
+                onClick={() => submit(true)}
+                {...(saving ? { loading: true } : {})}
+              >
+                Go live
+              </s-button>
+              <s-button onClick={() => submit(false)} {...(saving ? { loading: true } : {})}>
+                Save without going live
+              </s-button>
+            </s-stack>
+          </s-stack>
+        </s-section>
+      )}
+    </s-page>
+  );
+}
+
+export const headers: HeadersFunction = (headersArgs) => {
+  return boundary.headers(headersArgs);
+};

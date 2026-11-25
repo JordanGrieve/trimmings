@@ -1,0 +1,70 @@
+# Trimmings: Cart Drawer Upsell
+
+A Shopify app that adds product suggestions to a store's **own** cart drawer and cart page, then shows every upsell sale linked to its real Shopify order.
+
+Built on Shopify's React Router app template. Design and research live in the parent repo:
+- `../docs/cart-v1-designs.html`
+- `../docs/v1-architecture-costs-and-name.md`
+- `../research_notes/Cart v1 architecture/`
+
+## How it works
+
+| Part | Where | What it does |
+|---|---|---|
+| Settings | `app/routes/app.setup.tsx` | 3-step setup: pick a collection or products, choose a style, go live. |
+| | `app/models/shop.server.ts` | Saves settings to **app-owned metafields** (`trimmings.config`, `trimmings.products`). |
+| Storefront | `extensions/trimmings-cart/` | Theme app extension. It reads those metafields in Liquid, so shoppers **never hit our server**. |
+| | `blocks/trimmings-embed.liquid` | App embed for the cart drawer. `assets/trimmings.js` finds the drawer and inserts the card. |
+| | `blocks/trimmings-cart-block.liquid` | App block for the cart page, added by a deep link. |
+| Attribution | `trimmings.js` | Each add-to-cart carries a hidden line property `_upsell=<offerId>`. |
+| Counting | `app/routes/webhooks.orders.tsx` | `orders/create`, `orders/paid` and `orders/cancelled`, filtered to `_upsell` orders, re-fetch the order and record net upsell sales. |
+| | `app/routes/webhooks.refunds.create.tsx` | Subtracts refunds. |
+| Dashboard | `app/routes/app._index.tsx` | Sales, % of orders, average, and recent orders linked into Shopify admin. |
+| Data | `prisma/` | Small Postgres database. Every tenant row has `shop_id`, protected by **row-level security**. `app/db.server.ts` → `withShop()` sets the shop per transaction. |
+| GDPR | `app/routes/webhooks.compliance.tsx` | We store no customer data. `shop/redact` deletes everything for the shop. |
+
+## Run it locally
+
+You need Node 22+, a Shopify Partner account and a development store, and a Postgres database. A free Neon branch works.
+
+```bash
+npm install
+cp .env.example .env              # fill DATABASE_URL and DIRECT_DATABASE_URL
+npm run config:link               # creates/links the app in your Partner account
+npm run dev                       # runs migrations, starts the tunnel, installs on your dev store
+```
+
+**Database roles:** create the runtime role once, as an admin, **using SQL**. On Neon, roles created in the console can bypass RLS.
+
+```sql
+create role app_rw login password '…' nobypassrls;
+```
+
+Then run `npx prisma migrate deploy`. The migration grants `app_rw` access when that role exists.
+
+## Checks
+
+```bash
+npm run typecheck && npm run lint && npm test && npm run build
+```
+
+## Before launch (not built yet)
+
+1. **Spikes on a dev store**, in this order:
+   1. The app-owned `list.product_reference` metafield resolves in Liquid (S1).
+   2. The `_upsell` webhook filter delivers (S2).
+   3. `_upsell` survives express checkout (S3).
+   4. `Shopify.actions.updateCart` works as written in `trimmings.js`.
+   5. Refund amounts on tax-inclusive shops are right.
+2. **Drawer registry:** confirm the selectors in `trimmings.js` for Dawn, Horizon and the top paid themes.
+3. **Billing:** choose App Pricing (App Events API) or the legacy Billing API with a cap (see the docs), then build the usage ledger.
+4. **Reliability:**
+   - Move webhook processing from in-process to a durable Postgres queue (pg-boss).
+   - Add a nightly reconcile job.
+5. **Security:** replace the template's plaintext `Session` table with encrypted token storage.
+6. **Preview:** render the admin preview from the same code as the storefront card, with the merchant's real products.
+7. **App submission:**
+   - Request protected customer data Level 1.
+   - Add an IP allowlist.
+   - `[network_access]` is already declared in `shopify.app.toml`.
+   - Work through `../docs/app-review-checklist.md`.

@@ -66,17 +66,31 @@ npm run typecheck && npm run lint && npm test && npm run build
   - The code is in `app/lib/pricing.ts`, `app/lib/ledger.ts` and `app/models/billing.server.ts`.
 - **CI** on every push: `.github/workflows/trimmings-ci.yml`.
 
+## Verified on the dev store (25 Nov 2026)
+
+| Check | Result |
+|---|---|
+| Install, token stored encrypted with refresh token | ✓ |
+| S1: app-owned `list.product_reference` metafield resolves in theme Liquid | ✓ live prices, compare-at, images; unpublished products skipped |
+| Cart page on a vintage theme (Debut) | ✓ after fix: auto-placed above subtotal; hides `_upsell` text Debut prints |
+| Add from the card puts `_upsell` on the cart line | ✓ |
+| S3: `_upsell` survives a real checkout into the order | ✓ (card checkout; express checkout not yet tested) |
+| S2: webhook filter on `line_items.properties.name` | ✗ no deliveries; replaced by a handler-side check |
+| `orders/create` + `orders/paid` → order recorded, ledger written once | ✓ (#1002, two webhooks, one ledger row) |
+| Nightly reconcile catches missed orders | ✓ (#1001) after moving network calls out of the transaction |
+
 ## Before launch (not built yet)
 
-1. **Spikes on a dev store**, in this order:
-   1. The app-owned `list.product_reference` metafield resolves in Liquid (S1).
-   2. The `_upsell` webhook filter delivers (S2).
-   3. `_upsell` survives express checkout (S3).
-   4. `Shopify.actions.updateCart` works as written in `trimmings.js`.
-   5. Refund amounts on tax-inclusive shops are right.
-2. **Drawer registry:** confirm the selectors in `trimmings.js` for Dawn, Horizon and the top paid themes.
-3. **Billing path:** confirm in the Partner Dashboard that this app can use the Billing API usage plan. If it's on Shopify App Pricing instead, swap `reportUsage()` for App Events API calls; the ledger and pricing stay the same.
+1. **Still to test on the dev store:**
+   - Horizon's cart drawer (via a preview link).
+   - The setup screen's resource pickers.
+   - The Go live flow: approving the test charge, then charging usage.
+   - Express checkout.
+   - Refunds and cancellations through webhooks.
+2. **Drawer registry:** confirm the selectors in `storefront/trimmings.js` for Horizon and the top paid themes.
+3. **Billing path:** confirm in the Partner Dashboard that this app can use the Billing API usage plan. If it's on Shopify App Pricing instead, swap `reportUsage()` for App Events API calls.
 4. **App submission:**
+   - Choose a distribution method.
    - Request protected customer data Level 1.
    - Add an IP allowlist.
    - Work through `../docs/app-review-checklist.md`.

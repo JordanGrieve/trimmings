@@ -176,7 +176,7 @@ export async function reportUsage(
       data: { feesSentCents: owed },
     });
     return "sent";
-  });
+  }, { timeoutMs: 20_000 });
 }
 
 /** For the Home page: this cycle's sales, fee and what's left of the free allowance. */

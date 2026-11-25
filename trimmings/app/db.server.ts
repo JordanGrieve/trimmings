@@ -28,11 +28,18 @@ export type Tx = Prisma.TransactionClient;
 export async function withShop<T>(
   shopId: bigint,
   fn: (tx: Tx) => Promise<T>,
+  opts?: { timeoutMs?: number },
 ): Promise<T> {
-  return prisma.$transaction(async (tx) => {
-    await tx.$executeRaw`select set_config('app.current_shop', ${shopId.toString()}, true)`;
-    return fn(tx);
-  });
+  return prisma.$transaction(
+    async (tx) => {
+      await tx.$executeRaw`select set_config('app.current_shop', ${shopId.toString()}, true)`;
+      return fn(tx);
+    },
+    // Keep transactions short: do network calls before opening one. The only
+    // exception (usage charges, which must hold a lock while calling Shopify)
+    // passes a longer timeout explicitly.
+    { timeout: opts?.timeoutMs ?? 5_000, maxWait: 5_000 },
+  );
 }
 
 /** Domain → shop id, via the one SECURITY DEFINER lookup. Null if not installed. */

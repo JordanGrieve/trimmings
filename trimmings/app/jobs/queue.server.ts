@@ -130,17 +130,16 @@ async function fanOut(queue: string, spreadSeconds = 30 * 60) {
 async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
   const { admin } = await unauthenticated.admin(shop);
   const id = BigInt(shopId);
-  const changed = await withShop(id, async (tx) => {
-    const { billableChanged } = await syncOrder(admin, tx, id, orderGid);
-    if (webhookId) {
-      await tx.webhookInbox.updateMany({
+  const { billableChanged } = await syncOrder(admin, id, orderGid);
+  if (webhookId) {
+    await withShop(id, (tx) =>
+      tx.webhookInbox.updateMany({
         where: { webhookId },
         data: { processedAt: new Date(), attempts: { increment: 1 } },
-      });
-    }
-    return billableChanged;
-  });
-  if (changed) await enqueueUsage(shop, id);
+      }),
+    );
+  }
+  if (billableChanged) await enqueueUsage(shop, id);
 }
 
 async function sendUsage({ shop, shopId }: ShopJob) {
@@ -196,7 +195,7 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
         li.customAttributes.some((a) => a.key === UPSELL_PROPERTY),
       );
       if (isUpsell) {
-        const r = await withShop(id, (tx) => syncOrder(admin, tx, id, o.id));
+        const r = await syncOrder(admin, id, o.id);
         if (r.billableChanged) await enqueueUsage(shop, id);
       }
     }

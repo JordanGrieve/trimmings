@@ -451,7 +451,7 @@ export default function Setup() {
                     label="Card style"
                     value={config.style}
                     options={[
-                      ["row", "Compact row", "Up to 3 products. Keeps checkout visible on small phones."],
+                      ["row", "Compact row", "Up to 3 products. On short phone screens the drawer shows fewer, so checkout stays visible."],
                       ["carousel", "Carousel", "Bigger images; shoppers scroll sideways."],
                       ["grid", "Two-up grid", "Best on the cart page. Two products in the drawer."],
                     ]}

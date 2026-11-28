@@ -55,6 +55,9 @@
     var max = Math.max(1, Math.min(cfg.maxItems || 3, 8));
     // A two-up grid taller than one row pushes checkout off small screens.
     if (place === "drawer" && cfg.style === "grid") max = Math.min(max, 2);
+    // Short screens (phones): fewer suggestions in the drawer, so the theme's
+    // checkout button stays near the top of the drawer. The cart page keeps them all.
+    if (place === "drawer") max = Math.min(max, drawerLimit());
     return (data.products || [])
       .filter(function (p) { return p.available && !inCart[p.id]; })
       .map(function (p) {
@@ -90,6 +93,11 @@
   }
 
   function vh(text) { return el("span", "trimmings-vh", text); }
+
+  function drawerLimit() {
+    var h = window.innerHeight || 800;
+    return h < 700 ? 1 : h < 860 ? 2 : 8;
+  }
 
   var uid = 0;
   function build(place) {
@@ -291,6 +299,21 @@
     liveRegion(fresh.closest(MODAL));
   }
 
+  /* Walk a registry: the first theme whose root exists wins. `into` appends to that
+   * element; `before` inserts above it. Cart pages may fall back to after the root;
+   * drawers must find their `before` element. */
+  function locate(list, drawer) {
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i], root;
+      try { root = document.querySelector(r.root); } catch (e) { continue; }
+      if (!root) continue;
+      var spot = r.into ? root.querySelector(r.into) : r.before ? root.querySelector(r.before) : null;
+      if (spot) return { el: spot, mode: r.into ? "append" : "before", name: r.name };
+      if (!drawer && !r.into) return { el: root, mode: "after", name: r.name };
+    }
+    return null;
+  }
+
   function findDrawer() {
     if (cfg.drawer && cfg.drawer.mode === "off") { status = "off (cart page only)"; return null; }
     if (cfg.drawer && cfg.drawer.mode === "selector" && cfg.drawer.selector) {
@@ -300,39 +323,15 @@
         return t ? { el: t, mode: "before" } : null;
       } catch (e) { status = "your selector is invalid"; return null; }
     }
-    for (var i = 0; i < REGISTRY.length; i++) {
-      var r = REGISTRY[i], root;
-      try { root = document.querySelector(r.root); } catch (e) { continue; }
-      if (!root) continue;
-      if (r.into) {
-        var box = root.querySelector(r.into);
-        if (box) { status = "found (" + r.name + ")"; return { el: box, mode: "append" }; }
-        continue;
-      }
-      var before = root.querySelector(r.before);
-      if (before) { status = "found (" + r.name + ")"; return { el: before, mode: "before" }; }
-    }
-    status = "not found";
-    return null;
+    var spot = locate(REGISTRY, true);
+    status = spot ? "found (" + spot.name + ")" : "not found";
+    return spot;
   }
 
   function findCartPage() {
-    for (var i = 0; i < CART_PAGE.length; i++) {
-      var r = CART_PAGE[i], root;
-      try { root = document.querySelector(r.root); } catch (e) { continue; }
-      if (!root) continue;
-      if (r.into) {
-        var box = root.querySelector(r.into);
-        if (!box) continue;
-        cartStatus = "found (" + r.name + ")";
-        return { el: box, mode: "append" };
-      }
-      var before = r.before ? root.querySelector(r.before) : null;
-      cartStatus = "found (" + r.name + ")";
-      return before ? { el: before, mode: "before" } : { el: root, mode: "after" };
-    }
-    cartStatus = "not found";
-    return null;
+    var spot = locate(CART_PAGE, false);
+    cartStatus = spot ? "found (" + spot.name + ")" : "not found";
+    return spot;
   }
 
   function renderAll() {
@@ -382,8 +381,8 @@
     b.className = "trimmings-debug";
     b.setAttribute("role", "status");
     b.textContent = data.template === "cart"
-      ? "Trimmings: cart page " + cartStatus + "."
-      : "Trimmings: cart drawer " + status + ". Open your cart drawer to re-check.";
+      ? "Trimmings cart page: " + cartStatus
+      : "Trimmings drawer: " + status + " (open the drawer to re-check)";
     if (!b.parentNode) document.body.appendChild(b);
   }
 
@@ -410,6 +409,13 @@
 
   ["shopify:cart:lines-update", "cart:updated", "cart:refresh", "cart:change"].forEach(function (ev) {
     document.addEventListener(ev, refreshCart);
+  });
+
+  // Rotating a phone or resizing can change how many suggestions fit.
+  // Re-renders only when the limit itself changes, so no debounce is needed.
+  var lastLimit = drawerLimit();
+  window.addEventListener("resize", function () {
+    if (drawerLimit() !== lastLimit) { lastLimit = drawerLimit(); renderAll(); }
   });
 
   function start() {

@@ -3,7 +3,7 @@ import { unauthenticated } from "../shopify.server";
 import { activeShops, withShop } from "../db.server";
 import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
 import { refreshProductList } from "../models/shop.server";
-import { enforceFreeLimit, syncSubscription } from "../models/billing.server";
+import { chargeOrderOverage, enforceFreeLimit, syncSubscription } from "../models/billing.server";
 
 /**
  * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
@@ -140,12 +140,24 @@ async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
       }),
     );
   }
-  // The Free plan's monthly limit counts these orders.
-  await applyLimit(admin, id);
+  // Free plan: past the monthly limit, pay-as-you-go charges the order (once); then
+  // the limit is applied (pause the card if pay-as-you-go is off).
+  await applyLimit(admin, id, async (timeZone) => {
+    await chargeOrderOverage(admin, id, BigInt(orderGid.split("/").pop()!), timeZone);
+  });
 }
 
-/** Mirror the shop's plan, then apply the Free plan's limit (pause, or resume next month). */
-async function applyLimit(admin: Awaited<ReturnType<typeof unauthenticated.admin>>["admin"], shopId: bigint) {
+type JobAdmin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
+
+/**
+ * Apply the Free plan's limit (pause, or resume next month). `before` runs first with
+ * the shop's time zone (e.g. to send an order's pay-as-you-go charge).
+ */
+async function applyLimit(
+  admin: JobAdmin,
+  shopId: bigint,
+  before?: (timeZone: string) => Promise<void>,
+): Promise<void> {
   const res = await admin.graphql(
     `#graphql
     query TrimmingsLimitContext {
@@ -158,7 +170,9 @@ async function applyLimit(admin: Awaited<ReturnType<typeof unauthenticated.admin
   };
   const config = data?.currentAppInstallation.config?.jsonValue;
   if (!config) return; // setup not finished
-  await enforceFreeLimit(admin, shopId, data!.shop.ianaTimezone || "UTC", config.enabled === true);
+  const timeZone = data!.shop.ianaTimezone || "UTC";
+  if (before) await before(timeZone);
+  await enforceFreeLimit(admin, shopId, timeZone, config.enabled === true);
 }
 
 async function refreshProducts({ shop, shopId }: ShopJob) {

@@ -76,8 +76,8 @@ export default function App() {
           </li>
           <li>
             <strong>Simple pricing.</strong> Free for up to 20 orders a month with
-            a product from the card. Unlimited from $9.99 a month, set by your
-            Shopify plan, so it never changes with your sales.
+            a product from the card, then 2% of card sales if you choose to keep
+            going. Or unlimited from $9.99 a month, set by your Shopify plan.
           </li>
         </ul>
       </div>

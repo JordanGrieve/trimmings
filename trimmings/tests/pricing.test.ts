@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   FREE_ORDER_LIMIT,
+  PAYG,
   TIERS,
+  isPaygName,
+  overageFeeCents,
   limitAction,
   monthBounds,
   planForSubscriptionName,
@@ -40,7 +43,7 @@ test("subscription names map back to plans; anything else is Free", () => {
 });
 
 test("the Free limit pauses the card after the limit, only once, and never a merchant's pause", () => {
-  const free = { plan: "free" as const, enabled: true, limitPaused: false };
+  const free = { plan: "free" as const, payg: false, enabled: true, limitPaused: false };
   assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }), null);
   assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }), "pause");
   assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT, enabled: false, limitPaused: true }), null);
@@ -49,9 +52,25 @@ test("the Free limit pauses the card after the limit, only once, and never a mer
 });
 
 test("a limit pause lifts on a new month or an upgrade", () => {
-  assert.equal(limitAction({ plan: "free", ordersThisMonth: 0, enabled: false, limitPaused: true }), "resume");
-  assert.equal(limitAction({ plan: "grow", ordersThisMonth: 99, enabled: false, limitPaused: true }), "resume");
-  assert.equal(limitAction({ plan: "grow", ordersThisMonth: 99, enabled: true, limitPaused: false }), null);
+  assert.equal(limitAction({ plan: "free", payg: false, ordersThisMonth: 0, enabled: false, limitPaused: true }), "resume");
+  assert.equal(limitAction({ plan: "grow", payg: false, ordersThisMonth: 99, enabled: false, limitPaused: true }), "resume");
+  assert.equal(limitAction({ plan: "grow", payg: false, ordersThisMonth: 99, enabled: true, limitPaused: false }), null);
+});
+
+test("with pay-as-you-go on, the Free limit never pauses the card, and lifts an earlier pause", () => {
+  assert.equal(limitAction({ plan: "free", payg: true, ordersThisMonth: 500, enabled: true, limitPaused: false }), null);
+  assert.equal(limitAction({ plan: "free", payg: true, ordersThisMonth: 500, enabled: false, limitPaused: true }), "resume");
+});
+
+test("pay-as-you-go: 2% of card sales, capped at the store's unlimited price", () => {
+  assert.equal(overageFeeCents(3_000n), 60n); // $30 → 60¢
+  assert.equal(overageFeeCents(25n), 1n); // 0.5¢ rounds up
+  assert.equal(overageFeeCents(0n), 0n);
+  assert.equal(overageFeeCents(-500n), 0n);
+  assert.deepEqual([PAYG.basic.capCents, PAYG.grow.capCents, PAYG.advanced.capCents], [999, 1999, 3999]);
+  assert.ok(isPaygName(PAYG.grow.name));
+  assert.equal(planForSubscriptionName(PAYG.grow.name), "free");
+  assert.match(PAYG.basic.terms, /2%.*\$9\.99 per 30 days/);
 });
 
 test("month bounds", () => {

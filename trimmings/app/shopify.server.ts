@@ -9,7 +9,7 @@ import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prism
 import prisma from "./db.server";
 import { EncryptedSessionStorage } from "./lib/encrypted-session-storage";
 import { parseKeyring } from "./lib/token-crypto";
-import { TIERS } from "./lib/pricing";
+import { PAYG, TIERS } from "./lib/pricing";
 
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
@@ -35,6 +35,17 @@ const shopify = shopifyApp({
     },
     [TIERS.advanced.name]: {
       lineItems: [{ amount: TIERS.advanced.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
+    },
+    // Free plan's pay-as-you-go: 2% of card sales past the monthly limit, capped
+    // at the store's unlimited price.
+    [PAYG.basic.name]: {
+      lineItems: [{ amount: PAYG.basic.capCents / 100, currencyCode: "USD", interval: BillingInterval.Usage, terms: PAYG.basic.terms }],
+    },
+    [PAYG.grow.name]: {
+      lineItems: [{ amount: PAYG.grow.capCents / 100, currencyCode: "USD", interval: BillingInterval.Usage, terms: PAYG.grow.terms }],
+    },
+    [PAYG.advanced.name]: {
+      lineItems: [{ amount: PAYG.advanced.capCents / 100, currencyCode: "USD", interval: BillingInterval.Usage, terms: PAYG.advanced.terms }],
     },
   },
   future: {

@@ -1,14 +1,18 @@
-// Trimmings pricing (decided 2026-11-28): fixed monthly plans.
+// Trimmings pricing (decided 2026-11-28).
 //  - Free: every feature, up to FREE_ORDER_LIMIT orders a month that include a
-//    product added from the card. After that the card pauses until the next month.
+//    product added from the card. After that, either the card pauses until the next
+//    month, or, if the merchant turned on pay-as-you-go, each further order is
+//    charged OVERAGE_BASIS_POINTS of its card sales, capped per 30 days at the
+//    store's unlimited price (so pay-as-you-go never costs more than upgrading).
 //  - Paid: unlimited, one price set by the store's Shopify plan (so it never
 //    changes with sales): Basic $9.99, Grow $19.99, Advanced $39.99.
-// Shopify bills the paid plans every 30 days, in USD, on the merchant's Shopify bill.
+// Shopify bills everything every 30 days, in USD, on the merchant's Shopify bill.
 
 export type TierKey = "basic" | "grow" | "advanced";
 export type PlanKey = "free" | TierKey;
 
 export const FREE_ORDER_LIMIT = 20;
+export const OVERAGE_BASIS_POINTS = 200; // 2%
 
 export const TIERS: Record<TierKey, { name: string; label: string; priceCents: number; forStores: string }> = {
   basic: { name: "Trimmings Basic", label: "Basic", priceCents: 999, forStores: "Starter and Basic Shopify stores" },
@@ -18,6 +22,26 @@ export const TIERS: Record<TierKey, { name: string; label: string; priceCents: n
 
 export const TIER_KEYS = Object.keys(TIERS) as TierKey[];
 export const TIER_NAMES = TIER_KEYS.map((k) => TIERS[k].name);
+
+const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+/** The Free plan's pay-as-you-go: a capped usage subscription, one per store size. */
+export const PAYG = Object.fromEntries(
+  TIER_KEYS.map((k) => [
+    k,
+    {
+      name: `Trimmings Free pay-as-you-go (${TIERS[k].label})`,
+      capCents: TIERS[k].priceCents,
+      terms:
+        `Free for ${FREE_ORDER_LIMIT} orders a month that include a product added from the Trimmings card. ` +
+        `After that, 2% of those orders' card sales (after discounts, before tax), ` +
+        `never more than ${dollars(TIERS[k].priceCents)} per 30 days.`,
+    },
+  ]),
+) as Record<TierKey, { name: string; capCents: number; terms: string }>;
+
+export const PAYG_NAMES = TIER_KEYS.map((k) => PAYG[k].name);
+export const ALL_PLAN_NAMES = [...TIER_NAMES, ...PAYG_NAMES];
 
 /** The usage plan this replaced; active ones are cancelled when seen. */
 export const LEGACY_PLAN_NAMES = ["Trimmings Pay As You Grow"];
@@ -46,18 +70,36 @@ export function planForSubscriptionName(name: string | null | undefined): PlanKe
   return TIER_KEYS.find((k) => TIERS[k].name === name) ?? "free";
 }
 
+export function isPaygName(name: string | null | undefined): boolean {
+  return PAYG_NAMES.includes(name ?? "");
+}
+
+/** 2% of an order's card sales (USD cents), rounded half up. */
+export function overageFeeCents(netUsdCents: bigint): bigint {
+  if (netUsdCents <= 0n) return 0n;
+  return (netUsdCents * BigInt(OVERAGE_BASIS_POINTS) + 5_000n) / 10_000n;
+}
+
+/** Convert shop-currency minor units to USD cents with a USD-per-unit rate. */
+export function toUsdCents(minor: bigint, currencyDigits: number, usdPerUnit: number): bigint {
+  const scaled = (Number(minor) / 10 ** currencyDigits) * usdPerUnit * 100;
+  return BigInt(Math.sign(scaled) * Math.round(Math.abs(scaled)));
+}
+
 /**
  * What the Free plan's limit means for the card right now. Only touches a card the
  * limit itself paused (never one the merchant paused), and lifts the pause as soon
- * as the store is on a paid plan or a new month starts.
+ * as the store upgrades, turns on pay-as-you-go, or a new month starts.
  */
 export function limitAction(s: {
   plan: PlanKey;
+  /** Pay-as-you-go is on: past the limit, orders are charged instead of pausing. */
+  payg: boolean;
   ordersThisMonth: number;
   enabled: boolean;
   limitPaused: boolean;
 }): "pause" | "resume" | null {
-  const overLimit = s.plan === "free" && s.ordersThisMonth >= FREE_ORDER_LIMIT;
+  const overLimit = s.plan === "free" && !s.payg && s.ordersThisMonth >= FREE_ORDER_LIMIT;
   if (overLimit && s.enabled && !s.limitPaused) return "pause";
   if (!overLimit && s.limitPaused) return "resume";
   return null;

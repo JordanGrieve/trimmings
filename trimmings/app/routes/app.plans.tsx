@@ -6,7 +6,15 @@ import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { ensureShop } from "../models/shop.server";
 import { billingIsTest, enforceFreeLimit, planSummary, syncSubscription } from "../models/billing.server";
-import { FREE_ORDER_LIMIT, TIER_KEYS, TIER_NAMES, TIERS, tierForShopPlan, type ShopifyPlan } from "../lib/pricing";
+import {
+  ALL_PLAN_NAMES,
+  FREE_ORDER_LIMIT,
+  PAYG,
+  TIER_KEYS,
+  TIERS,
+  tierForShopPlan,
+  type ShopifyPlan,
+} from "../lib/pricing";
 import { requestLocale } from "../lib/money";
 
 // The pricing page: Free, or one unlimited plan priced by the store's Shopify plan.
@@ -43,7 +51,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const isTest = billingIsTest();
 
   try {
-    if (intent === "upgrade") {
+    if (intent === "upgrade" || intent === "payg") {
       // The tier comes from the store's Shopify plan, never from the form.
       const res = await admin.graphql(
         `#graphql
@@ -53,19 +61,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       const tier = tierForShopPlan(json.data?.shop.plan);
       // Throws a redirect to Shopify's approval page; the merchant comes back here.
       await billing.request({
-        plan: TIERS[tier].name,
+        plan: intent === "upgrade" ? TIERS[tier].name : PAYG[tier].name,
         isTest,
         returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/plans?upgraded=1`,
       });
     }
     if (intent === "downgrade") {
-      const { appSubscriptions } = await billing.check({ plans: TIER_NAMES, isTest });
+      const { appSubscriptions } = await billing.check({ plans: ALL_PLAN_NAMES, isTest });
       for (const sub of appSubscriptions) {
         await billing.cancel({ subscriptionId: sub.id, isTest, prorate: true });
       }
       await syncSubscription(admin, ctx.shopId);
       await enforceFreeLimit(admin, ctx.shopId, ctx.timeZone, ctx.config.enabled);
-      return { ok: true, message: "You're on the Free plan" };
+      return { ok: true, message: "You're on the Free plan, without pay-as-you-go" };
     }
   } catch (e) {
     if (e instanceof Response) throw e;
@@ -94,13 +102,16 @@ export default function Plans() {
   const yours = TIERS[yourTier];
 
   useEffect(() => {
-    if (params.get("upgraded") === "1" && !onFree) shopify.toast.show(`You're on ${TIERS[summary.plan as keyof typeof TIERS].label}`);
-  }, [params, onFree, summary.plan, shopify]);
+    if (params.get("upgraded") !== "1") return;
+    if (!onFree) shopify.toast.show(`You're on ${TIERS[summary.plan as keyof typeof TIERS].label}`);
+    else if (summary.payg) shopify.toast.show("Pay-as-you-go is on");
+  }, [params, onFree, summary.plan, summary.payg, shopify]);
+  const cap = PAYG[yourTier].capCents;
   useEffect(() => {
     if (fetcher.data?.message) shopify.toast.show(fetcher.data.message, { isError: !fetcher.data.ok });
   }, [fetcher.data, shopify]);
 
-  const submit = (intent: "upgrade" | "downgrade") => {
+  const submit = (intent: "upgrade" | "downgrade" | "payg") => {
     if (!busy) fetcher.submit({ intent }, { method: "POST" });
   };
 
@@ -110,7 +121,7 @@ export default function Plans() {
         {summary.limitPaused && onFree && (
           <s-banner tone="warning" heading={`Your card is paused until ${resets}`}>
             <s-paragraph>
-              {`You've had ${FREE_ORDER_LIMIT} orders with a product from the card this month, the Free plan's limit. Upgrade to switch it back on now.`}
+              {`You've had ${FREE_ORDER_LIMIT} orders with a product from the card this month, the Free plan's limit. Turn on pay-as-you-go or upgrade to switch it back on now.`}
             </s-paragraph>
           </s-banner>
         )}
@@ -128,7 +139,11 @@ export default function Plans() {
                 tone={summary.ordersThisMonth >= FREE_ORDER_LIMIT ? "warning" : "auto"}
                 accessibilityLabel={`${summary.ordersThisMonth} of ${FREE_ORDER_LIMIT} orders used this month`}
               />
-              <s-text color="subdued">{`Resets ${resets}.`}</s-text>
+              <s-text color="subdued">
+                {summary.payg
+                  ? `Resets ${resets}. Pay-as-you-go is on: after ${FREE_ORDER_LIMIT} orders the card stays on and each order costs 2% of its card sales. So far this month: ${usd(summary.feesThisMonthCents)} (never more than ${usd(cap)}).`
+                  : `Resets ${resets}. After ${FREE_ORDER_LIMIT} orders the card pauses until then, unless you turn on pay-as-you-go or upgrade.`}
+              </s-text>
             </s-stack>
           ) : (
             <s-paragraph>
@@ -151,12 +166,16 @@ export default function Plans() {
                 <PlanCard
                   title="Free"
                   price="$0"
-                  detail={`Up to ${FREE_ORDER_LIMIT} orders a month with a product from the card`}
+                  detail={`Up to ${FREE_ORDER_LIMIT} orders a month with a product from the card. Then the card pauses until next month, or with pay-as-you-go it stays on for 2% of each order's card sales, never more than ${usd(cap)} a month.`}
                   current={onFree}
                   action={
                     !onFree ? (
                       <s-button onClick={() => submit("downgrade")}>{busy ? "Switching…" : "Switch to Free"}</s-button>
-                    ) : null
+                    ) : summary.payg ? (
+                      <s-button onClick={() => submit("downgrade")}>{busy ? "Turning off…" : "Turn off pay-as-you-go"}</s-button>
+                    ) : (
+                      <s-button onClick={() => submit("payg")}>{busy ? "Opening Shopify…" : "Turn on pay-as-you-go"}</s-button>
+                    )
                   }
                 />
                 {TIER_KEYS.map((k) => {
@@ -183,7 +202,7 @@ export default function Plans() {
               </s-grid>
             </s-query-container>
             <s-text color="subdued">
-              {`Your store is on ${shopifyPlanName ? `the ${shopifyPlanName} plan` : "Shopify"}, so unlimited is ${usd(yours.priceCents)} a month. Shopify asks you to approve it, then adds it to your Shopify bill every 30 days in US dollars. Switch back to Free or uninstall at any time.`}
+              {`Your store is on ${shopifyPlanName ? `the ${shopifyPlanName} plan` : "Shopify"}, so unlimited is ${usd(yours.priceCents)} a month, and pay-as-you-go never costs more than that. Shopify asks you to approve either one, then adds it to your Shopify bill every 30 days in US dollars. Pay-as-you-go fees aren't refunded if an order is refunded later. Switch back to Free or uninstall at any time.`}
             </s-text>
           </s-stack>
         </s-section>

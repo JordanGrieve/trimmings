@@ -411,7 +411,7 @@ function StoreStatus({
       return (
         <Banner tone="warning" heading={`Your card is paused until ${resets}`}>
           <s-paragraph>
-            {`You've had ${plan.limit} orders with a product from the card this month, the Free plan's limit. Upgrade to switch it back on now.`}
+            {`You've had ${plan.limit} orders with a product from the card this month, the Free plan's limit. Turn on pay-as-you-go (2% of card sales on further orders) or upgrade to switch it back on now.`}
           </s-paragraph>
           <s-button slot="secondary-actions" variant="primary" href="/app/plans">
             See plans
@@ -550,7 +550,11 @@ function PlanAside({ plan, locale }: { plan: PlanSummary; locale: string }) {
               tone={plan.ordersThisMonth >= plan.limit ? "warning" : "auto"}
               accessibilityLabel={`${plan.ordersThisMonth} of ${plan.limit} orders used this month`}
             />
-            <s-text color="subdued">{`Resets ${resets}. Upgrade for unlimited orders.`}</s-text>
+            <s-text color="subdued">
+              {plan.payg
+                ? `Resets ${resets}. Pay-as-you-go is on: ${usd(plan.feesThisMonthCents)} in fees this month.`
+                : `Resets ${resets}. Then the card pauses unless you turn on pay-as-you-go or upgrade.`}
+            </s-text>
           </>
         ) : (
           <s-paragraph>

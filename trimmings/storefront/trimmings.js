@@ -162,18 +162,22 @@
   }
 
   /* Remember where keyboard focus was in our card so a re-render doesn't drop it
-   * back to the top of the page. */
+   * back to the top of the page. Kept for 2 s, because themes like Dawn re-render the
+   * whole drawer around the add; each time we re-place the card we put focus
+   * back, but only while it's lost (on <body>), never taking it from somewhere else. */
   var pendingFocus = null;
   function rememberFocus(btn) {
     var section = btn.closest("[data-trimmings]");
     if (!section) return;
     var cards = [].slice.call(section.querySelectorAll(".trimmings__card"));
-    pendingFocus = { where: section.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")) };
+    pendingFocus = { where: section.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")), until: Date.now() + 8000 };
   }
   function restoreFocus() {
-    if (!pendingFocus) return;
     var f = pendingFocus;
-    pendingFocus = null;
+    if (!f) return;
+    if (Date.now() > f.until) { pendingFocus = null; return; }
+    var a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
     var section = document.querySelector("[data-trimmings='" + f.where + "']");
     if (!section || section.hidden) return;
     var btns = section.querySelectorAll(".trimmings__add");
@@ -185,10 +189,12 @@
     btn.setAttribute("aria-disabled", "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
-    var hadFocus = function () { return document.activeElement === btn || btn.contains(document.activeElement); };
+    // Decide now, while the button is still in the page: the theme may re-render the
+    // drawer (removing it) before the add resolves.
+    if (document.activeElement === btn || btn.contains(document.activeElement)) rememberFocus(btn);
     var ok = function () {
       announce(title + " added to your cart.");
-      if (hadFocus()) rememberFocus(btn);
+      if (pendingFocus) pendingFocus.until = Date.now() + 2000;
       btn.removeAttribute("aria-disabled");
       btn.classList.remove("is-busy");
       refreshCart();
@@ -374,7 +380,7 @@
       if (data.template === "cart" && !slots.length && cartStatus.indexOf("found") === 0 &&
           !document.querySelector("[data-trimmings='cart-page']")) slotsOk = false;
       if (!drawerOk || !slotsOk) renderAll();
-      else hideUpsellProperties();
+      else { hideUpsellProperties(); restoreFocus(); }
     }, 30);
   }
 

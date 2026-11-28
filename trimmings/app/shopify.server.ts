@@ -9,7 +9,7 @@ import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prism
 import prisma from "./db.server";
 import { EncryptedSessionStorage } from "./lib/encrypted-session-storage";
 import { parseKeyring } from "./lib/token-crypto";
-import { PLAN } from "./lib/pricing";
+import { TIERS } from "./lib/pricing";
 
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
@@ -24,18 +24,17 @@ const shopify = shopifyApp({
     parseKeyring(process.env.TOKEN_KEYS),
   ),
   distribution: AppDistribution.AppStore,
-  // Usage plan: the merchant approves a $79 cap per 30 days; we charge 1.5% of
-  // upsell sales above $150 per cycle (app/lib/pricing.ts, app/models/billing.server.ts).
+  // Fixed monthly plans, one price per store size (app/lib/pricing.ts). The Free plan
+  // has no subscription.
   billing: {
-    [PLAN.name]: {
-      lineItems: [
-        {
-          amount: Number(PLAN.capCents) / 100,
-          currencyCode: "USD",
-          interval: BillingInterval.Usage,
-          terms: PLAN.terms,
-        },
-      ],
+    [TIERS.basic.name]: {
+      lineItems: [{ amount: TIERS.basic.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
+    },
+    [TIERS.grow.name]: {
+      lineItems: [{ amount: TIERS.grow.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
+    },
+    [TIERS.advanced.name]: {
+      lineItems: [{ amount: TIERS.advanced.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
     },
   },
   future: {

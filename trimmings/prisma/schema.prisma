@@ -45,7 +45,11 @@ model Shop {
   status                 String    @default("active") // active | uninstalled
   installedAt            DateTime  @default(now()) @map("installed_at")
   uninstalledAt          DateTime? @map("uninstalled_at")
-  // Billing (legacy Billing API usage subscription)
+  // Billing: fixed monthly plans (app/lib/pricing.ts). plan mirrors the active
+  // Shopify subscription; limitPaused = the Free plan's monthly limit paused the card.
+  plan                   String    @default("free")
+  limitPaused            Boolean   @default(false) @map("limit_paused")
+  // Legacy usage billing (no longer written)
   subscriptionLineItemId String?   @map("subscription_line_item_id")
   periodEnd              DateTime? @map("period_end")
   billingTest            Boolean   @default(true) @map("billing_test")

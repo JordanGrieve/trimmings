@@ -8,9 +8,8 @@ import { redirect, useFetcher, useLoaderData } from "react-router";
 import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { ensureShop, saveConfig, setEnabled, UserFacingError } from "../models/shop.server";
-import { syncSubscription } from "../models/billing.server";
-import { PLAN } from "../lib/pricing";
+import { ensureShop, saveConfig, UserFacingError } from "../models/shop.server";
+import { FREE_ORDER_LIMIT, TIERS } from "../lib/pricing";
 import {
   MAX_PICKED_PRODUCTS,
   validateConfig,
@@ -25,17 +24,8 @@ import { themeEditorLinks, usePlacement, type Placement } from "../lib/use-place
 import type { loader as previewLoader } from "./app.preview-products";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin, session, redirect: appRedirect } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
-
-  // Back from Shopify's charge approval page: switch the upsell on.
-  // (appRedirect keeps the embedded params; see app._index.tsx.)
-  if (new URL(request.url).searchParams.get("activate") === "1") {
-    if (await syncSubscription(admin, ctx.shopId)) {
-      await setEnabled(admin, true);
-      throw appRedirect("/app?live=1");
-    }
-  }
 
   // Titles for whatever is already picked, so the form can show them.
   const ids = [
@@ -84,69 +74,27 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 export const meta = () => [{ title: "Upsell · Trimmings" }];
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin, sessionToken, billing, session } = await authenticate.admin(request);
+  const { admin, sessionToken } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
   const body = (await request.json()) as { config: unknown; goLive: boolean };
 
   const { config, errors } = validateConfig(body.config);
   if (!config) return { ok: false, errors };
 
-  // Production must say so explicitly (startup check enforces it); development
-  // defaults to test charges.
-  const isTest =
-    process.env.BILLING_TEST === "true" ||
-    (process.env.NODE_ENV !== "production" && process.env.BILLING_TEST !== "false");
-  let subscribed = false;
-  try {
-    if (body.goLive) subscribed = (await billing.check({ plans: [PLAN.name], isTest })).hasActivePayment;
-  } catch (e) {
-    return billingFailure(e);
-  }
-
   try {
     const staff = sessionToken?.sub ? BigInt(sessionToken.sub) : null;
-    // Only live once the merchant has approved the plan.
-    const enabled = body.goLive ? subscribed : ctx.config.enabled;
+    // Going live needs no approval: every store starts on the Free plan, and paid
+    // plans are chosen on the Plan page.
+    const enabled = body.goLive ? true : ctx.config.enabled;
     await saveConfig(admin, ctx, { ...config, enabled }, staff);
   } catch (e) {
     if (e instanceof UserFacingError) return { ok: false, errors: { form: e.message } };
     throw e;
   }
 
-  if (body.goLive) {
-    if (!subscribed) {
-      // Sends the merchant to Shopify's approval page (thrown as a redirect Response);
-      // they come back to ?activate=1.
-      try {
-        await billing.request({
-          plan: PLAN.name,
-          isTest,
-          returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/setup?activate=1`,
-        });
-      } catch (e) {
-        if (e instanceof Response) throw e;
-        return billingFailure(e);
-      }
-    }
-    await syncSubscription(admin, ctx.shopId);
-    throw redirect("/app?live=1");
-  }
+  if (body.goLive) throw redirect("/app?live=1");
   return { ok: true, errors: {} as Record<string, string> };
 };
-
-/** Shopify refused to start billing: keep the merchant on the page with a clear message. */
-function billingFailure(e: unknown) {
-  const detail =
-    (e as { errorData?: { message?: string }[] })?.errorData?.map((d) => d.message).join(" ") ||
-    (e instanceof Error ? e.message : String(e));
-  console.error("[trimmings] billing request failed", detail);
-  return {
-    ok: false,
-    errors: {
-      form: "Shopify couldn't start the plan approval, so your upsell isn't live yet. Please try again, or contact us if it keeps happening.",
-    } as Record<string, string>,
-  };
-}
 
 type Step = 1 | 2 | 3;
 const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
@@ -629,9 +577,8 @@ export default function Setup() {
                   {!live && (
                     <s-paragraph>
                       <s-text type="strong">Pricing: </s-text>
-                      free for your first $150 of upsell sales every 30 days, then 1.5%
-                      of upsell sales, never more than $79 per 30 days. Shopify asks you
-                      to approve this when you go live.
+                      {`free for up to ${FREE_ORDER_LIMIT} orders a month that include a product from the card. Unlimited from $${(TIERS.basic.priceCents / 100).toFixed(2)} a month, priced by your store's Shopify plan. `}
+                      <s-link href="/app/plans">See plans</s-link>
                     </s-paragraph>
                   )}
                 </s-stack>

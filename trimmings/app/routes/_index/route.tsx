@@ -13,7 +13,7 @@ export const meta = () => [
   {
     name: "description",
     content:
-      "A simple upsell card in your theme's own cart drawer and cart page. Your first $150 of upsell sales every 30 days is free.",
+      "A simple upsell card in your theme's own cart drawer and cart page. Free for up to 20 upsell orders a month; unlimited from $9.99.",
   },
 ];
 
@@ -75,8 +75,9 @@ export default function App() {
             to its order.
           </li>
           <li>
-            <strong>Fair pricing.</strong> Your first $150 of upsell sales every
-            30 days is free, then 1.5%, never more than $79.
+            <strong>Simple pricing.</strong> Free for up to 20 orders a month with
+            a product from the card. Unlimited from $9.99 a month, set by your
+            Shopify plan, so it never changes with your sales.
           </li>
         </ul>
       </div>

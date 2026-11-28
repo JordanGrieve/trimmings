@@ -1,135 +1,152 @@
-import prisma, { withShop } from "../db.server";
+import { withShop } from "../db.server";
 import type { Admin } from "./shop.server";
-import { PLAN, cycleFor, feeForSales } from "../lib/pricing";
-import { sendUsageCharge } from "../lib/usage-charge";
+import { setEnabled } from "./shop.server";
+import {
+  FREE_ORDER_LIMIT,
+  LEGACY_PLAN_NAMES,
+  TIERS,
+  limitAction,
+  monthBounds,
+  planForSubscriptionName,
+  type PlanKey,
+} from "../lib/pricing";
+import { localDateKey } from "../lib/stats";
 
 /**
- * Usage billing on the Billing API: the merchant approves a $79 capped usage
- * subscription; we report charges as upsell sales come in.
- *
- *   order synced → recordOrderSales() appends the change in billable sales to the
- *   ledger and updates the cycle total → reportUsage() sends (fee so far − fee sent).
- *
- * Charges never go negative (the Billing API can't refund usage). A refund lowers
- * the cycle's sales, so later charges in that cycle wait until it's earned back.
+ * Fixed monthly plans on the Billing API (see app/lib/pricing.ts). Shopify does the
+ * charging; we only mirror which plan is active and enforce the Free plan's limit.
  */
 
-// ── Currency ────────────────────────────────────────────────────────────────
-
-/** USD per one unit of `currency`, from today's (or the latest ≤7 days old) ECB rate. */
-export async function usdPerUnit(currency: string): Promise<number> {
-  if (currency === "USD") return 1;
-  const weekAgo = new Date(Date.now() - 7 * 24 * 3600 * 1000);
-  const cached = await prisma.fxRate.findFirst({
-    where: { currency, rateDate: { gte: weekAgo } },
-    orderBy: { rateDate: "desc" },
-  });
-  if (cached) return cached.usdPerUnit;
-  await refreshFxRates();
-  const fresh = await prisma.fxRate.findFirst({ where: { currency }, orderBy: { rateDate: "desc" } });
-  if (!fresh) throw new Error(`No exchange rate for ${currency}`);
-  return fresh.usdPerUnit;
+/** Test charges in development; production must say so explicitly (startup check). */
+export function billingIsTest(): boolean {
+  return (
+    process.env.BILLING_TEST === "true" ||
+    (process.env.NODE_ENV !== "production" && process.env.BILLING_TEST !== "false")
+  );
 }
-
-/** Daily ECB reference rates via Frankfurter (free, no key). */
-export async function refreshFxRates(): Promise<void> {
-  const res = await fetch("https://api.frankfurter.dev/v1/latest?base=USD", {
-    signal: AbortSignal.timeout(10_000),
-  });
-  if (!res.ok) throw new Error(`FX fetch failed: ${res.status}`);
-  const body = (await res.json()) as { date: string; rates: Record<string, number> };
-  const rateDate = new Date(`${body.date}T00:00:00Z`);
-  // Frankfurter gives units of X per 1 USD; we store USD per 1 X.
-  for (const [currency, perUsd] of Object.entries(body.rates)) {
-    if (!/^[A-Z]{3}$/.test(currency) || !(perUsd > 0)) continue;
-    await prisma.fxRate.upsert({
-      where: { rateDate_currency: { rateDate, currency } },
-      create: { rateDate, currency, usdPerUnit: 1 / perUsd },
-      update: { usdPerUnit: 1 / perUsd },
-    });
-  }
-}
-
-// ── Recording sales: see app/lib/ledger.ts ──────────────────────────────────
-
-export { recordOrderSales } from "../lib/ledger";
-
-// ── Subscription ────────────────────────────────────────────────────────────
 
 interface ActiveSubs {
   currentAppInstallation: {
-    activeSubscriptions: {
-      id: string;
-      name: string;
-      status: string;
-      test: boolean;
-      currentPeriodEnd: string | null;
-      lineItems: { id: string; plan: { pricingDetails: { __typename: string } } }[];
-    }[];
+    activeSubscriptions: { id: string; name: string; status: string; test: boolean; currentPeriodEnd: string | null }[];
   };
 }
 
-/** Read the shop's active usage subscription from Shopify and store its line item. */
-export async function syncSubscription(admin: Admin, shopId: bigint): Promise<boolean> {
+/**
+ * Read the shop's active subscription from Shopify and store which plan it is.
+ * Cancels a leftover subscription to the old usage plan. Returns the plan.
+ */
+export async function syncSubscription(admin: Admin, shopId: bigint): Promise<PlanKey> {
   const res = await admin.graphql(
     `#graphql
     query TrimmingsSubscription {
-      currentAppInstallation {
-        activeSubscriptions {
-          id name status test currentPeriodEnd
-          lineItems { id plan { pricingDetails { __typename } } }
-        }
-      }
+      currentAppInstallation { activeSubscriptions { id name status test currentPeriodEnd } }
     }`,
   );
   const { data } = (await res.json()) as { data?: ActiveSubs };
-  const sub = data?.currentAppInstallation.activeSubscriptions.find(
-    (s) => s.status === "ACTIVE" && s.name === PLAN.name,
-  );
-  const line = sub?.lineItems.find((l) => l.plan.pricingDetails.__typename === "AppUsagePricing");
+  const subs = (data?.currentAppInstallation.activeSubscriptions ?? []).filter((s) => s.status === "ACTIVE");
 
+  for (const legacy of subs.filter((s) => LEGACY_PLAN_NAMES.includes(s.name))) {
+    await admin.graphql(
+      `#graphql
+      mutation TrimmingsCancelLegacy($id: ID!) {
+        appSubscriptionCancel(id: $id) { userErrors { message } }
+      }`,
+      { variables: { id: legacy.id } },
+    );
+  }
+
+  const sub = subs.find((s) => planForSubscriptionName(s.name) !== "free");
+  const plan = planForSubscriptionName(sub?.name);
   await withShop(shopId, (tx) =>
     tx.shop.update({
       where: { shopId },
       data: {
-        subscriptionLineItemId: line?.id ?? null,
+        plan,
         periodEnd: sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null,
         billingTest: sub?.test ?? true,
+        subscriptionLineItemId: null,
       },
     }),
   );
-  return !!line;
+  return plan;
 }
 
-// ── Sending charges ─────────────────────────────────────────────────────────
-
-/** Send whatever usage fee is due (see sendUsageCharge for the retry-safe steps). */
-export async function reportUsage(admin: Admin, shopId: bigint, now = new Date()) {
-  return sendUsageCharge(
-    {
-      run: (fn) => withShop(shopId, fn),
-      graphql: (query, opts) => admin.graphql(query, opts),
-    },
-    shopId,
-    now,
+/** Orders this calendar month (shop's time zone) that include a product from the card. */
+async function ordersThisMonth(shopId: bigint, timeZone: string, now: Date) {
+  const { start, next } = monthBounds(localDateKey(now, timeZone));
+  const rows = await withShop(shopId, (tx) =>
+    tx.upsellOrder.findMany({
+      where: {
+        shopId,
+        paidAt: { not: null },
+        cancelledAt: null,
+        createdAt: { gte: new Date(now.getTime() - 33 * 86_400_000) },
+      },
+      select: { createdAt: true },
+    }),
   );
+  const count = rows.filter((r) => localDateKey(r.createdAt, timeZone) >= start).length;
+  return { count, resetsOn: next };
 }
 
-/** For the Home page: this cycle's sales, fee and what's left of the free allowance. */
-export async function currentCycleSummary(shopId: bigint, now = new Date()) {
-  return withShop(shopId, async (tx) => {
-    const shop = await tx.shop.findUniqueOrThrow({ where: { shopId } });
-    const { start, end } = cycleFor(now, shop.periodEnd ?? shop.installedAt);
-    const cycle = await tx.billingCycle.findUnique({
-      where: { shopId_cycleStart: { shopId, cycleStart: start } },
-    });
-    const net = cycle?.netSalesUsdCents ?? 0n;
-    return {
-      subscribed: !!shop.subscriptionLineItemId,
-      cycleEnd: end.toISOString(),
-      netSalesUsdCents: net.toString(),
-      feeUsdCents: feeForSales(net).toString(),
-      freeLeftUsdCents: (net >= PLAN.freeSalesCents ? 0n : PLAN.freeSalesCents - net).toString(),
-    };
+export interface PlanSummary {
+  plan: PlanKey;
+  label: string;
+  priceCents: number;
+  limit: number;
+  ordersThisMonth: number;
+  /** YYYY-MM-DD: the day the Free plan's count starts again. */
+  resetsOn: string;
+  limitPaused: boolean;
+  billingTest: boolean;
+}
+
+export async function planSummary(shopId: bigint, timeZone: string, now = new Date()): Promise<PlanSummary> {
+  const shop = await withShop(shopId, (tx) =>
+    tx.shop.findUniqueOrThrow({
+      where: { shopId },
+      select: { plan: true, limitPaused: true, billingTest: true },
+    }),
+  );
+  const plan = (shop.plan in TIERS ? shop.plan : "free") as PlanKey;
+  const { count, resetsOn } = await ordersThisMonth(shopId, timeZone, now);
+  return {
+    plan,
+    label: plan === "free" ? "Free" : TIERS[plan].label,
+    priceCents: plan === "free" ? 0 : TIERS[plan].priceCents,
+    limit: FREE_ORDER_LIMIT,
+    ordersThisMonth: count,
+    resetsOn,
+    limitPaused: shop.limitPaused,
+    billingTest: shop.billingTest,
+  };
+}
+
+/**
+ * Apply the Free plan's limit: pause the card after the limit is reached, and switch
+ * it back on when a new month starts or the store upgrades. Never overrides a pause
+ * the merchant chose. Returns what it did.
+ */
+export async function enforceFreeLimit(
+  admin: Admin,
+  shopId: bigint,
+  timeZone: string,
+  enabled: boolean,
+  now = new Date(),
+): Promise<"pause" | "resume" | null> {
+  const summary = await planSummary(shopId, timeZone, now);
+  const action = limitAction({
+    plan: summary.plan,
+    ordersThisMonth: summary.ordersThisMonth,
+    enabled,
+    limitPaused: summary.limitPaused,
   });
+  if (action === "pause") await setEnabled(admin, false);
+  if (action === "resume") await setEnabled(admin, true);
+  if (action) {
+    await withShop(shopId, (tx) =>
+      tx.shop.update({ where: { shopId }, data: { limitPaused: action === "pause" } }),
+    );
+  }
+  return action;
 }

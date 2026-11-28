@@ -57,7 +57,7 @@ npm run typecheck && npm run lint && npm test && npm run build
 - **Go live step:**
   - live status of the drawer embed and cart-page block (`shopify.app.extensions()`);
   - whether the published theme is one we've mapped.
-- **Billing**: first $150 of upsell sales per 30-day cycle free, then 1.5%, capped at $79.
+- **Billing**: fixed monthly plans (app/lib/pricing.ts). Free for up to 20 orders a month with a card item (the card pauses until next month after that); unlimited at $9.99 / $19.99 / $39.99, set by the store's Shopify plan (Basic / Grow / Advanced & Plus), billed by Shopify every 30 days.
   - Built on the Billing API usage plan, so the merchant approves the cap on Go live.
   - The sales ledger is append-only per order.
   - Hourly charges send "fee so far − fee sent", with idempotency keys.

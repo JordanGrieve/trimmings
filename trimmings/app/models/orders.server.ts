@@ -1,7 +1,6 @@
 import { withShop, type Tx } from "../db.server";
 import type { Admin } from "./shop.server";
 import { summariseOrder, type OrderSummary, type ShopifyOrder } from "../lib/order-summary";
-import { recordOrderSales, usdPerUnit } from "./billing.server";
 
 export { UPSELL_PROPERTY } from "../lib/order-summary";
 
@@ -9,7 +8,7 @@ export { UPSELL_PROPERTY } from "../lib/order-summary";
  * Re-fetch an order from Shopify (the webhook body is only a hint) and upsert our
  * record of its upsell lines. Idempotent: safe to run for every webhook and retry.
  *
- * Network calls (Shopify, exchange rates) happen BEFORE the database transaction,
+ * Network calls (Shopify) happen BEFORE the database transaction,
  * which only does quick writes; long transactions hit Prisma's 5 s limit and hold
  * row locks.
  */
@@ -17,16 +16,15 @@ export async function syncOrder(
   admin: Admin,
   shopId: bigint,
   orderGid: string,
-): Promise<{ result: "recorded" | "not-upsell"; billableChanged: boolean }> {
+): Promise<{ result: "recorded" | "not-upsell" }> {
   // Only lines tagged with this shop's own offer id count (see summariseOrder).
   const shop = await withShop(shopId, (tx) =>
     tx.shop.findUnique({ where: { shopId }, select: { offerId: true } }),
   );
   const summary = await fetchOrderSummary(admin, orderGid, shop?.offerId);
-  if (!summary) return { result: "not-upsell", billableChanged: false };
-  const rate = await usdPerUnit(summary.currency);
-  const billableChanged = await withShop(shopId, (tx) => persistOrder(tx, shopId, summary, rate));
-  return { result: "recorded", billableChanged };
+  if (!summary) return { result: "not-upsell" };
+  await withShop(shopId, (tx) => persistOrder(tx, shopId, summary));
+  return { result: "recorded" };
 }
 
 export async function fetchOrderSummary(
@@ -73,13 +71,8 @@ export async function fetchOrderSummary(
   return data?.order ? summariseOrder(data.order, offerId) : null;
 }
 
-/** Database part of a sync: upsert the order and bring the billing ledger in line. */
-export async function persistOrder(
-  tx: Tx,
-  shopId: bigint,
-  summary: OrderSummary,
-  rate: number,
-): Promise<boolean> {
+/** Database part of a sync: upsert our record of the order's upsell lines. */
+export async function persistOrder(tx: Tx, shopId: bigint, summary: OrderSummary): Promise<void> {
   const { orderId, isPaid, ...rest } = summary;
   const existing = await tx.upsellOrder.findUnique({
     where: { shopId_orderId: { shopId, orderId } },
@@ -95,5 +88,4 @@ export async function persistOrder(
     create: { shopId, orderId, ...record },
     update: record,
   });
-  return recordOrderSales(tx, shopId, summary, rate);
 }

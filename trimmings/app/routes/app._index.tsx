@@ -1,14 +1,15 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { redirect, useFetcher, useLoaderData, useNavigation, useSearchParams } from "react-router";
+import { useFetcher, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { ensureShop, setEnabled } from "../models/shop.server";
-import { currentCycleSummary, syncSubscription } from "../models/billing.server";
+import { planSummary, type PlanSummary } from "../models/billing.server";
 import { homeStats } from "../models/stats.server";
 import { formatMinor, requestLocale } from "../lib/money";
-import { PLAN } from "../lib/pricing";
+import { FREE_ORDER_LIMIT } from "../lib/pricing";
+import { withShop } from "../db.server";
 import { parsePage, parseRange, percentChange, RANGE_DAYS, SALES_PAGE_SIZE, type SaleStatus } from "../lib/stats";
 import { themeEditorLinks, usePlacement } from "../lib/use-placement";
 import { SalesChart } from "../components/SalesChart";
@@ -24,9 +25,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const url = new URL(request.url);
   const days = parseRange(url.searchParams.get("range"));
   const salesPage = parsePage(url.searchParams.get("sales"));
-  const [stats, cycle] = await Promise.all([
+  const [stats, plan] = await Promise.all([
     homeStats(admin, ctx.shopId, ctx.currency, ctx.timeZone, days, salesPage),
-    currentCycleSummary(ctx.shopId),
+    planSummary(ctx.shopId, ctx.timeZone),
   ]);
   return {
     enabled: ctx.config.enabled,
@@ -35,21 +36,25 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     locale: requestLocale(request),
     timeZone: ctx.timeZone,
     stats,
-    cycle,
+    plan,
   };
 };
 
 export const meta = () => [{ title: "Home · Trimmings" }];
 
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, redirect: appRedirect } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
   const intent = (await request.formData()).get("intent");
   if (intent === "pause") await setEnabled(admin, false);
   if (intent === "resume") {
-    // Resuming needs an approved plan; otherwise finish setup (which asks for approval).
-    if (!(await syncSubscription(admin, ctx.shopId))) throw redirect("/app/setup");
+    // Over the Free plan's limit, only an upgrade (or next month) switches it back on.
+    const s = await planSummary(ctx.shopId, ctx.timeZone);
+    if (s.plan === "free" && s.ordersThisMonth >= FREE_ORDER_LIMIT) throw appRedirect("/app/plans");
     await setEnabled(admin, true);
+    await withShop(ctx.shopId, (tx) =>
+      tx.shop.update({ where: { shopId: ctx.shopId }, data: { limitPaused: false } }),
+    );
   }
   return { ok: true };
 };
@@ -61,7 +66,7 @@ const STATUS_TONE: Record<SaleStatus, "success" | "warning" | "neutral"> = {
 };
 
 export default function Home() {
-  const { enabled, drawerMode, apiKey, locale, timeZone, stats, cycle } = useLoaderData<typeof loader>();
+  const { enabled, drawerMode, apiKey, locale, timeZone, stats, plan } = useLoaderData<typeof loader>();
   const shopify = useAppBridge();
   const navigation = useNavigation();
   const [params, setParams] = useSearchParams();
@@ -71,7 +76,6 @@ export default function Home() {
   }, [params, shopify]);
 
   const money = (m: string) => formatMinor(m, stats.currency, locale);
-  const usd = (c: string | bigint) => formatMinor(String(c), "USD", locale);
   const count = (n: number) => n.toLocaleString(locale);
   // Order dates in the shop's time zone (same days as Shopify's own reports);
   // calendar-date keys (YYYY-MM-DD) as plain dates.
@@ -124,7 +128,7 @@ export default function Home() {
       {/* One evenly spaced column, so no two cards touch. (The aside cards below sit
           in Polaris's own sidebar slot.) */}
       <s-stack direction="block" gap="base">
-      <StoreStatus enabled={enabled} drawerMode={drawerMode} apiKey={apiKey} subscribed={cycle.subscribed} />
+      <StoreStatus enabled={enabled} drawerMode={drawerMode} apiKey={apiKey} plan={plan} locale={locale} />
 
       <s-section>
         <s-stack direction="inline" gap="base" alignItems="end" justifyContent="space-between">
@@ -310,7 +314,7 @@ export default function Home() {
       </div>
       </s-stack>
 
-      <Allowance cycle={cycle} usd={usd} locale={locale} />
+      <PlanAside plan={plan} locale={locale} />
 
       <s-section slot="aside" heading="How we count">
         <s-stack direction="block" gap="small-200">
@@ -373,12 +377,14 @@ function StoreStatus({
   enabled,
   drawerMode,
   apiKey,
-  subscribed,
+  plan,
+  locale,
 }: {
   enabled: boolean;
   drawerMode: string;
   apiKey: string;
-  subscribed: boolean;
+  plan: PlanSummary;
+  locale: string;
 }) {
   const fetcher = useFetcher();
   const { placement, recheck } = usePlacement(enabled);
@@ -398,19 +404,28 @@ function StoreStatus({
   const busy = fetcher.state !== "idle";
 
   const body = (): ReactNode => {
+    if (!enabled && plan.limitPaused && plan.plan === "free") {
+      const resets = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(
+        new Date(`${plan.resetsOn}T00:00:00Z`),
+      );
+      return (
+        <Banner tone="warning" heading={`Your card is paused until ${resets}`}>
+          <s-paragraph>
+            {`You've had ${plan.limit} orders with a product from the card this month, the Free plan's limit. Upgrade to switch it back on now.`}
+          </s-paragraph>
+          <s-button slot="secondary-actions" variant="primary" href="/app/plans">
+            See plans
+          </s-button>
+        </Banner>
+      );
+    }
     if (!enabled) {
       return (
         <Banner tone="warning" heading="Your cart upsell is switched off">
           <s-paragraph>Shoppers won&apos;t see it until you switch it on.</s-paragraph>
-          {subscribed ? (
-            <s-button slot="secondary-actions" onClick={() => !busy && toggle("resume")}>
-              {busy ? "Switching on…" : "Switch on"}
-            </s-button>
-          ) : (
-            <s-button slot="secondary-actions" href="/app/setup">
-              Finish setup
-            </s-button>
-          )}
+          <s-button slot="secondary-actions" onClick={() => !busy && toggle("resume")}>
+            {busy ? "Switching on…" : "Switch on"}
+          </s-button>
         </Banner>
       );
     }
@@ -515,55 +530,35 @@ function Banner({
   );
 }
 
-function Allowance({
-  cycle,
-  usd,
-  locale,
-}: {
-  cycle: Awaited<ReturnType<typeof loader>>["cycle"];
-  usd: (c: string | bigint) => string;
-  locale: string;
-}) {
-  const net = BigInt(cycle.netSalesUsdCents);
-  const free = PLAN.freeSalesCents;
-  const used = net > free ? free : net < 0n ? 0n : net;
-  const fee = BigInt(cycle.feeUsdCents);
-  const resets = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(
-    new Date(cycle.cycleEnd),
+function PlanAside({ plan, locale }: { plan: PlanSummary; locale: string }) {
+  const resets = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(
+    new Date(`${plan.resetsOn}T00:00:00Z`),
   );
+  const usd = (cents: number) => new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(cents / 100);
   return (
-    <s-section slot="aside" heading="This billing cycle">
-      <s-stack direction="block" gap="base">
-        <s-stack direction="block" gap="small-200">
-          <s-paragraph>
-            <s-text type="strong">{`${usd(used)} of ${usd(free)}`}</s-text> free allowance used
-          </s-paragraph>
-          <s-progress
-            value={Number(used)}
-            max={Number(free)}
-            tone={used >= free ? "warning" : "auto"}
-            accessibilityLabel={`Free allowance used: ${usd(used)} of ${usd(free)}`}
-          />
-          <s-text color="subdued">{`Resets ${resets}.`}</s-text>
-        </s-stack>
-        {net > free && (
-          <s-stack direction="block" gap="small-200">
+    <s-section slot="aside" heading="Your plan">
+      <s-stack direction="block" gap="small-200">
+        {plan.plan === "free" ? (
+          <>
             <s-paragraph>
-              Fee this cycle: <s-text type="strong">{usd(fee)}</s-text>
-              {` of ${usd(PLAN.capCents)} maximum`}
+              <s-text type="strong">Free</s-text>
+              {` · ${plan.ordersThisMonth} of ${plan.limit} orders with a card item this month`}
             </s-paragraph>
             <s-progress
-              value={Number(fee)}
-              max={Number(PLAN.capCents)}
-              accessibilityLabel={`Fee this cycle: ${usd(fee)} of ${usd(PLAN.capCents)} maximum`}
+              value={Math.min(plan.ordersThisMonth, plan.limit)}
+              max={plan.limit}
+              tone={plan.ordersThisMonth >= plan.limit ? "warning" : "auto"}
+              accessibilityLabel={`${plan.ordersThisMonth} of ${plan.limit} orders used this month`}
             />
-          </s-stack>
+            <s-text color="subdued">{`Resets ${resets}. Upgrade for unlimited orders.`}</s-text>
+          </>
+        ) : (
+          <s-paragraph>
+            <s-text type="strong">{plan.label}</s-text>
+            {` · ${usd(plan.priceCents)} every 30 days · unlimited orders`}
+          </s-paragraph>
         )}
-        <s-text color="subdued">
-          {cycle.subscribed
-            ? `After the first ${usd(free)} of sales from the card, the fee is 1.5% of those sales, never more than ${usd(PLAN.capCents)} per 30 days. Shown in US dollars, which is how Shopify bills apps.`
-            : "Billing starts when you go live. Your first $150 of sales from the card every 30 days is free."}
-        </s-text>
+        <s-link href="/app/plans">{plan.plan === "free" ? "See plans" : "Manage plan"}</s-link>
       </s-stack>
     </s-section>
   );

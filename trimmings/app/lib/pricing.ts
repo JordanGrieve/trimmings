@@ -1,50 +1,73 @@
-// Trimmings pricing: the first $150 of upsell sales in each 30-day billing cycle is
-// free, then 1.5% of upsell sales, capped at $79 per cycle. All maths in USD cents.
+// Trimmings pricing (decided 2026-11-28): fixed monthly plans.
+//  - Free: every feature, up to FREE_ORDER_LIMIT orders a month that include a
+//    product added from the card. After that the card pauses until the next month.
+//  - Paid: unlimited, one price set by the store's Shopify plan (so it never
+//    changes with sales): Basic $9.99, Grow $19.99, Advanced $39.99.
+// Shopify bills the paid plans every 30 days, in USD, on the merchant's Shopify bill.
 
-export const PLAN = {
-  name: "Trimmings Pay As You Grow",
-  freeSalesCents: 15_000n, // $150
-  rateBasisPoints: 150n, // 1.5%
-  capCents: 7_900n, // $79 per cycle; also the capped amount the merchant approves
-  terms:
-    "Free for your first $150 of upsell sales every 30 days, then 1.5% of upsell sales. " +
-    "Never more than $79 per 30 days. Refunded and cancelled upsell orders aren't charged.",
-} as const;
+export type TierKey = "basic" | "grow" | "advanced";
+export type PlanKey = "free" | TierKey;
 
-export const CYCLE_MS = 30 * 24 * 3600 * 1000;
+export const FREE_ORDER_LIMIT = 20;
 
-/** Fee owed for a cycle's net upsell sales (USD cents), after the free allowance and cap. */
-export function feeForSales(netSalesCents: bigint): bigint {
-  const billable = netSalesCents - PLAN.freeSalesCents;
-  if (billable <= 0n) return 0n;
-  // Round half up to the nearest cent.
-  const fee = (billable * PLAN.rateBasisPoints + 5_000n) / 10_000n;
-  return fee > PLAN.capCents ? PLAN.capCents : fee;
+export const TIERS: Record<TierKey, { name: string; label: string; priceCents: number; forStores: string }> = {
+  basic: { name: "Trimmings Basic", label: "Basic", priceCents: 999, forStores: "Starter and Basic Shopify stores" },
+  grow: { name: "Trimmings Grow", label: "Grow", priceCents: 1999, forStores: "Grow (Shopify plan) stores" },
+  advanced: { name: "Trimmings Advanced", label: "Advanced", priceCents: 3999, forStores: "Advanced and Shopify Plus stores" },
+};
+
+export const TIER_KEYS = Object.keys(TIERS) as TierKey[];
+export const TIER_NAMES = TIER_KEYS.map((k) => TIERS[k].name);
+
+/** The usage plan this replaced; active ones are cancelled when seen. */
+export const LEGACY_PLAN_NAMES = ["Trimmings Pay As You Grow"];
+
+export interface ShopifyPlan {
+  publicDisplayName: string;
+  shopifyPlus: boolean;
+  partnerDevelopment: boolean;
 }
 
 /**
- * What to send to Shopify now: the cycle's fee so far minus what we've already sent.
- * Never negative: the Billing API can't take money back, so refunds simply hold
- * back future charges in the same cycle.
+ * Which paid tier a store pays for, from its Shopify plan. Unknown, trial and
+ * development plans get the lowest price; Plus and Advanced the highest.
  */
-export function chargeDue(netSalesCents: bigint, alreadySentCents: bigint): bigint {
-  const due = feeForSales(netSalesCents) - alreadySentCents;
-  return due > 0n ? due : 0n;
+export function tierForShopPlan(plan: ShopifyPlan | null | undefined): TierKey {
+  if (!plan) return "basic";
+  if (plan.shopifyPlus) return "advanced";
+  const name = plan.publicDisplayName.trim().toLowerCase();
+  if (name.includes("plus") || name.includes("advanced")) return "advanced";
+  // Shopify renamed its middle plan "Grow"; older stores still show "Shopify".
+  if (name.includes("grow") || name === "shopify") return "grow";
+  return "basic";
+}
+
+export function planForSubscriptionName(name: string | null | undefined): PlanKey {
+  return TIER_KEYS.find((k) => TIERS[k].name === name) ?? "free";
 }
 
 /**
- * The billing cycle containing `now`, aligned to the subscription's period end
- * (or install date if there's no subscription yet).
+ * What the Free plan's limit means for the card right now. Only touches a card the
+ * limit itself paused (never one the merchant paused), and lifts the pause as soon
+ * as the store is on a paid plan or a new month starts.
  */
-export function cycleFor(now: Date, anchor: Date): { start: Date; end: Date } {
-  const k = Math.floor((now.getTime() - anchor.getTime()) / CYCLE_MS);
-  const start = new Date(anchor.getTime() + k * CYCLE_MS);
-  return { start, end: new Date(start.getTime() + CYCLE_MS) };
+export function limitAction(s: {
+  plan: PlanKey;
+  ordersThisMonth: number;
+  enabled: boolean;
+  limitPaused: boolean;
+}): "pause" | "resume" | null {
+  const overLimit = s.plan === "free" && s.ordersThisMonth >= FREE_ORDER_LIMIT;
+  if (overLimit && s.enabled && !s.limitPaused) return "pause";
+  if (!overLimit && s.limitPaused) return "resume";
+  return null;
 }
 
-/** Convert shop-currency minor units to USD cents with a USD-per-unit rate. */
-export function toUsdCents(minor: bigint, currencyDigits: number, usdPerUnit: number): bigint {
-  // minor / 10^digits units × rate × 100 cents, rounded half away from zero.
-  const scaled = (Number(minor) / 10 ** currencyDigits) * usdPerUnit * 100;
-  return BigInt(Math.sign(scaled) * Math.round(Math.abs(scaled)));
+/** The first day of the month containing a YYYY-MM-DD date, and of the next month. */
+export function monthBounds(localDateKey: string): { start: string; next: string } {
+  const [y, m] = localDateKey.split("-").map(Number);
+  const pad = (n: number) => String(n).padStart(2, "0");
+  const nextY = m === 12 ? y + 1 : y;
+  const nextM = m === 12 ? 1 : m + 1;
+  return { start: `${y}-${pad(m)}-01`, next: `${nextY}-${pad(nextM)}-01` };
 }

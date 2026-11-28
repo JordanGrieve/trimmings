@@ -2,8 +2,8 @@ import { PgBoss, type Job } from "pg-boss";
 import { unauthenticated } from "../shopify.server";
 import { activeShops, withShop } from "../db.server";
 import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
-import { refreshProductList, setEnabled } from "../models/shop.server";
-import { refreshFxRates, reportUsage, syncSubscription } from "../models/billing.server";
+import { refreshProductList } from "../models/shop.server";
+import { enforceFreeLimit, syncSubscription } from "../models/billing.server";
 
 /**
  * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
@@ -20,10 +20,10 @@ export const Q = {
   reconcile: "reconcile-orders",
   refreshAll: "refresh-all",
   reconcileAll: "reconcile-all",
-  usage: "report-usage",
-  usageAll: "report-usage-all",
-  fx: "fx-rates",
 } as const;
+
+// Usage billing's old schedules, removed on start so they stop firing.
+const RETIRED_SCHEDULES = ["report-usage-all", "fx-rates"];
 
 interface ShopJob { shop: string; shopId: string }
 interface OrderJob extends ShopJob { orderGid: string; webhookId?: string }
@@ -66,9 +66,6 @@ async function start(): Promise<PgBoss> {
   await boss.createQueue(Q.reconcile, retry);
   await boss.createQueue(Q.refreshAll);
   await boss.createQueue(Q.reconcileAll);
-  await boss.createQueue(Q.usage, retry);
-  await boss.createQueue(Q.usageAll);
-  await boss.createQueue(Q.fx, retry);
 
   if (process.env.JOBS === "off") return boss; // producer only
 
@@ -77,17 +74,15 @@ async function start(): Promise<PgBoss> {
   await boss.work<ShopJob>(Q.reconcile, { localConcurrency: 2 }, eachJob(reconcileOrders));
   await boss.work(Q.refreshAll, () => fanOut(Q.refreshProducts));
   await boss.work(Q.reconcileAll, () => fanOut(Q.reconcile));
-  await boss.work<ShopJob>(Q.usage, { localConcurrency: 2 }, eachJob(sendUsage));
-  await boss.work(Q.usageAll, () => fanOut(Q.usage, 10 * 60));
-  await boss.work(Q.fx, () => refreshFxRates());
 
   // UTC. Jittered per shop by the fan-out so we don't hit Shopify all at once.
   await boss.schedule(Q.refreshAll, "15 3 * * *");
   // RECONCILE_CRON: dev override (e.g. every 5 min) for when the orders webhooks are
   // off — see shopify.app.dev.toml. Production keeps the nightly run.
   await boss.schedule(Q.reconcileAll, process.env.RECONCILE_CRON || "45 4 * * *");
-  await boss.schedule(Q.usageAll, "5 * * * *"); // hourly safety net for usage charges
-  await boss.schedule(Q.fx, "30 16 * * *"); // after ECB publishes (~16:00 CET)
+  for (const name of RETIRED_SCHEDULES) {
+    await boss.unschedule(name).catch(() => undefined);
+  }
 
   console.log("[trimmings] job queue started");
   return boss;
@@ -116,11 +111,6 @@ export async function enqueueRefreshProducts(shop: string, shopId: bigint) {
   );
 }
 
-export async function enqueueUsage(shop: string, shopId: bigint) {
-  const boss = await getBoss();
-  await boss.send(Q.usage, { shop, shopId: shopId.toString() }, { singletonKey: shopId.toString() });
-}
-
 async function fanOut(queue: string, spreadSeconds = 30 * 60) {
   const boss = await getBoss();
   const shops = await activeShops();
@@ -141,7 +131,7 @@ async function fanOut(queue: string, spreadSeconds = 30 * 60) {
 async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
   const { admin } = await unauthenticated.admin(shop);
   const id = BigInt(shopId);
-  const { billableChanged } = await syncOrder(admin, id, orderGid);
+  await syncOrder(admin, id, orderGid);
   if (webhookId) {
     await withShop(id, (tx) =>
       tx.webhookInbox.updateMany({
@@ -150,22 +140,32 @@ async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
       }),
     );
   }
-  if (billableChanged) await enqueueUsage(shop, id);
+  // The Free plan's monthly limit counts these orders.
+  await applyLimit(admin, id);
 }
 
-async function sendUsage({ shop, shopId }: ShopJob) {
-  const { admin } = await unauthenticated.admin(shop);
-  await reportUsage(admin, BigInt(shopId));
+/** Mirror the shop's plan, then apply the Free plan's limit (pause, or resume next month). */
+async function applyLimit(admin: Awaited<ReturnType<typeof unauthenticated.admin>>["admin"], shopId: bigint) {
+  const res = await admin.graphql(
+    `#graphql
+    query TrimmingsLimitContext {
+      shop { ianaTimezone }
+      currentAppInstallation { config: metafield(namespace: "trimmings", key: "config") { jsonValue } }
+    }`,
+  );
+  const { data } = (await res.json()) as {
+    data?: { shop: { ianaTimezone: string }; currentAppInstallation: { config: { jsonValue: { enabled?: boolean } } | null } };
+  };
+  const config = data?.currentAppInstallation.config?.jsonValue;
+  if (!config) return; // setup not finished
+  await enforceFreeLimit(admin, shopId, data!.shop.ianaTimezone || "UTC", config.enabled === true);
 }
 
 async function refreshProducts({ shop, shopId }: ShopJob) {
   const { admin } = await unauthenticated.admin(shop);
-  // Plan gating: no active subscription → switch the storefront upsell off.
-  const subscribed = await syncSubscription(admin, BigInt(shopId));
-  if (!subscribed) {
-    await setEnabled(admin, false);
-    return;
-  }
+  const id = BigInt(shopId);
+  await syncSubscription(admin, id);
+  await applyLimit(admin, id);
   await refreshProductList(admin);
 }
 
@@ -211,8 +211,7 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
         li.customAttributes.some((a) => a.key === UPSELL_PROPERTY),
       );
       if (isUpsell) {
-        const r = await syncOrder(admin, id, o.id);
-        if (r.billableChanged) await enqueueUsage(shop, id);
+        await syncOrder(admin, id, o.id);
       }
     }
     if (!orders.pageInfo.hasNextPage) return;

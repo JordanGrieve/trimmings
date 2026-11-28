@@ -1,43 +1,60 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { chargeDue, cycleFor, feeForSales, toUsdCents, CYCLE_MS } from "../app/lib/pricing.ts";
+import {
+  FREE_ORDER_LIMIT,
+  TIERS,
+  limitAction,
+  monthBounds,
+  planForSubscriptionName,
+  tierForShopPlan,
+} from "../app/lib/pricing.ts";
 
-test("first $150 of sales is free", () => {
-  assert.equal(feeForSales(0n), 0n);
-  assert.equal(feeForSales(15_000n), 0n);
-  assert.equal(feeForSales(-5_000n), 0n);
+const plan = (publicDisplayName: string, shopifyPlus = false, partnerDevelopment = false) => ({
+  publicDisplayName,
+  shopifyPlus,
+  partnerDevelopment,
 });
 
-test("1.5% above $150, rounded to the cent", () => {
-  assert.equal(feeForSales(25_000n), 150n); // $250 → $100 billable → $1.50
-  assert.equal(feeForSales(15_100n), 2n); // $1 billable → 1.5¢ → 2¢
-  assert.equal(feeForSales(341_200n), 4_893n); // $3,412 → $3,262 × 1.5% = $48.93
+test("prices are $9.99 / $19.99 / $39.99", () => {
+  assert.deepEqual([TIERS.basic.priceCents, TIERS.grow.priceCents, TIERS.advanced.priceCents], [999, 1999, 3999]);
 });
 
-test("capped at $79 per cycle", () => {
-  assert.equal(feeForSales(10_000_000n), 7_900n);
+test("the paid tier follows the store's Shopify plan", () => {
+  assert.equal(tierForShopPlan(plan("Basic")), "basic");
+  assert.equal(tierForShopPlan(plan("Starter")), "basic");
+  assert.equal(tierForShopPlan(plan("Grow")), "grow");
+  assert.equal(tierForShopPlan(plan("Shopify")), "grow");
+  assert.equal(tierForShopPlan(plan("Advanced")), "advanced");
+  assert.equal(tierForShopPlan(plan("Shopify Plus", true)), "advanced");
+  assert.equal(tierForShopPlan(plan("Plus Trial", true)), "advanced");
+  // Development, trial and unknown plans get the lowest price.
+  assert.equal(tierForShopPlan(plan("Development", false, true)), "basic");
+  assert.equal(tierForShopPlan(plan("Something new")), "basic");
+  assert.equal(tierForShopPlan(null), "basic");
 });
 
-test("charges are incremental and never negative", () => {
-  assert.equal(chargeDue(25_000n, 0n), 150n);
-  assert.equal(chargeDue(25_000n, 150n), 0n);
-  assert.equal(chargeDue(35_000n, 150n), 150n);
-  // A refund drops sales below what was billed: nothing more until it's earned back.
-  assert.equal(chargeDue(15_000n, 150n), 0n);
+test("subscription names map back to plans; anything else is Free", () => {
+  assert.equal(planForSubscriptionName("Trimmings Grow"), "grow");
+  assert.equal(planForSubscriptionName("Trimmings Pay As You Grow"), "free");
+  assert.equal(planForSubscriptionName(null), "free");
 });
 
-test("billing cycles align to the subscription anchor", () => {
-  const anchor = new Date("2026-12-01T00:00:00Z");
-  const c = cycleFor(new Date("2026-12-15T00:00:00Z"), anchor);
-  assert.equal(c.start.toISOString(), "2026-12-01T00:00:00.000Z");
-  assert.equal(c.end.getTime() - c.start.getTime(), CYCLE_MS);
-  // Before the anchor (period end in the future) → previous 30 days.
-  const before = cycleFor(new Date("2026-11-20T00:00:00Z"), anchor);
-  assert.equal(before.end.toISOString(), "2026-12-01T00:00:00.000Z");
+test("the Free limit pauses the card after the limit, only once, and never a merchant's pause", () => {
+  const free = { plan: "free" as const, enabled: true, limitPaused: false };
+  assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }), null);
+  assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }), "pause");
+  assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT, enabled: false, limitPaused: true }), null);
+  // The merchant paused it themselves: the limit leaves it alone.
+  assert.equal(limitAction({ ...free, ordersThisMonth: 50, enabled: false }), null);
 });
 
-test("currency conversion to USD cents", () => {
-  assert.equal(toUsdCents(2250n, 2, 1.27), 2858n); // £22.50 at 1.27
-  assert.equal(toUsdCents(1500n, 0, 0.0066), 990n); // ¥1500
-  assert.equal(toUsdCents(-2250n, 2, 1.27), -2858n);
+test("a limit pause lifts on a new month or an upgrade", () => {
+  assert.equal(limitAction({ plan: "free", ordersThisMonth: 0, enabled: false, limitPaused: true }), "resume");
+  assert.equal(limitAction({ plan: "grow", ordersThisMonth: 99, enabled: false, limitPaused: true }), "resume");
+  assert.equal(limitAction({ plan: "grow", ordersThisMonth: 99, enabled: true, limitPaused: false }), null);
+});
+
+test("month bounds", () => {
+  assert.deepEqual(monthBounds("2026-11-28"), { start: "2026-11-01", next: "2026-12-01" });
+  assert.deepEqual(monthBounds("2026-12-05"), { start: "2026-12-01", next: "2027-01-01" });
 });

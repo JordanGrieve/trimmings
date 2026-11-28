@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type {
   ActionFunctionArgs,
   HeadersFunction,
   LoaderFunctionArgs,
 } from "react-router";
 import { redirect, useFetcher, useLoaderData } from "react-router";
-import { useAppBridge } from "@shopify/app-bridge-react";
+import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { ensureShop, saveConfig, setEnabled, UserFacingError } from "../models/shop.server";
@@ -16,15 +16,13 @@ import {
   validateConfig,
   type CardStyle,
   type DrawerMode,
+  type SourceMode,
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
 import { isKnownDrawerTheme } from "../lib/theme-support";
+import { themeEditorLinks, usePlacement, type Placement } from "../lib/use-placement";
 import type { loader as previewLoader } from "./app.preview-products";
-
-// Extension handles, from extensions/trimmings-cart/blocks/<handle>.liquid
-const EMBED_HANDLE = "trimmings-embed";
-const CART_BLOCK_HANDLE = "trimmings-cart-block";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session, redirect: appRedirect } = await authenticate.admin(request);
@@ -149,7 +147,78 @@ function billingFailure(e: unknown) {
 }
 
 type Step = 1 | 2 | 3;
-const STEP_NAMES: Record<Step, string> = { 1: "Pick products", 2: "Choose a style", 3: "Go live" };
+const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
+  1: {
+    name: "Products",
+    heading: "Pick what to suggest",
+    intro: "Choose which products appear in your cart. You can change this any time.",
+  },
+  2: {
+    name: "Style",
+    heading: "Make it look right",
+    intro: "Fonts and colours come from your theme, so the card matches your store.",
+  },
+  3: {
+    name: "Go live",
+    heading: "Show it to shoppers",
+    intro: "Switch Trimmings on in your theme, then go live.",
+  },
+};
+
+const STEP_CSS = `
+.trm-steps ol{display:flex;gap:8px;list-style:none;margin:0;padding:0}
+.trm-steps li{flex:1 1 0}
+.trm-step{all:unset;box-sizing:border-box;display:block;width:100%;min-height:24px;padding:4px 0;cursor:pointer;border-radius:6px}
+.trm-step:disabled{cursor:default}
+.trm-step:focus-visible{outline:2px solid #005bd3;outline-offset:2px}
+.trm-step__bar{display:block;height:6px;border-radius:3px;background:#e3e3e3}
+.trm-step[data-state="done"] .trm-step__bar,.trm-step[data-state="current"] .trm-step__bar{background:#303030}
+.trm-step__label{display:block;margin-top:6px;font-size:12px;color:#616161}
+.trm-step[data-state="current"] .trm-step__label{color:#303030;font-weight:600}
+.trm-step:not(:disabled):not([data-state="current"]):hover .trm-step__label{text-decoration:underline}
+.trm-steps__count{margin:16px 0 2px;font-size:13px;color:#616161}
+.trm-steps__heading{margin:0;font-size:20px;line-height:28px;font-weight:650;color:#303030}
+.trm-steps__heading:focus-visible{outline:2px solid #005bd3;outline-offset:2px;border-radius:4px}
+.trm-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
+@media (forced-colors: active){.trm-step__bar{forced-color-adjust:none;background:GrayText}.trm-step[data-state="done"] .trm-step__bar,.trm-step[data-state="current"] .trm-step__bar{background:CanvasText}}
+`;
+
+/**
+ * Three bars that fill as the merchant moves through setup. The bars are only a
+ * picture: the step names, "Step 2 of 3" and aria-current carry the same meaning.
+ */
+function StepBar({ step, reached, onGo }: { step: Step; reached: Step; onGo: (s: Step) => void }) {
+  return (
+    <nav aria-label="Setup steps" className="trm-steps">
+      {/* Raw: React would HTML-escape quotes in style text on the server (hydration mismatch). */}
+      <style dangerouslySetInnerHTML={{ __html: STEP_CSS }} />
+      <ol>
+        {([1, 2, 3] as Step[]).map((s) => {
+          const state = s < step ? "done" : s === step ? "current" : "todo";
+          return (
+            <li key={s}>
+              <button
+                type="button"
+                className="trm-step"
+                data-state={state}
+                aria-current={s === step ? "step" : undefined}
+                disabled={s > reached}
+                onClick={() => s !== step && onGo(s)}
+              >
+                <span className="trm-step__bar" aria-hidden="true" />
+                <span className="trm-step__label">
+                  <span className="trm-sr">{`Step ${s}: `}</span>
+                  {STEPS[s].name}
+                  {state === "done" && <span className="trm-sr"> (done)</span>}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+      </ol>
+    </nav>
+  );
+}
 
 /** Single-select radio group (real radios: keyboard, screen reader and voice friendly). */
 function Choices({
@@ -189,63 +258,54 @@ export default function Setup() {
   const fetcher = useFetcher<typeof action>();
 
   const [step, setStep] = useState<Step>(1);
+  // New shops go step by step; returning merchants can jump anywhere.
+  const [reached, setReached] = useState<Step>(data.isNew ? 1 : 3);
   const stepHeading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
   const goTo = (s: Step) => {
     moved.current = true;
     setStep(s);
+    setReached((r) => (s > r ? s : r));
   };
   useEffect(() => {
+    // Focus the new step's heading so screen readers announce it.
     if (moved.current) stepHeading.current?.focus();
   }, [step]);
+
   const [config, setConfig] = useState<UpsellConfig>(data.config);
+  const [saved, setSaved] = useState<UpsellConfig>(data.config);
+  const submitted = useRef<UpsellConfig>(data.config);
   const [titles, setTitles] = useState<Record<string, string>>(data.titles);
   const preview = useFetcher<typeof previewLoader>();
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const errors = fetcher.data?.errors ?? {};
+  const saving = fetcher.state !== "idle";
+  const dirty = JSON.stringify(config) !== JSON.stringify(saved);
 
   // Load the merchant's real products into the preview whenever the source changes.
   const sourceKey = JSON.stringify(config.source);
   useEffect(() => {
     const q = new URLSearchParams();
-    if (config.source.mode === "collection" && config.source.collectionId) {
-      q.set("collectionId", config.source.collectionId);
+    if (config.source.mode === "bestsellers") {
+      q.set("source", "bestsellers");
+    } else if (config.source.mode === "collection") {
+      if (config.source.collectionId) q.set("collectionId", config.source.collectionId);
     } else {
       config.source.productIds.forEach((id) => q.append("productId", id));
     }
     if ([...q.keys()].length) preview.load(`/app/preview-products?${q}`);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey]);
-  const saving = fetcher.state !== "idle";
 
   useEffect(() => {
-    if (fetcher.data?.ok) shopify.toast.show("Saved");
+    if (fetcher.data?.ok) {
+      setSaved(submitted.current);
+      shopify.toast.show("Saved");
+    }
   }, [fetcher.data, shopify]);
 
-  // Is the drawer embed switched on and the cart-page block added? Re-checked when the
-  // merchant comes back from the theme editor tab.
-  const [placement, setPlacement] = useState<{ embed: boolean; block: boolean } | null>(null);
-  const checkPlacement = useCallback(async () => {
-    try {
-      const exts = await shopify.app.extensions();
-      const acts = exts
-        .filter((e) => e.type === "theme_app_extension")
-        .flatMap((e) => (e.activations ?? []) as { handle?: string; status?: string }[]);
-      const on = (h: string) => acts.some((a) => a.handle === h && a.status === "active");
-      setPlacement({ embed: on(EMBED_HANDLE), block: on(CART_BLOCK_HANDLE) });
-    } catch {
-      setPlacement(null);
-    }
-  }, [shopify]);
-  useEffect(() => {
-    if (step !== 3) return;
-    const first = setTimeout(checkPlacement, 0);
-    window.addEventListener("focus", checkPlacement);
-    return () => {
-      clearTimeout(first);
-      window.removeEventListener("focus", checkPlacement);
-    };
-  }, [step, checkPlacement]);
+  const { placement } = usePlacement(step === 3);
+  const links = themeEditorLinks(data.apiKey);
 
   const update = (patch: Partial<UpsellConfig>) => setConfig((c) => ({ ...c, ...patch }));
 
@@ -254,7 +314,7 @@ export default function Setup() {
     const c = picked?.[0];
     if (!c) return;
     setTitles((t) => ({ ...t, [c.id]: c.title }));
-    update({ source: { mode: "collection", collectionId: c.id, productIds: [] } });
+    update({ source: { mode: "collection", collectionId: c.id, productIds: config.source.productIds } });
   };
 
   const pickProducts = async () => {
@@ -266,50 +326,70 @@ export default function Setup() {
     if (!picked) return;
     setTitles((t) => ({ ...t, ...Object.fromEntries(picked.map((p) => [p.id, p.title])) }));
     update({
-      source: { mode: "products", collectionId: null, productIds: picked.map((p) => p.id) },
+      source: { mode: "products", collectionId: config.source.collectionId, productIds: picked.map((p) => p.id) },
     });
   };
 
-  const submit = (goLive: boolean) =>
-    fetcher.submit(
-      { config, goLive } as never,
-      { method: "POST", encType: "application/json" },
-    );
+  const submit = (goLive: boolean) => {
+    submitted.current = config;
+    fetcher.submit({ config, goLive } as never, { method: "POST", encType: "application/json" });
+  };
 
-  const editor = `shopify://admin/themes/current/editor`;
-  const embedLink = `${editor}?context=apps&template=index&activateAppId=${data.apiKey}/${EMBED_HANDLE}`;
-  const blockLink = `${editor}?template=cart&addAppBlockId=${data.apiKey}/${CART_BLOCK_HANDLE}&target=newAppsSection`;
+  // Only show products that belong to the current choice (not a stale response).
+  const previewProducts = preview.state === "idle" ? preview.data?.products ?? [] : [];
+  const sourceSummary =
+    config.source.mode === "bestsellers"
+      ? previewProducts.length
+        ? `${previewProducts.slice(0, 3).map((p) => p.title).join(", ")}${previewProducts.length > 3 ? ", and more" : ""}`
+        : preview.data?.failed
+          ? "Your best sellers (preview unavailable)"
+          : "Loading your products…"
+      : config.source.mode === "collection"
+        ? config.source.collectionId
+          ? titles[config.source.collectionId] ?? "Selected collection"
+          : "No collection picked yet"
+        : config.source.productIds.length
+          ? config.source.productIds.map((id) => titles[id] ?? "Product").join(", ")
+          : "No products picked yet";
 
-  const sourceLabel =
-    config.source.mode === "collection"
-      ? config.source.collectionId
-        ? titles[config.source.collectionId] ?? "Selected collection"
-        : "No collection picked yet"
-      : config.source.productIds.length
-        ? config.source.productIds.map((id) => titles[id] ?? "Product").join(", ")
-        : "No products picked yet";
+  const live = data.config.enabled;
+  const busy = saving ? { loading: true } : {};
+
+  const nav = (
+    <s-stack direction="inline" gap="base" justifyContent="space-between">
+      {step > 1 ? <s-button onClick={() => goTo((step - 1) as Step)}>Back</s-button> : <span />}
+      {step < 3 && (
+        <s-button variant="primary" onClick={() => goTo((step + 1) as Step)}>
+          {`Next: ${STEPS[(step + 1) as Step].name}`}
+        </s-button>
+      )}
+      {step === 3 &&
+        (live ? (
+          <s-button variant="primary" onClick={() => submit(false)} {...busy}>
+            Save
+          </s-button>
+        ) : (
+          <s-stack direction="inline" gap="base">
+            <s-button onClick={() => submit(false)} {...busy}>
+              Save without going live
+            </s-button>
+            <s-button variant="primary" onClick={() => submit(true)} {...busy}>
+              Go live
+            </s-button>
+          </s-stack>
+        ))}
+    </s-stack>
+  );
 
   return (
     <s-page heading={data.isNew ? "Set up your cart upsell" : "Upsell"}>
-      <nav aria-label="Setup steps">
-        <s-stack direction="inline" gap="small-200">
-          {([1, 2, 3] as Step[]).map((s) => (
-            <s-button
-              key={s}
-              variant={step === s ? "primary" : "secondary"}
-              accessibilityLabel={`Step ${s} of 3: ${STEP_NAMES[s]}${step === s ? ", current step" : ""}`}
-              onClick={() => goTo(s)}
-            >
-              {`${s} · ${STEP_NAMES[s]}`}
-            </s-button>
-          ))}
-        </s-stack>
-      </nav>
-      {/* Not colour alone: the current step is also written out, and focus moves
-          here on every step change so screen readers announce it. */}
-      <h2 ref={stepHeading} tabIndex={-1} style={{ margin: "12px 0 0", fontSize: "13px", fontWeight: 600, outlineOffset: 2 }}>
-        {`Step ${step} of 3: ${STEP_NAMES[step]}`}
-      </h2>
+      {/* Returning merchants: Shopify's own save bar, which also warns before leaving. */}
+      {!data.isNew && (
+        <SaveBar id="trimmings-save" open={dirty}>
+          <button {...{ variant: "primary" }} {...(saving ? { loading: "" } : {})} onClick={() => submit(false)} />
+          <button onClick={() => setConfig(saved)} />
+        </SaveBar>
+      )}
 
       {Object.keys(errors).length > 0 && (
         <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
@@ -323,226 +403,234 @@ export default function Setup() {
         </s-banner>
       )}
 
-      {step === 1 && (
-        <s-section heading="Which products should we suggest in the cart?">
-          <s-stack direction="block" gap="base">
-            <Choices
-              label="Suggest products from"
-              value={config.source.mode}
-              options={[
-                ["collection", "A collection", "Best sellers first."],
-                ["products", `Products I pick (up to ${MAX_PICKED_PRODUCTS})`, "Shown in the order you pick them."],
-              ]}
-              onChange={(mode) =>
-                update({ source: { ...config.source, mode: mode as "collection" | "products" } })
-              }
-            />
-            <s-stack direction="inline" gap="base">
-              {config.source.mode === "collection" ? (
-                <s-button onClick={pickCollection}>Choose collection</s-button>
-              ) : (
-                <s-button onClick={pickProducts}>Choose products</s-button>
-              )}
-            </s-stack>
-            <s-paragraph>
-              <s-text type="strong">Selected: </s-text>
-              {sourceLabel}
-            </s-paragraph>
-            <s-text color="subdued">
-              From a collection we show best sellers first. Sold-out products and
-              products already in the cart are always hidden.
-            </s-text>
-            {errors.source && <s-banner tone="critical" heading={errors.source} />}
-            <s-stack direction="inline" gap="base">
-              <s-button variant="primary" onClick={() => goTo(2)}>
-                Next
-              </s-button>
-            </s-stack>
-          </s-stack>
-        </s-section>
-      )}
+      <s-query-container>
+        <s-grid
+          gridTemplateColumns="@container (inline-size > 760px) 1fr 1fr, 1fr"
+          gap="base"
+        >
+          <s-section>
+            <s-stack direction="block" gap="large">
+              <div>
+                <StepBar step={step} reached={reached} onGo={goTo} />
+                <p className="trm-steps__count">{`Step ${step} of 3`}</p>
+                <h2 ref={stepHeading} tabIndex={-1} className="trm-steps__heading">
+                  {STEPS[step].heading}
+                </h2>
+                <s-text color="subdued">{STEPS[step].intro}</s-text>
+              </div>
 
-      {step === 2 && (
-        <s-section heading="Choose a style">
-          <s-grid gridTemplateColumns="1fr 1fr" gap="large">
-            <s-stack direction="block" gap="base">
-              <Choices
-                label="Card style"
-                value={config.style}
-                options={[
-                  ["row", "Compact row", "Up to 3 products. Keeps checkout visible on small phones."],
-                  ["carousel", "Carousel", "Bigger images; shoppers scroll sideways."],
-                  ["grid", "Two-up grid", "Best on the cart page. Two products in the drawer."],
-                ]}
-                onChange={(s) => update({ style: s as CardStyle, maxItems: s === "row" ? 3 : 6 })}
-              />
-              <s-text-field
-                label="Heading"
-                value={config.heading}
-                maxLength={60}
-                error={errors.heading}
-                onInput={(e) => update({ heading: e.currentTarget.value })}
-              />
-              <s-text-field
-                label="Button text"
-                value={config.buttonText}
-                maxLength={20}
-                error={errors.buttonText}
-                onInput={(e) => update({ buttonText: e.currentTarget.value })}
-              />
-              <Choices
-                label="Button style"
-                value={config.buttonStyle}
-                options={[
-                  ["outline", "Outline"],
-                  ["filled", "Filled (uses your theme's colours)"],
-                ]}
-                onChange={(b) => update({ buttonStyle: b as "outline" | "filled" })}
-              />
-              <s-checkbox
-                label="Show compare-at price"
-                checked={config.showCompareAt}
-                onChange={(e) =>
-                  update({ showCompareAt: e.currentTarget.checked })
-                }
-              />
-              <s-text color="subdued">
-                Fonts and colours come from your theme, so the card matches your store.
-              </s-text>
-              <s-stack direction="inline" gap="base">
-                <s-button variant="primary" onClick={() => goTo(3)}>
-                  Next
-                </s-button>
-              </s-stack>
-            </s-stack>
-            <s-box padding="base" background="subdued" borderRadius="base">
-              <s-stack direction="block" gap="small-200">
-                <Choices
-                  label="Preview size"
-                  value={device}
-                  options={[
-                    ["mobile", "Mobile drawer"],
-                    ["desktop", "Desktop drawer"],
-                  ]}
-                  onChange={(d) => setDevice(d as "mobile" | "desktop")}
-                />
-                <CardPreview
-                  config={config}
-                  products={preview.data?.products ?? []}
-                  device={device}
-                />
-                <s-text color="subdued">
-                  Runs the same code as your store. Your theme&apos;s fonts and
-                  colours are applied on the live store.
-                </s-text>
-              </s-stack>
-            </s-box>
-          </s-grid>
-        </s-section>
-      )}
-
-      {step === 3 && (
-        <s-section heading="Go live">
-          <s-stack direction="block" gap="base">
-            <s-paragraph>
-              Two one-click steps in your theme editor. Each opens in a new tab;
-              click <s-text type="strong">Save</s-text> there, then come back.
-            </s-paragraph>
-            <s-stack direction="block" gap="small-200">
-              <s-stack direction="inline" gap="base">
-                <s-button href={embedLink} target="_blank">
-                  1. Turn on Trimmings (cart drawer)
-                </s-button>
-                <PlacementBadge on={placement?.embed} />
-              </s-stack>
-              <s-stack direction="inline" gap="base">
-                <s-button href={blockLink} target="_blank">
-                  2. Add to cart page
-                </s-button>
-                <PlacementBadge on={placement?.block} />
-              </s-stack>
-            </s-stack>
-
-            {data.theme && (
-              <s-banner
-                tone={data.theme.supported ? "success" : "warning"}
-                heading={
-                  data.theme.supported
-                    ? `Your theme (${data.theme.name}) is supported`
-                    : `We haven't tested your theme (${data.theme.name}) yet`
-                }
-              >
-                {!data.theme.supported && (
+              {step === 1 && (
+                <s-stack direction="block" gap="base">
+                  <Choices
+                    label="Suggest products from"
+                    value={config.source.mode}
+                    options={[
+                      ["bestsellers", "Your best sellers", "No setup. Ranked by your recent sales and updated daily."],
+                      ["collection", "A collection", "Its best sellers first."],
+                      ["products", `Products I pick (up to ${MAX_PICKED_PRODUCTS})`, "Shown in the order you pick them."],
+                    ]}
+                    onChange={(mode) => update({ source: { ...config.source, mode: mode as SourceMode } })}
+                  />
+                  {config.source.mode !== "bestsellers" && (
+                    <s-stack direction="inline" gap="base">
+                      {config.source.mode === "collection" ? (
+                        <s-button onClick={pickCollection}>
+                          {config.source.collectionId ? "Change collection" : "Choose collection"}
+                        </s-button>
+                      ) : (
+                        <s-button onClick={pickProducts}>
+                          {config.source.productIds.length ? "Change products" : "Choose products"}
+                        </s-button>
+                      )}
+                    </s-stack>
+                  )}
                   <s-paragraph>
-                    We&apos;ll still try to find your cart drawer automatically.
-                    Use &ldquo;Open my store to check&rdquo; below. If we
-                    can&apos;t find it, the upsell still shows on your cart page.
+                    <s-text type="strong">
+                      {config.source.mode === "bestsellers" ? "Showing now: " : "Selected: "}
+                    </s-text>
+                    {sourceSummary}
                   </s-paragraph>
-                )}
-              </s-banner>
-            )}
+                  {preview.data?.failed && (
+                    <s-banner tone="warning">
+                      We couldn&apos;t load your products for the preview just now, so it
+                      shows samples. Your settings still save as normal.
+                    </s-banner>
+                  )}
+                  {config.source.mode === "bestsellers" && preview.data?.fallback === "newest" && (
+                    <s-banner tone="info">
+                      Not enough recent sales to rank yet, so the card shows your newest
+                      products for now. It switches to best sellers by itself as orders
+                      come in.
+                    </s-banner>
+                  )}
+                  <s-text color="subdued">
+                    Sold-out products and products already in the cart are always hidden.
+                  </s-text>
+                  {errors.source && <s-banner tone="critical" heading={errors.source} />}
+                </s-stack>
+              )}
 
-            <Choices
-              label="How should we place it in your cart drawer?"
-              value={config.drawer.mode}
-              options={[
-                ["auto", "Automatic (recommended)", "We find your theme's cart drawer and add it above checkout."],
-                ["selector", "Advanced: CSS selector", "For developers, if automatic placement misses your drawer."],
-                ["off", "Cart page only", "Don't show it in the drawer."],
-              ]}
-              onChange={(m) => update({ drawer: { ...config.drawer, mode: m as DrawerMode } })}
-            />
-            {config.drawer.mode === "selector" && (
-              <s-text-field
-                label="Insert the upsell before this element"
-                details="For developers. Example: cart-drawer .drawer__footer"
-                value={config.drawer.selector}
-                error={errors.selector}
-                onInput={(e) =>
-                  update({
-                    drawer: { ...config.drawer, selector: e.currentTarget.value },
-                  })
-                }
-              />
-            )}
+              {step === 2 && (
+                <s-stack direction="block" gap="base">
+                  <Choices
+                    label="Card style"
+                    value={config.style}
+                    options={[
+                      ["row", "Compact row", "Up to 3 products. Keeps checkout visible on small phones."],
+                      ["carousel", "Carousel", "Bigger images; shoppers scroll sideways."],
+                      ["grid", "Two-up grid", "Best on the cart page. Two products in the drawer."],
+                    ]}
+                    onChange={(st) => update({ style: st as CardStyle, maxItems: st === "row" ? 3 : 6 })}
+                  />
+                  <s-text-field
+                    label="Heading"
+                    value={config.heading}
+                    maxLength={60}
+                    error={errors.heading}
+                    onInput={(e) => update({ heading: e.currentTarget.value })}
+                  />
+                  <s-text-field
+                    label="Button text"
+                    value={config.buttonText}
+                    maxLength={20}
+                    error={errors.buttonText}
+                    onInput={(e) => update({ buttonText: e.currentTarget.value })}
+                  />
+                  <Choices
+                    label="Button style"
+                    value={config.buttonStyle}
+                    options={[
+                      ["outline", "Outline"],
+                      ["filled", "Filled (uses your theme's colours)"],
+                    ]}
+                    onChange={(b) => update({ buttonStyle: b as "outline" | "filled" })}
+                  />
+                  <s-checkbox
+                    label="Show compare-at price"
+                    checked={config.showCompareAt}
+                    onChange={(e) => update({ showCompareAt: e.currentTarget.checked })}
+                  />
+                </s-stack>
+              )}
 
-            <s-banner tone="info" heading="Check it on your store">
-              <s-paragraph>
-                Open your store with a debug badge that says whether we found your
-                cart drawer. If we can&apos;t, the upsell still shows on your cart
-                page, and you can send us your theme name so we add support.
-              </s-paragraph>
-              <s-button
-                slot="secondary-actions"
-                href={`https://${data.shop}/?trimmings_debug=1`}
-                target="_blank"
-              >
-                Open my store to check
-              </s-button>
-            </s-banner>
+              {step === 3 && (
+                <s-stack direction="block" gap="base">
+                  <s-stack direction="block" gap="small-200">
+                    <s-heading>Switch Trimmings on in your theme</s-heading>
+                    <s-paragraph>
+                      Each button opens your theme editor in a new tab. Click{" "}
+                      <s-text type="strong">Save</s-text> there, then come back.
+                    </s-paragraph>
+                    {config.drawer.mode !== "off" && (
+                      <s-stack direction="inline" gap="base" alignItems="center">
+                        <s-button href={links.embed} target="_blank">
+                          Turn on in cart drawer
+                        </s-button>
+                        <PlacementBadge placement={placement} part="embed" />
+                      </s-stack>
+                    )}
+                    <s-stack direction="inline" gap="base" alignItems="center">
+                      <s-button href={links.block} target="_blank">
+                        Add to cart page
+                      </s-button>
+                      <PlacementBadge placement={placement} part="block" />
+                    </s-stack>
+                  </s-stack>
 
-            <s-paragraph>
-              <s-text type="strong">Pricing: </s-text>
-              free for your first $150 of upsell sales every 30 days, then 1.5%
-              of upsell sales, never more than $79 per 30 days. Shopify asks you
-              to approve this when you go live.
-            </s-paragraph>
+                  {data.theme && (
+                    <s-banner
+                      tone={data.theme.supported ? "success" : "warning"}
+                      heading={
+                        data.theme.supported
+                          ? `Your theme (${data.theme.name}) is supported`
+                          : `We haven't tested your theme (${data.theme.name}) yet`
+                      }
+                    >
+                      {!data.theme.supported && (
+                        <s-paragraph>
+                          We&apos;ll still try to find your cart drawer automatically.
+                          Use &ldquo;Open my store to check&rdquo; below. If we
+                          can&apos;t find it, the upsell still shows on your cart page.
+                        </s-paragraph>
+                      )}
+                    </s-banner>
+                  )}
 
-            <s-stack direction="inline" gap="base">
-              <s-button
-                variant="primary"
-                onClick={() => submit(true)}
-                {...(saving ? { loading: true } : {})}
-              >
-                Go live
-              </s-button>
-              <s-button onClick={() => submit(false)} {...(saving ? { loading: true } : {})}>
-                Save without going live
-              </s-button>
+                  <Choices
+                    label="Where in the cart drawer?"
+                    value={config.drawer.mode}
+                    options={[
+                      ["auto", "Automatic (recommended)", "We find your theme's cart drawer and add it above checkout."],
+                      ["selector", "Advanced: CSS selector", "For developers, if automatic placement misses your drawer."],
+                      ["off", "Cart page only", "Don't show it in the drawer."],
+                    ]}
+                    onChange={(m) => update({ drawer: { ...config.drawer, mode: m as DrawerMode } })}
+                  />
+                  {config.drawer.mode === "selector" && (
+                    <s-text-field
+                      label="Insert the upsell before this element"
+                      details="For developers. Example: cart-drawer .drawer__footer"
+                      value={config.drawer.selector}
+                      error={errors.selector}
+                      onInput={(e) =>
+                        update({ drawer: { ...config.drawer, selector: e.currentTarget.value } })
+                      }
+                    />
+                  )}
+
+                  <s-banner tone="info" heading="Check it on your store">
+                    <s-paragraph>
+                      Opens your store with a small badge that says whether we found
+                      your cart drawer.
+                    </s-paragraph>
+                    <s-button
+                      slot="secondary-actions"
+                      href={`https://${data.shop}/?trimmings_debug=1`}
+                      target="_blank"
+                    >
+                      Open my store to check
+                    </s-button>
+                  </s-banner>
+
+                  {!live && (
+                    <s-paragraph>
+                      <s-text type="strong">Pricing: </s-text>
+                      free for your first $150 of upsell sales every 30 days, then 1.5%
+                      of upsell sales, never more than $79 per 30 days. Shopify asks you
+                      to approve this when you go live.
+                    </s-paragraph>
+                  )}
+                </s-stack>
+              )}
+
+              <s-divider />
+              {nav}
             </s-stack>
-          </s-stack>
-        </s-section>
-      )}
+          </s-section>
+
+          <s-section heading="Preview">
+            <s-stack direction="block" gap="base">
+              <s-stack direction="inline" gap="small-200" alignItems="center">
+                <s-text color="subdued">Show as:</s-text>
+                <s-press-button pressed={device === "mobile"} onClick={() => setDevice("mobile")}>
+                  Mobile
+                </s-press-button>
+                <s-press-button pressed={device === "desktop"} onClick={() => setDevice("desktop")}>
+                  Desktop
+                </s-press-button>
+              </s-stack>
+              <s-box padding="base" background="subdued" borderRadius="base">
+                <CardPreview config={config} products={previewProducts} device={device} />
+              </s-box>
+              <s-text color="subdued">
+                {previewProducts.length
+                  ? "Your real products, drawn by the same code as your store. Your theme's fonts and colours apply on the live store."
+                  : "Sample products until yours load. Drawn by the same code as your store."}
+              </s-text>
+            </s-stack>
+          </s-section>
+        </s-grid>
+      </s-query-container>
     </s-page>
   );
 }
@@ -551,10 +639,13 @@ export const headers: HeadersFunction = (headersArgs) => {
   return boundary.headers(headersArgs);
 };
 
-function PlacementBadge({ on }: { on: boolean | undefined }) {
-  if (on === undefined) return <s-text color="subdued">Checking…</s-text>;
-  return on ? (
-    <s-badge tone="success">✓ Done</s-badge>
+function PlacementBadge({ placement, part }: { placement: Placement; part: "embed" | "block" }) {
+  if (placement.state === "checking") return <s-text color="subdued">Checking…</s-text>;
+  if (placement.state === "error") return <s-text color="subdued">Couldn&apos;t check</s-text>;
+  return placement[part] ? (
+    <s-badge tone="success" icon="check">
+      Done
+    </s-badge>
   ) : (
     <s-badge tone="warning">Not done yet</s-badge>
   );

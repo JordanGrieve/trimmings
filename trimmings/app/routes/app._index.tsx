@@ -1,13 +1,17 @@
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
-import { redirect, useFetcher, useLoaderData, useSearchParams } from "react-router";
+import { redirect, useFetcher, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { ensureShop, setEnabled } from "../models/shop.server";
 import { currentCycleSummary, syncSubscription } from "../models/billing.server";
 import { homeStats } from "../models/stats.server";
-import { formatMinor } from "../lib/money";
+import { formatMinor, requestLocale } from "../lib/money";
+import { PLAN } from "../lib/pricing";
+import { parseRange, percentChange, RANGE_DAYS, type SaleStatus } from "../lib/stats";
+import { themeEditorLinks, usePlacement } from "../lib/use-placement";
+import { SalesChart } from "../components/SalesChart";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   // authenticate's own redirect keeps the embedded params (id_token, host, shop).
@@ -17,11 +21,20 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const ctx = await ensureShop(admin);
   if (ctx.isNew) throw appRedirect("/app/setup");
 
+  const days = parseRange(new URL(request.url).searchParams.get("range"));
   const [stats, cycle] = await Promise.all([
-    homeStats(admin, ctx.shopId, ctx.currency),
+    homeStats(admin, ctx.shopId, ctx.currency, ctx.timeZone, days),
     currentCycleSummary(ctx.shopId),
   ]);
-  return { enabled: ctx.config.enabled, stats, cycle };
+  return {
+    enabled: ctx.config.enabled,
+    drawerMode: ctx.config.drawer.mode,
+    apiKey: process.env.SHOPIFY_API_KEY || "",
+    locale: requestLocale(request),
+    timeZone: ctx.timeZone,
+    stats,
+    cycle,
+  };
 };
 
 export const action = async ({ request }: ActionFunctionArgs) => {
@@ -37,152 +50,438 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   return { ok: true };
 };
 
+const STATUS_TONE: Record<SaleStatus, "success" | "warning" | "neutral"> = {
+  Paid: "success",
+  "Partly refunded": "warning",
+  Refunded: "neutral",
+};
+
 export default function Home() {
-  const { enabled, stats, cycle } = useLoaderData<typeof loader>();
-  const money = (m: string) => formatMinor(m, stats.currency);
-  const usd = (c: string) => formatMinor(c, "USD", "en-US");
-  const fetcher = useFetcher<typeof action>();
+  const { enabled, drawerMode, apiKey, locale, timeZone, stats, cycle } = useLoaderData<typeof loader>();
   const shopify = useAppBridge();
-  const [params] = useSearchParams();
+  const navigation = useNavigation();
+  const [params, setParams] = useSearchParams();
+
   useEffect(() => {
     if (params.get("live") === "1") shopify.toast.show("Your cart upsell is live");
   }, [params, shopify]);
-  const toggle = (intent: "pause" | "resume") =>
-    fetcher.submit({ intent }, { method: "POST" });
-  const pct =
-    stats.totalOrders && stats.totalOrders > 0
-      ? `${((stats.upsellOrders / stats.totalOrders) * 100).toFixed(1)}%`
+
+  const money = (m: string) => formatMinor(m, stats.currency, locale);
+  const usd = (c: string | bigint) => formatMinor(String(c), "USD", locale);
+  const count = (n: number) => n.toLocaleString(locale);
+  // Order dates in the shop's time zone (same days as Shopify's own reports);
+  // calendar-date keys (YYYY-MM-DD) as plain dates.
+  const dateFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", timeZone });
+  const dayFmt = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  const period = `last ${stats.days} days`;
+
+  const salesNow = Number(stats.current.salesMinor);
+  // Shopify's count can lag a just-placed order; never show more than 100%.
+  const totalKnown =
+    stats.totalOrders !== null && stats.totalOrders > 0 && stats.totalOrders >= stats.current.orders;
+  const share =
+    totalKnown && stats.totalOrders
+      ? new Intl.NumberFormat(locale, { style: "percent", maximumFractionDigits: 1 }).format(
+          stats.current.orders / stats.totalOrders,
+        )
       : "—";
+
+  const changeText = (now: number, before: number) => {
+    const pct = percentChange(now, before);
+    if (pct === null) return now > 0 ? `None in the previous ${stats.days} days` : null;
+    if (Math.abs(pct) < 0.5) return `Same as the previous ${stats.days} days`;
+    const n = new Intl.NumberFormat(locale, { maximumFractionDigits: 0 }).format(Math.abs(pct));
+    return `${pct > 0 ? "Up" : "Down"} ${n}% on the previous ${stats.days} days`;
+  };
+
+  // Refetch keeps the frame: dim the old numbers while the new range loads.
+  const loading = navigation.state === "loading" && navigation.location?.pathname === "/app";
 
   return (
     <s-page heading="Home">
-      <s-button slot="primary-action" href="/app/setup">
+      <s-button slot="primary-action" variant="primary" href="/app/setup">
         Edit upsell
       </s-button>
 
-      {enabled ? (
-        <s-banner tone="success" heading="Your cart upsell is live">
-          <s-button slot="secondary-actions" onClick={() => toggle("pause")}>
-            Pause upsell
-          </s-button>
-        </s-banner>
-      ) : (
-        <s-banner tone="warning" heading="Your cart upsell is switched off">
-          <s-paragraph>Shoppers won&apos;t see it until you go live.</s-paragraph>
-          {cycle.subscribed ? (
-            <s-button slot="secondary-actions" onClick={() => toggle("resume")}>
-              Switch back on
-            </s-button>
-          ) : (
-            <s-button slot="secondary-actions" href="/app/setup">
-              Finish setup
-            </s-button>
-          )}
-        </s-banner>
-      )}
+      <StoreStatus enabled={enabled} drawerMode={drawerMode} apiKey={apiKey} subscribed={cycle.subscribed} />
 
-      <s-section heading="Last 30 days">
-        <s-grid gridTemplateColumns="2fr 1fr 1fr" gap="base">
-          <s-box padding="base" borderWidth="base" borderRadius="base">
-            <s-heading>Sales from your cart upsell</s-heading>
-            <s-paragraph><s-text type="strong">{money(stats.salesMinor)}</s-text></s-paragraph>
-            <s-text color="subdued">{stats.upsellOrders} paid orders</s-text>
-          </s-box>
-          <s-box padding="base" borderWidth="base" borderRadius="base">
-            <s-heading>Orders with an upsell</s-heading>
-            <s-paragraph><s-text type="strong">{pct}</s-text></s-paragraph>
-            {stats.totalOrders !== null && (
-              <s-text color="subdued">
-                {stats.upsellOrders} of {stats.totalOrders} orders
-              </s-text>
-            )}
-          </s-box>
-          <s-box padding="base" borderWidth="base" borderRadius="base">
-            <s-heading>Average upsell order</s-heading>
-            <s-paragraph><s-text type="strong">{money(stats.avgMinor)}</s-text></s-paragraph>
-          </s-box>
-        </s-grid>
-      </s-section>
-
-      <s-section heading="Recent upsell sales">
-        {stats.recent.length === 0 ? (
-          <s-paragraph>
-            No upsell sales yet. They appear here when a paid order includes a
-            product added from your cart upsell.
-          </s-paragraph>
-        ) : (
-          <s-table>
-            <s-table-header-row>
-              <s-table-header>Order</s-table-header>
-              <s-table-header>Upsell items</s-table-header>
-              <s-table-header>Amount</s-table-header>
-              <s-table-header>Status</s-table-header>
-            </s-table-header-row>
-            <s-table-body>
-              {stats.recent.map((o) => (
-                <s-table-row key={o.orderId}>
-                  <s-table-cell>
-                    <s-link
-                      href={`shopify://admin/orders/${o.orderId}`}
-                      target="_top"
-                      accessibilityLabel={`Order ${o.orderName} in Shopify`}
-                    >
-                      {o.orderName}
-                    </s-link>
-                  </s-table-cell>
-                  <s-table-cell>{o.items}</s-table-cell>
-                  <s-table-cell>{money(o.amountMinor)}</s-table-cell>
-                  <s-table-cell>
-                    <s-badge tone={o.status === "Paid" ? "success" : "warning"}>
-                      {o.status}
-                    </s-badge>
-                  </s-table-cell>
-                </s-table-row>
+      <s-section>
+        <s-stack direction="inline" gap="base" alignItems="end" justifyContent="space-between">
+          <s-box inlineSize="220px">
+            <s-select
+              label="Date range"
+              value={String(stats.days)}
+              onChange={(e) => {
+                const v = e.currentTarget.value;
+                setParams((p) => {
+                  p.set("range", v);
+                  return p;
+                });
+              }}
+            >
+              {RANGE_DAYS.map((d) => (
+                <s-option key={d} value={String(d)}>{`Last ${d} days`}</s-option>
               ))}
-            </s-table-body>
-          </s-table>
-        )}
+            </s-select>
+          </s-box>
+          <s-text color="subdued">{`${dayFmt.format(new Date(`${stats.firstDay}T00:00:00Z`))} to today`}</s-text>
+        </s-stack>
       </s-section>
 
-      {stats.topProducts.length > 0 && (
-        <s-section slot="aside" heading="Top upsell products">
-          <s-unordered-list>
-            {stats.topProducts.map((p) => (
-              <s-list-item key={p.title}>
-                {p.title}: {p.orders} orders, {money(p.salesMinor)}
-              </s-list-item>
-            ))}
-          </s-unordered-list>
+      <div style={{ opacity: loading ? 0.5 : 1, transition: "opacity .15s" }} aria-busy={loading}>
+        <s-section heading="Sales from your upsell card">
+          <s-stack direction="block" gap="large">
+            <s-query-container>
+              <s-grid
+                gridTemplateColumns="@container (inline-size > 640px) 1fr 1fr 1fr 1fr, 1fr 1fr"
+                gap="base"
+              >
+                <Metric
+                  label="Sales from the card"
+                  value={money(stats.current.salesMinor)}
+                  change={changeText(salesNow, Number(stats.previous.salesMinor))}
+                  definition="What shoppers paid for products they added from the card, after discounts and refunds, before tax."
+                />
+                <Metric
+                  label="Orders with a card item"
+                  value={count(stats.current.orders)}
+                  change={changeText(stats.current.orders, stats.previous.orders)}
+                  definition="Paid orders that include at least one product added from the card."
+                />
+                <Metric
+                  label="Share of all orders"
+                  value={share}
+                  change={
+                    totalKnown && stats.totalOrders
+                      ? `${count(stats.current.orders)} of ${count(stats.totalOrders)} orders`
+                      : null
+                  }
+                  definition={
+                    totalKnown
+                      ? "Orders with a card item, out of every order placed in your store."
+                      : "Shows once Shopify lets us count your store's orders."
+                  }
+                />
+                <Metric
+                  label="Average per order"
+                  value={money(stats.current.avgMinor)}
+                  definition="Sales from the card divided by orders with a card item."
+                />
+              </s-grid>
+            </s-query-container>
+
+            {stats.current.orders === 0 ? (
+              <s-box padding="large" background="subdued" borderRadius="base">
+                <s-stack direction="block" gap="small-200" alignItems="center">
+                  <s-heading>{`No sales from the card in the ${period}`}</s-heading>
+                  <s-paragraph>
+                    They appear here as soon as a paid order includes a product a shopper
+                    added from your upsell card.
+                  </s-paragraph>
+                </s-stack>
+              </s-box>
+            ) : (
+              <SalesChart
+                series={stats.series}
+                bucket={stats.bucket}
+                currency={stats.currency}
+                locale={locale}
+                periodLabel={period}
+              />
+            )}
+          </s-stack>
         </s-section>
-      )}
 
-      <s-section slot="aside" heading="Your bill this cycle">
-        <s-paragraph>
-          Upsell sales: <s-text type="strong">{usd(cycle.netSalesUsdCents)}</s-text>
-        </s-paragraph>
-        <s-paragraph>
-          Fee so far: <s-text type="strong">{usd(cycle.feeUsdCents)}</s-text>
-        </s-paragraph>
-        {cycle.freeLeftUsdCents !== "0" && (
-          <s-paragraph>
-            Free allowance left: {usd(cycle.freeLeftUsdCents)}
-          </s-paragraph>
+        {stats.products.length > 0 && (
+          <s-section heading="Products added from the card">
+            <s-table>
+              <s-table-header-row>
+                <s-table-header listSlot="primary">Product</s-table-header>
+                <s-table-header format="numeric">Orders</s-table-header>
+                <s-table-header format="numeric">Units</s-table-header>
+                <s-table-header format="currency">Sales</s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {stats.products.map((p) => (
+                  <s-table-row key={p.productId ?? p.title}>
+                    <s-table-cell>
+                      {p.productId ? (
+                        <s-link href={`shopify://admin/products/${p.productId}`} target="_top">
+                          {p.title}
+                        </s-link>
+                      ) : (
+                        p.title
+                      )}
+                    </s-table-cell>
+                    <s-table-cell>{count(p.orders)}</s-table-cell>
+                    <s-table-cell>{count(p.units)}</s-table-cell>
+                    <s-table-cell>{money(p.salesMinor)}</s-table-cell>
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+          </s-section>
         )}
-        <s-text color="subdued">
-          First $150 of upsell sales free every 30 days, then 1.5%, never more
-          than $79. Resets {new Date(cycle.cycleEnd).toLocaleDateString("en-GB")}.
-          Shown in USD, which is how Shopify bills apps.
-        </s-text>
-      </s-section>
 
-      <s-section slot="aside" heading="How we count this">
-        <s-paragraph>
-          Only paid orders that contain a product added from your cart upsell.
-          Refunds are subtracted, and cancelled orders are left out. Each sale
-          links to the real order in Shopify, so you can check every number.
-        </s-paragraph>
+        {stats.recent.length > 0 && (
+          <s-section heading="Recent sales from the card">
+            <s-table>
+              <s-table-header-row>
+                <s-table-header listSlot="primary">Order</s-table-header>
+                <s-table-header>Date</s-table-header>
+                <s-table-header>Products from the card</s-table-header>
+                <s-table-header format="currency">Amount</s-table-header>
+                <s-table-header listSlot="inline">Status</s-table-header>
+              </s-table-header-row>
+              <s-table-body>
+                {stats.recent.map((o) => (
+                  <s-table-row key={o.orderId}>
+                    <s-table-cell>
+                      <s-link
+                        href={`shopify://admin/orders/${o.orderId}`}
+                        target="_top"
+                        accessibilityLabel={`Order ${o.orderName} in Shopify`}
+                      >
+                        {o.orderName}
+                      </s-link>
+                    </s-table-cell>
+                    <s-table-cell>{dateFmt.format(new Date(o.createdAt))}</s-table-cell>
+                    <s-table-cell>{o.items}</s-table-cell>
+                    <s-table-cell>{money(o.amountMinor)}</s-table-cell>
+                    <s-table-cell>
+                      <s-badge tone={STATUS_TONE[o.status]}>{o.status}</s-badge>
+                    </s-table-cell>
+                  </s-table-row>
+                ))}
+              </s-table-body>
+            </s-table>
+          </s-section>
+        )}
+      </div>
+
+      <Allowance cycle={cycle} usd={usd} locale={locale} />
+
+      <s-section slot="aside" heading="How we count">
+        <s-stack direction="block" gap="small-200">
+          <s-paragraph>
+            Only products a shopper added from the Trimmings card count, never the
+            rest of their order. Orders must be paid; cancelled orders are left out
+            and refunds are taken off.
+          </s-paragraph>
+          <s-paragraph>
+            Every sale links to the real order in Shopify, so you can check any
+            number yourself.
+          </s-paragraph>
+        </s-stack>
       </s-section>
     </s-page>
+  );
+}
+
+function Metric({
+  label,
+  value,
+  change,
+  definition,
+}: {
+  label: string;
+  value: string;
+  change?: string | null;
+  definition: string;
+}) {
+  return (
+    <s-box padding="base" borderWidth="base" borderRadius="base">
+      <s-stack direction="block" gap="small-300">
+        <s-text color="subdued">{label}</s-text>
+        <s-text type="strong" fontSize="large-100">
+          {value}
+        </s-text>
+        {change && <s-text>{change}</s-text>}
+        <s-text color="subdued" fontSize="small">
+          {definition}
+        </s-text>
+      </s-stack>
+    </s-box>
+  );
+}
+
+/** Top-of-page status: is the card actually showing to shoppers? */
+function StoreStatus({
+  enabled,
+  drawerMode,
+  apiKey,
+  subscribed,
+}: {
+  enabled: boolean;
+  drawerMode: string;
+  apiKey: string;
+  subscribed: boolean;
+}) {
+  const fetcher = useFetcher();
+  const { placement, recheck } = usePlacement(enabled);
+  const links = themeEditorLinks(apiKey);
+  const toggle = (intent: "pause" | "resume") => fetcher.submit({ intent }, { method: "POST" });
+  const busy = fetcher.state !== "idle" ? { loading: true } : {};
+
+  if (!enabled) {
+    return (
+      <Banner tone="warning" heading="Your cart upsell is switched off">
+        <s-paragraph>Shoppers won&apos;t see it until you switch it on.</s-paragraph>
+        {subscribed ? (
+          <s-button slot="secondary-actions" onClick={() => toggle("resume")} {...busy}>
+            Switch on
+          </s-button>
+        ) : (
+          <s-button slot="secondary-actions" href="/app/setup">
+            Finish setup
+          </s-button>
+        )}
+      </Banner>
+    );
+  }
+
+  const pause = (
+    <s-button slot="secondary-actions" onClick={() => toggle("pause")} {...busy}>
+      Pause upsell
+    </s-button>
+  );
+
+  if (placement.state === "checking") {
+    return <Banner tone="info" heading="Checking your store…" />;
+  }
+  if (placement.state === "error") {
+    return (
+      <Banner tone="info" heading="We couldn't check your theme just now">
+        <s-paragraph>
+          If shoppers can&apos;t see the card, make sure Trimmings is switched on in
+          your theme editor.
+        </s-paragraph>
+        <s-button slot="secondary-actions" onClick={recheck}>
+          Check again
+        </s-button>
+        <s-button slot="secondary-actions" href={links.embed} target="_blank">
+          Open theme editor
+        </s-button>
+      </Banner>
+    );
+  }
+
+  const drawerOn = drawerMode !== "off" && placement.embed;
+  if (drawerOn || (drawerMode === "off" && placement.block)) {
+    const where = drawerOn
+      ? placement.block
+        ? "in your cart drawer and on your cart page"
+        : "in your cart drawer"
+      : "on your cart page";
+    return (
+      <Banner tone="success" heading="Your cart upsell is live">
+        <s-paragraph>{`Shoppers see it ${where}.`}</s-paragraph>
+        {pause}
+      </Banner>
+    );
+  }
+
+  if (placement.block) {
+    return (
+      <Banner tone="warning" heading="Only showing on your cart page">
+        <s-paragraph>
+          Turn on Trimmings in your theme so the card also shows in the cart drawer,
+          where most shoppers see their cart. Click Save in the theme editor, then
+          come back.
+        </s-paragraph>
+        <s-button slot="secondary-actions" variant="primary" href={links.embed} target="_blank">
+          Turn on in cart drawer
+        </s-button>
+        {pause}
+      </Banner>
+    );
+  }
+
+  return (
+    <Banner tone="critical" heading="The card isn't showing in your store">
+      <s-paragraph>
+        Your upsell is on, but Trimmings is switched off in your theme, so shoppers
+        can&apos;t see it. Turn it on, click Save in the theme editor, then come back.
+      </s-paragraph>
+      <s-button
+        slot="secondary-actions"
+        variant="primary"
+        href={drawerMode === "off" ? links.block : links.embed}
+        target="_blank"
+      >
+        Turn on
+      </s-button>
+    </Banner>
+  );
+}
+
+function Banner({
+  tone,
+  heading,
+  children,
+}: {
+  tone: "info" | "success" | "warning" | "critical";
+  heading: string;
+  children?: ReactNode;
+}) {
+  return (
+    <s-banner tone={tone} heading={heading}>
+      {children}
+    </s-banner>
+  );
+}
+
+function Allowance({
+  cycle,
+  usd,
+  locale,
+}: {
+  cycle: Awaited<ReturnType<typeof loader>>["cycle"];
+  usd: (c: string | bigint) => string;
+  locale: string;
+}) {
+  const net = BigInt(cycle.netSalesUsdCents);
+  const free = PLAN.freeSalesCents;
+  const used = net > free ? free : net < 0n ? 0n : net;
+  const fee = BigInt(cycle.feeUsdCents);
+  const resets = new Intl.DateTimeFormat(locale, { day: "numeric", month: "short" }).format(
+    new Date(cycle.cycleEnd),
+  );
+  return (
+    <s-section slot="aside" heading="This billing cycle">
+      <s-stack direction="block" gap="base">
+        <s-stack direction="block" gap="small-200">
+          <s-paragraph>
+            <s-text type="strong">{`${usd(used)} of ${usd(free)}`}</s-text> free allowance used
+          </s-paragraph>
+          <s-progress
+            value={Number(used)}
+            max={Number(free)}
+            tone={used >= free ? "warning" : "auto"}
+            accessibilityLabel={`Free allowance used: ${usd(used)} of ${usd(free)}`}
+          />
+          <s-text color="subdued">{`Resets ${resets}.`}</s-text>
+        </s-stack>
+        {net > free && (
+          <s-stack direction="block" gap="small-200">
+            <s-paragraph>
+              Fee this cycle: <s-text type="strong">{usd(fee)}</s-text>
+              {` of ${usd(PLAN.capCents)} maximum`}
+            </s-paragraph>
+            <s-progress
+              value={Number(fee)}
+              max={Number(PLAN.capCents)}
+              accessibilityLabel={`Fee this cycle: ${usd(fee)} of ${usd(PLAN.capCents)} maximum`}
+            />
+          </s-stack>
+        )}
+        <s-text color="subdued">
+          {cycle.subscribed
+            ? `After the first ${usd(free)} of sales from the card, the fee is 1.5% of those sales, never more than ${usd(PLAN.capCents)} per 30 days. Shown in US dollars, which is how Shopify bills apps.`
+            : "Billing starts when you go live. Your first $150 of sales from the card every 30 days is free."}
+        </s-text>
+      </s-stack>
+    </s-section>
   );
 }
 

@@ -1,76 +1,54 @@
 import { withShop } from "../db.server";
 import type { Admin } from "./shop.server";
+import type { UpsellLine } from "../lib/order-summary";
+import { buildStats, type RangeDays, type Stats } from "../lib/stats";
 
-export interface HomeStats {
+export interface HomeStats extends Stats {
   currency: string;
-  salesMinor: string; // net upsell sales, last 30 days (paid, not cancelled, minus refunds)
-  upsellOrders: number;
+  /** All orders placed in the range (any product), for "share of all orders". Null if unavailable. */
   totalOrders: number | null;
-  avgMinor: string;
-  topProducts: { title: string; orders: number; salesMinor: string }[];
-  recent: { orderId: string; orderName: string; items: string; amountMinor: string; status: string }[];
 }
 
-type Line = { title: string; amountMinor: string; productId: string | null };
-
+/** Dashboard numbers for the last `days` days (see app/lib/stats.ts for the rules). */
 export async function homeStats(
   admin: Admin,
   shopId: bigint,
   currency: string,
+  timeZone: string,
+  days: RangeDays,
+  now = new Date(),
 ): Promise<HomeStats> {
-  const since = new Date(Date.now() - 30 * 24 * 3600 * 1000);
-
-  const orders = await withShop(shopId, (tx) =>
+  // Two periods (this one and the one before, for the comparison), plus a day of
+  // slack for time zones; buildStats does the exact calendar-day cut.
+  const since = new Date(now.getTime() - (days * 2 + 1) * 86_400_000);
+  const rows = await withShop(shopId, (tx) =>
     tx.upsellOrder.findMany({
-      where: { shopId, paidAt: { gte: since }, cancelledAt: null },
-      orderBy: { paidAt: "desc" },
+      where: { shopId, paidAt: { not: null }, cancelledAt: null, createdAt: { gte: since } },
+      orderBy: { createdAt: "desc" },
+      select: { orderId: true, orderName: true, createdAt: true, grossMinor: true, refundedMinor: true, lines: true },
     }),
   );
+  const stats = buildStats(
+    rows.map((r) => ({ ...r, lines: r.lines as unknown as UpsellLine[] })),
+    now,
+    days,
+    timeZone,
+  );
 
-  let sales = 0n;
-  const byProduct = new Map<string, { title: string; orders: number; sales: bigint }>();
-  for (const o of orders) {
-    const net = o.grossMinor - o.refundedMinor;
-    sales += net;
-    for (const l of o.lines as unknown as Line[]) {
-      const key = l.productId ?? l.title;
-      const p = byProduct.get(key) ?? { title: l.title, orders: 0, sales: 0n };
-      p.orders += 1;
-      p.sales += BigInt(l.amountMinor);
-      byProduct.set(key, p);
-    }
-  }
-
-  // Denominator for "orders with an upsell". Best-effort; null if unavailable.
+  // Denominator for "share of all orders". Best-effort: null if Shopify won't say
+  // (e.g. before order access is granted).
   let totalOrders: number | null = null;
   try {
     const res = await admin.graphql(
       `#graphql
-      query TrimmingsOrdersCount($q: String!) { ordersCount(query: $q) { count } }`,
-      { variables: { q: `created_at:>=${since.toISOString()}` } },
+      query TrimmingsOrdersCount($q: String!) { ordersCount(query: $q, limit: null) { count } }`,
+      { variables: { q: `created_at:>='${stats.firstDay}' -status:cancelled` } },
     );
-    const json = (await res.json()) as { data?: { ordersCount?: { count: number } } };
+    const json = (await res.json()) as { data?: { ordersCount?: { count: number } | null } };
     totalOrders = json.data?.ordersCount?.count ?? null;
   } catch {
     totalOrders = null;
   }
 
-  return {
-    currency,
-    salesMinor: sales.toString(),
-    upsellOrders: orders.length,
-    totalOrders,
-    avgMinor: orders.length ? (sales / BigInt(orders.length)).toString() : "0",
-    topProducts: [...byProduct.values()]
-      .sort((a, b) => (b.sales > a.sales ? 1 : -1))
-      .slice(0, 5)
-      .map((p) => ({ title: p.title, orders: p.orders, salesMinor: p.sales.toString() })),
-    recent: orders.slice(0, 10).map((o) => ({
-      orderId: o.orderId.toString(),
-      orderName: o.orderName,
-      items: (o.lines as unknown as Line[]).map((l) => l.title).join(", "),
-      amountMinor: (o.grossMinor - o.refundedMinor).toString(),
-      status: o.refundedMinor > 0n ? "Partly refunded" : "Paid",
-    })),
-  };
+  return { ...stats, currency, totalOrders };
 }

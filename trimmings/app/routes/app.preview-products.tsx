@@ -1,5 +1,8 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
+import { resolveUpsellSource } from "../models/shop.server";
+import { defaultConfig } from "../lib/upsell-config";
+import { requestLocale } from "../lib/money";
 
 // Resource route for the admin preview: the merchant's real products, shaped exactly
 // like the storefront's `trimmings-data` JSON so the same trimmings.js renders them.
@@ -30,14 +33,47 @@ const PRODUCT_FIELDS = `
 
 const GID = /^gid:\/\/shopify\/(Collection|Product)\/\d+$/;
 
+const PRODUCTS_BY_ID = `#graphql
+  query TrimmingsPreviewProducts($ids: [ID!]!) {
+    shop { currencyCode }
+    nodes(ids: $ids) { ... on Product { ${PRODUCT_FIELDS} } }
+  }`;
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
+  // The preview is a nice-to-have: if Shopify errors, show sample products rather
+  // than taking the whole setup page down with it.
+  try {
+    return await loadPreview(admin, request);
+  } catch (e) {
+    if (e instanceof Response) throw e;
+    console.error("[trimmings] preview products failed", e);
+    return { products: [] as PreviewProduct[], fallback: null, failed: true };
+  }
+};
+
+async function loadPreview(
+  admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+  request: Request,
+) {
   const url = new URL(request.url);
   const collectionId = url.searchParams.get("collectionId");
-  const productIds = url.searchParams.getAll("productId").filter((id) => GID.test(id)).slice(0, 10);
+  let productIds = url.searchParams.getAll("productId").filter((id) => GID.test(id)).slice(0, 10);
 
   let nodes: Node[] = [];
   let currency = "USD";
+  // Set when best sellers had too little to go on and newest products filled in.
+  let fallback: "newest" | null = null;
+
+  if (url.searchParams.get("source") === "bestsellers") {
+    // Exactly what the storefront will get (same resolver as saving).
+    const resolved = await resolveUpsellSource(admin, {
+      ...defaultConfig(""),
+      source: { mode: "bestsellers", collectionId: null, productIds: [] },
+    });
+    productIds = resolved.ids.slice(0, 8);
+    fallback = resolved.fallback;
+  }
 
   if (collectionId && GID.test(collectionId)) {
     const res = await admin.graphql(
@@ -54,20 +90,13 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     currency = json.data?.shop.currencyCode ?? currency;
     nodes = json.data?.collection?.products.nodes ?? [];
   } else if (productIds.length) {
-    const res = await admin.graphql(
-      `#graphql
-      query TrimmingsPreviewProducts($ids: [ID!]!) {
-        shop { currencyCode }
-        nodes(ids: $ids) { ... on Product { ${PRODUCT_FIELDS} } }
-      }`,
-      { variables: { ids: productIds } },
-    );
+    const res = await admin.graphql(PRODUCTS_BY_ID, { variables: { ids: productIds } });
     const json = (await res.json()) as { data?: { shop: { currencyCode: string }; nodes: (Node | null)[] } };
     currency = json.data?.shop.currencyCode ?? currency;
     nodes = (json.data?.nodes ?? []).filter((n): n is Node => !!n?.id);
   }
 
-  const fmt = new Intl.NumberFormat("en-GB", { style: "currency", currency });
+  const fmt = new Intl.NumberFormat(requestLocale(request), { style: "currency", currency });
   const num = (gid: string) => Number(gid.split("/").pop());
 
   const products: PreviewProduct[] = nodes
@@ -95,5 +124,5 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       };
     });
 
-  return { products };
-};
+  return { products, fallback, failed: false };
+}

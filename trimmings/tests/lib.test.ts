@@ -35,3 +35,23 @@ test("validateConfig strips HTML-ish characters from the drawer selector", () =>
   const { config } = validateConfig(c);
   assert.equal(config!.drawer.selector, "img onerror=x.foo");
 });
+
+test("the default config (store best sellers) is valid with nothing picked", () => {
+  const { config, errors } = validateConfig(defaultConfig("abc123"));
+  assert.deepEqual(errors, {});
+  assert.equal(config!.source.mode, "bestsellers");
+});
+
+test("validateConfig falls back to best sellers for an unknown source", () => {
+  const c = { ...defaultConfig("x"), source: { mode: "everything", collectionId: null, productIds: [] } };
+  assert.equal(validateConfig(c).config!.source.mode, "bestsellers");
+});
+
+test("requestLocale prefers Shopify's param, then Accept-Language, else en-US", async () => {
+  const { requestLocale } = await import("../app/lib/money.ts");
+  const req = (url: string, lang?: string) =>
+    new Request(url, lang ? { headers: { "accept-language": lang } } : undefined);
+  assert.equal(requestLocale(req("https://x.test/app?locale=fr-CA", "en-GB")), "fr-CA");
+  assert.equal(requestLocale(req("https://x.test/app", "de-DE,de;q=0.9")), "de-DE");
+  assert.equal(requestLocale(req("https://x.test/app?locale=%3Cbad%3E")), "en-US");
+});

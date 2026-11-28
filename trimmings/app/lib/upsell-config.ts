@@ -4,7 +4,7 @@
 
 export type CardStyle = "row" | "carousel" | "grid";
 export type ButtonStyle = "outline" | "filled";
-export type SourceMode = "collection" | "products";
+export type SourceMode = "bestsellers" | "collection" | "products";
 export type DrawerMode = "auto" | "selector" | "off";
 
 export interface UpsellConfig {
@@ -28,7 +28,9 @@ export function defaultConfig(offerId: string): UpsellConfig {
     v: 1,
     enabled: false,
     offerId,
-    source: { mode: "collection", collectionId: null, productIds: [] },
+    // Zero setup: the store's own best sellers, so a new merchant sees real products
+    // in the preview straight away.
+    source: { mode: "bestsellers", collectionId: null, productIds: [] },
     style: "row",
     heading: "Complete the look",
     buttonText: "Add",
@@ -58,7 +60,11 @@ export function validateConfig(input: unknown): {
     : null;
   if (!style) errors.style = "Choose a card style";
 
-  const mode = c.source?.mode === "products" ? "products" : "collection";
+  const mode: SourceMode = (["bestsellers", "collection", "products"] as const).includes(
+    c.source?.mode as SourceMode,
+  )
+    ? (c.source!.mode as SourceMode)
+    : "bestsellers";
   const collectionId =
     typeof c.source?.collectionId === "string" && GID.test(c.source.collectionId)
       ? c.source.collectionId

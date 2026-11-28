@@ -139,7 +139,11 @@
     var select = null;
     if (it.variants.length > 1) {
       var sid = "trimmings-v-" + p.id + "-" + (++uid);
-      var lab = el("label", "trimmings-vh", "Option for " + p.title);
+      // Visible label: the product's own option names ("Size", "Size / Colour").
+      // Screen readers also hear the product: "Size for Silk scarf".
+      var names = (p.options || []).filter(function (o) { return o && o !== "Title"; });
+      var lab = el("label", "trimmings__label", names.length ? names.join(" / ") : "Option");
+      lab.appendChild(vh(" for " + p.title));
       lab.htmlFor = sid;
       select = el("select", "trimmings__variant");
       select.id = sid;

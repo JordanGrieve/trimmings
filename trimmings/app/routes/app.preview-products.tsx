@@ -14,6 +14,8 @@ export interface PreviewProduct {
   available: boolean;
   image: string | null;
   imageAlt: string;
+  /** Option names, e.g. ["Size", "Color"] (the card's variant picker label). */
+  options: string[];
   variants: { id: number; title: string; available: boolean; price: string; compareAt: string | null }[];
 }
 
@@ -21,12 +23,14 @@ interface Node {
   id: string;
   title: string;
   status?: string;
+  options?: { name: string }[];
   featuredMedia: { preview: { image: { url: string; altText: string | null } | null } | null } | null;
   variants: { nodes: { id: string; title: string; price: string; compareAtPrice: string | null; availableForSale: boolean }[] };
 }
 
 const PRODUCT_FIELDS = `
   id title status
+  options(first: 3) { name }
   featuredMedia { preview { image { url(transform: { maxWidth: 240 }) altText } } }
   variants(first: 6) { nodes { id title price compareAtPrice availableForSale } }
 `;
@@ -120,6 +124,7 @@ async function loadPreview(
         available: variants.some((v) => v.available),
         image: image?.url ?? null,
         imageAlt: image?.altText ?? n.title,
+        options: (n.options ?? []).map((o) => o.name),
         variants,
       };
     });

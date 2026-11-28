@@ -23,6 +23,7 @@
             "available": {{ product.available | json }},
             "image": {{ product.featured_image | image_url: width: 240 | json }},
             "imageAlt": {{ product.featured_image.alt | default: product.title | json }},
+            "options": {{ product.options | json }},
             "variants": [
               {%- for variant in product.variants limit: 6 -%}
                 {

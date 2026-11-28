@@ -9,9 +9,9 @@ import storefrontJs from "../../storefront/trimmings.js?raw";
 import storefrontCss from "../../storefront/trimmings.css?raw";
 
 const SAMPLE: PreviewProduct[] = [
-  { id: 1, title: "Canvas tote", url: "#", available: true, image: null, imageAlt: "", variants: [{ id: 11, title: "Default", available: true, price: "£22.00", compareAt: "£28.00" }] },
-  { id: 2, title: "Silk scarf", url: "#", available: true, image: null, imageAlt: "", variants: [{ id: 21, title: "Default", available: true, price: "£24.00", compareAt: null }] },
-  { id: 3, title: "Leather belt", url: "#", available: true, image: null, imageAlt: "", variants: [{ id: 31, title: "S", available: true, price: "£28.00", compareAt: null }, { id: 32, title: "M", available: true, price: "£28.00", compareAt: null }] },
+  { id: 1, title: "Canvas tote", url: "#", available: true, image: null, imageAlt: "", options: ["Title"], variants: [{ id: 11, title: "Default", available: true, price: "£22.00", compareAt: "£28.00" }] },
+  { id: 2, title: "Silk scarf", url: "#", available: true, image: null, imageAlt: "", options: ["Title"], variants: [{ id: 21, title: "Default", available: true, price: "£24.00", compareAt: null }] },
+  { id: 3, title: "Leather belt", url: "#", available: true, image: null, imageAlt: "", options: ["Size"], variants: [{ id: 31, title: "S", available: true, price: "£28.00", compareAt: null }, { id: 32, title: "M", available: true, price: "£28.00", compareAt: null }] },
 ];
 
 // `<` must never appear raw inside an inline <script> (closing-tag injection).

@@ -8,7 +8,7 @@
 //   3. mark it sent. A lost response leaves it pending and the job retries.
 // Refunds after a charge don't refund it (the Billing API can't); the terms say so.
 import type { Tx } from "../db.server";
-import { FREE_ORDER_LIMIT, monthBounds, overageFeeCents, toUsdCents } from "./pricing.ts";
+import { FREE_ORDER_LIMIT, PAYG, TIER_KEYS, monthBounds, overageFeeCents, toUsdCents } from "./pricing.ts";
 import { localDateKey } from "./stats.ts";
 
 export interface OverageDeps {
@@ -32,13 +32,20 @@ const key = (shopId: bigint, orderId: bigint) => `trm:${shopId}:o:${orderId}`;
 const digitsOf = (currency: string) =>
   new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
 
-/** What's left under the pay-as-you-go cap this 30-day period, in cents (null if unknown). */
-async function capLeftCents(graphql: OverageDeps["graphql"], lineItemId: string): Promise<bigint | null> {
+/**
+ * What's left to charge this 30-day billing period, in cents: under the smaller of
+ * Shopify's spending limit (which the merchant can raise after approving) and our
+ * own promise, the store's unlimited price (PAYG cap for its tier). Shopify's
+ * balanceUsed is what's been charged this period; it resets with the period.
+ * Throws if Shopify won't say, so the job retries rather than charging blind.
+ */
+async function capLeftCents(graphql: OverageDeps["graphql"], lineItemId: string): Promise<bigint> {
   const res = await graphql(
     `#graphql
     query TrimmingsCapLeft {
       currentAppInstallation {
         activeSubscriptions {
+          name
           lineItems {
             id
             plan { pricingDetails { ... on AppUsagePricing { balanceUsed { amount } cappedAmount { amount } } } }
@@ -51,18 +58,25 @@ async function capLeftCents(graphql: OverageDeps["graphql"], lineItemId: string)
     data?: {
       currentAppInstallation: {
         activeSubscriptions: {
+          name: string;
           lineItems: { id: string; plan: { pricingDetails: { balanceUsed?: { amount: string }; cappedAmount?: { amount: string } } } }[];
         }[];
       };
     };
   };
-  const line = json.data?.currentAppInstallation.activeSubscriptions
-    .flatMap((s) => s.lineItems)
-    .find((l) => l.id === lineItemId);
-  const d = line?.plan.pricingDetails;
-  if (!d?.cappedAmount || !d.balanceUsed) return null;
+  const sub = json.data?.currentAppInstallation.activeSubscriptions.find((s) =>
+    s.lineItems.some((l) => l.id === lineItemId),
+  );
+  const d = sub?.lineItems.find((l) => l.id === lineItemId)?.plan.pricingDetails;
+  if (!sub || !d?.cappedAmount || !d.balanceUsed) {
+    throw new Error(`pay-as-you-go: can't read the spending limit for ${lineItemId}`);
+  }
   const cents = (a: string) => BigInt(Math.round(Number(a) * 100));
-  const left = cents(d.cappedAmount.amount) - cents(d.balanceUsed.amount);
+  // Unknown name (shouldn't happen): the lowest cap, so we never overcharge.
+  const tier = TIER_KEYS.find((k) => PAYG[k].name === sub.name) ?? "basic";
+  const ours = BigInt(PAYG[tier].capCents);
+  const shopify = cents(d.cappedAmount.amount);
+  const left = (shopify < ours ? shopify : ours) - cents(d.balanceUsed.amount);
   return left > 0n ? left : 0n;
 }
 
@@ -120,7 +134,7 @@ export async function chargeOverage(
     feeCents = overageFeeCents(usd);
     if (feeCents <= 0n) return "zero";
     const left = await capLeftCents(graphql, lineId);
-    if (left !== null && left < feeCents) feeCents = left;
+    if (left < feeCents) feeCents = left;
     const status = feeCents > 0n ? "pending" : "capped";
     await run((tx) =>
       tx.usageCharge.create({

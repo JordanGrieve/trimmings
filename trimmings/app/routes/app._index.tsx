@@ -108,7 +108,8 @@ export default function Home() {
   const nextRange = navigating ? new URLSearchParams(navigation.location.search).get("range") : null;
   const loading = navigating && nextRange !== params.get("range");
   const pageLoading = navigating && !loading;
-  const goToSalesPage = (n: number) =>
+  const goToSalesPage = (n: number) => {
+    pageTurned.current = true;
     setParams(
       (p) => {
         p.set("sales", String(n));
@@ -116,6 +117,27 @@ export default function Home() {
       },
       { preventScrollReset: true },
     );
+  };
+  // On the first or last page Polaris disables Previous/Next. If that was the
+  // focused button, focus falls to the page: put it back on the other button (or
+  // the "Showing…" line) so keyboard users stay in the table.
+  const salesStatus = useRef<HTMLSpanElement>(null);
+  const pageTurned = useRef(false);
+  useEffect(() => {
+    if (!pageTurned.current) return;
+    pageTurned.current = false;
+    const active = document.activeElement;
+    if (active && active !== document.body) {
+      let inner: Element | null = active;
+      while (inner?.shadowRoot?.activeElement) inner = inner.shadowRoot.activeElement;
+      if (!(inner instanceof HTMLButtonElement && inner.disabled)) return;
+    }
+    const table = salesStatus.current?.closest("s-section")?.querySelector("s-table");
+    const other = [...(table?.shadowRoot?.querySelectorAll("button") ?? [])].find(
+      (b) => /previous|next/i.test(b.getAttribute("aria-label") ?? "") && !b.disabled,
+    );
+    (other ?? salesStatus.current)?.focus();
+  }, [stats.recentPage]);
   const firstSale = (stats.recentPage - 1) * SALES_PAGE_SIZE + 1;
   const lastSale = firstSale + stats.recent.length - 1;
 
@@ -190,7 +212,7 @@ export default function Home() {
                   valueLabel={share === "—" ? "Not available yet" : undefined}
                   change={
                     totalKnown && stats.totalOrders
-                      ? `${count(stats.current.orders)} of ${count(stats.totalOrders)} orders`
+                      ? `${count(stats.current.orders)} of ${count(stats.totalOrders)} ${stats.totalOrders === 1 ? "order" : "orders"}`
                       : null
                   }
                   definition={
@@ -210,7 +232,10 @@ export default function Home() {
             {stats.current.orders === 0 ? (
               <s-box padding="large" background="subdued" borderRadius="base">
                 <s-stack direction="block" gap="small-200" alignItems="center">
-                  <s-heading>{`No sales from the card in the ${period}`}</s-heading>
+                  {/* h3: inside the "Sales from your upsell card" section (h2). */}
+                  <h3 style={{ margin: 0, fontSize: 14, lineHeight: "20px", fontWeight: 650, color: "#303030" }}>
+                    {`No sales from the card in the ${period}`}
+                  </h3>
                   <s-paragraph>
                     They appear here as soon as a paid order includes a product a shopper
                     added from your upsell card.
@@ -302,7 +327,7 @@ export default function Home() {
             {stats.recentPages > 1 && (
               <s-box paddingBlockStart="small-200">
                 <s-text color="subdued">
-                  <span aria-live="polite">
+                  <span aria-live="polite" ref={salesStatus} tabIndex={-1} style={{ outline: "none" }}>
                     {`Showing ${count(firstSale)}–${count(lastSale)} of ${count(stats.recentTotal)} sales`}
                   </span>
                 </s-text>

@@ -74,7 +74,9 @@ async function start(): Promise<PgBoss> {
 
   // UTC. Jittered per shop by the fan-out so we don't hit Shopify all at once.
   await boss.schedule(Q.refreshAll, "15 3 * * *");
-  await boss.schedule(Q.reconcileAll, "45 4 * * *");
+  // RECONCILE_CRON: dev override (e.g. every 5 min) for when the orders webhooks are
+  // off — see shopify.app.dev.toml. Production keeps the nightly run.
+  await boss.schedule(Q.reconcileAll, process.env.RECONCILE_CRON || "45 4 * * *");
   await boss.schedule(Q.usageAll, "5 * * * *"); // hourly safety net for usage charges
   await boss.schedule(Q.fx, "30 16 * * *"); // after ECB publishes (~16:00 CET)
 

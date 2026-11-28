@@ -81,6 +81,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
+export const meta = () => [{ title: "Upsell · Trimmings" }];
+
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, sessionToken, billing, session } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
@@ -164,6 +166,9 @@ const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
     intro: "Switch Trimmings on in your theme, then go live.",
   },
 };
+
+// Where each validation error is fixed, so the error list can take the merchant there.
+const ERROR_STEP: Record<string, Step> = { source: 1, style: 2, heading: 2, buttonText: 2, selector: 3 };
 
 const STEP_CSS = `
 .trm-steps ol{display:flex;gap:8px;list-style:none;margin:0;padding:0}
@@ -297,10 +302,19 @@ export default function Setup() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey]);
 
+  // After a save: on errors, move focus to the error list (it is also announced as an
+  // alert); on success the button keeps focus, because it never disables itself.
+  const errorSummary = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (fetcher.data?.ok) {
+    if (!fetcher.data) return;
+    if (fetcher.data.ok) {
       setSaved(submitted.current);
       shopify.toast.show("Saved");
+    } else {
+      // Next frame: on the first error the list has only just been inserted into
+      // Polaris's page layout and can't take focus in the same tick.
+      const id = requestAnimationFrame(() => errorSummary.current?.focus());
+      return () => cancelAnimationFrame(id);
     }
   }, [fetcher.data, shopify]);
 
@@ -331,6 +345,7 @@ export default function Setup() {
   };
 
   const submit = (goLive: boolean) => {
+    if (saving) return;
     submitted.current = config;
     fetcher.submit({ config, goLive } as never, { method: "POST", encType: "application/json" });
   };
@@ -353,7 +368,9 @@ export default function Setup() {
           : "No products picked yet";
 
   const live = data.config.enabled;
-  const busy = saving ? { loading: true } : {};
+  // Not Polaris `loading`: that disables the focused button, which drops keyboard focus
+  // to the top of the page. The label says it's working instead.
+  const saveLabel = (label: string) => (saving ? "Saving…" : label);
 
   const nav = (
     <s-stack direction="inline" gap="base" justifyContent="space-between">
@@ -365,16 +382,14 @@ export default function Setup() {
       )}
       {step === 3 &&
         (live ? (
-          <s-button variant="primary" onClick={() => submit(false)} {...busy}>
-            Save
+          <s-button variant="primary" onClick={() => submit(false)}>
+            {saveLabel("Save")}
           </s-button>
         ) : (
           <s-stack direction="inline" gap="base">
-            <s-button onClick={() => submit(false)} {...busy}>
-              Save without going live
-            </s-button>
-            <s-button variant="primary" onClick={() => submit(true)} {...busy}>
-              Go live
+            <s-button onClick={() => submit(false)}>{saveLabel("Save without going live")}</s-button>
+            <s-button variant="primary" onClick={() => submit(true)}>
+              {saveLabel("Go live")}
             </s-button>
           </s-stack>
         ))}
@@ -392,15 +407,27 @@ export default function Setup() {
       )}
 
       {Object.keys(errors).length > 0 && (
-        <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
-          <s-unordered-list>
-            {Object.entries(errors)
-              .filter(([k]) => k !== "form")
-              .map(([k, msg]) => (
-                <s-list-item key={k}>{msg}</s-list-item>
-              ))}
-          </s-unordered-list>
-        </s-banner>
+        <div ref={errorSummary} tabIndex={-1} style={{ outline: "none" }}>
+          <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
+            <s-unordered-list>
+              {Object.entries(errors)
+                .filter(([k]) => k !== "form")
+                .map(([k, msg]) => {
+                  const where = ERROR_STEP[k];
+                  return (
+                    <s-list-item key={k}>
+                      {where ? `${msg} (${STEPS[where].name} step) ` : msg}
+                      {where && where !== step && (
+                        <s-button variant="tertiary" onClick={() => goTo(where)}>
+                          {`Go to ${STEPS[where].name}`}
+                        </s-button>
+                      )}
+                    </s-list-item>
+                  );
+                })}
+            </s-unordered-list>
+          </s-banner>
+        </div>
       )}
 
       <s-query-container>
@@ -535,6 +562,13 @@ export default function Setup() {
                       </s-button>
                       <PlacementBadge placement={placement} part="block" />
                     </s-stack>
+                    <p className="trm-sr" aria-live="polite">
+                      {placement.state === "ready"
+                        ? `${config.drawer.mode !== "off" ? `Cart drawer: ${placement.embed ? "on" : "not on yet"}. ` : ""}Cart page: ${placement.block ? "added" : "not added yet"}.`
+                        : placement.state === "error"
+                          ? "We couldn't check your theme."
+                          : ""}
+                    </p>
                   </s-stack>
 
                   {data.theme && (
@@ -610,8 +644,11 @@ export default function Setup() {
 
           <s-section heading="Preview">
             <s-stack direction="block" gap="base">
+              <div role="group" aria-labelledby="trm-preview-size">
               <s-stack direction="inline" gap="small-200" alignItems="center">
-                <s-text color="subdued">Show as:</s-text>
+                <span id="trm-preview-size" style={{ color: "#616161" }}>
+                  Preview size:
+                </span>
                 <s-press-button pressed={device === "mobile"} onClick={() => setDevice("mobile")}>
                   Mobile
                 </s-press-button>
@@ -619,6 +656,7 @@ export default function Setup() {
                   Desktop
                 </s-press-button>
               </s-stack>
+              </div>
               <s-box padding="base" background="subdued" borderRadius="base">
                 <CardPreview config={config} products={previewProducts} device={device} />
               </s-box>

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
 import { redirect, useFetcher, useLoaderData, useNavigation, useSearchParams } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
@@ -36,6 +36,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     cycle,
   };
 };
+
+export const meta = () => [{ title: "Home · Trimmings" }];
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
@@ -128,6 +130,14 @@ export default function Home() {
         </s-stack>
       </s-section>
 
+      <p
+        aria-live="polite"
+        style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}
+      >
+        {loading
+          ? ""
+          : `Showing the ${period}: ${money(stats.current.salesMinor)} in sales from the card, from ${count(stats.current.orders)} ${stats.current.orders === 1 ? "order" : "orders"}.`}
+      </p>
       <div style={{ opacity: loading ? 0.5 : 1, transition: "opacity .15s" }} aria-busy={loading}>
         <s-section heading="Sales from your upsell card">
           <s-stack direction="block" gap="large">
@@ -151,6 +161,7 @@ export default function Home() {
                 <Metric
                   label="Share of all orders"
                   value={share}
+                  valueLabel={share === "—" ? "Not available yet" : undefined}
                   change={
                     totalKnown && stats.totalOrders
                       ? `${count(stats.current.orders)} of ${count(stats.totalOrders)} orders`
@@ -281,11 +292,14 @@ export default function Home() {
 function Metric({
   label,
   value,
+  valueLabel,
   change,
   definition,
 }: {
   label: string;
   value: string;
+  /** What a screen reader says instead of `value` (e.g. for "—"). */
+  valueLabel?: string;
   change?: string | null;
   definition: string;
 }) {
@@ -293,9 +307,18 @@ function Metric({
     <s-box padding="base" borderWidth="base" borderRadius="base">
       <s-stack direction="block" gap="small-300">
         <s-text color="subdued">{label}</s-text>
-        <s-text type="strong" fontSize="large-100">
-          {value}
-        </s-text>
+        {valueLabel ? (
+          <>
+            <s-text type="strong" fontSize="large-100" accessibilityVisibility="hidden">
+              {value}
+            </s-text>
+            <s-text accessibilityVisibility="exclusive">{valueLabel}</s-text>
+          </>
+        ) : (
+          <s-text type="strong" fontSize="large-100">
+            {value}
+          </s-text>
+        )}
         {change && <s-text>{change}</s-text>}
         <s-text color="subdued" fontSize="small">
           {definition}
@@ -319,99 +342,120 @@ function StoreStatus({
 }) {
   const fetcher = useFetcher();
   const { placement, recheck } = usePlacement(enabled);
+  // Pausing or resuming swaps the whole banner, removing the focused button: move
+  // focus to the new banner so keyboard and screen reader users hear the new state.
+  const wrapper = useRef<HTMLDivElement>(null);
+  const wasBusy = useRef(false);
+  useEffect(() => {
+    if (fetcher.state !== "idle") wasBusy.current = true;
+    else if (wasBusy.current) {
+      wasBusy.current = false;
+      wrapper.current?.focus();
+    }
+  }, [fetcher.state, enabled]);
   const links = themeEditorLinks(apiKey);
   const toggle = (intent: "pause" | "resume") => fetcher.submit({ intent }, { method: "POST" });
-  const busy = fetcher.state !== "idle" ? { loading: true } : {};
+  const busy = fetcher.state !== "idle";
 
-  if (!enabled) {
-    return (
-      <Banner tone="warning" heading="Your cart upsell is switched off">
-        <s-paragraph>Shoppers won&apos;t see it until you switch it on.</s-paragraph>
-        {subscribed ? (
-          <s-button slot="secondary-actions" onClick={() => toggle("resume")} {...busy}>
-            Switch on
+  const body = (): ReactNode => {
+    if (!enabled) {
+      return (
+        <Banner tone="warning" heading="Your cart upsell is switched off">
+          <s-paragraph>Shoppers won&apos;t see it until you switch it on.</s-paragraph>
+          {subscribed ? (
+            <s-button slot="secondary-actions" onClick={() => !busy && toggle("resume")}>
+              {busy ? "Switching on…" : "Switch on"}
+            </s-button>
+          ) : (
+            <s-button slot="secondary-actions" href="/app/setup">
+              Finish setup
+            </s-button>
+          )}
+        </Banner>
+      );
+    }
+
+    const pause = (
+      <s-button slot="secondary-actions" onClick={() => !busy && toggle("pause")}>
+        {busy ? "Pausing…" : "Pause upsell"}
+      </s-button>
+    );
+
+    if (placement.state === "checking") {
+      return <Banner tone="info" heading="Checking your store…" />;
+    }
+    if (placement.state === "error") {
+      return (
+        <Banner tone="info" heading="We couldn't check your theme just now">
+          <s-paragraph>
+            If shoppers can&apos;t see the card, make sure Trimmings is switched on in
+            your theme editor.
+          </s-paragraph>
+          <s-button slot="secondary-actions" onClick={recheck}>
+            Check again
           </s-button>
-        ) : (
-          <s-button slot="secondary-actions" href="/app/setup">
-            Finish setup
+          <s-button slot="secondary-actions" href={links.embed} target="_blank">
+            Open theme editor
           </s-button>
-        )}
-      </Banner>
-    );
-  }
+        </Banner>
+      );
+    }
 
-  const pause = (
-    <s-button slot="secondary-actions" onClick={() => toggle("pause")} {...busy}>
-      Pause upsell
-    </s-button>
-  );
+    const drawerOn = drawerMode !== "off" && placement.embed;
+    if (drawerOn || (drawerMode === "off" && placement.block)) {
+      const where = drawerOn
+        ? placement.block
+          ? "in your cart drawer and on your cart page"
+          : "in your cart drawer"
+        : "on your cart page";
+      return (
+        <Banner tone="success" heading="Your cart upsell is live">
+          <s-paragraph>{`Shoppers see it ${where}.`}</s-paragraph>
+          {pause}
+        </Banner>
+      );
+    }
 
-  if (placement.state === "checking") {
-    return <Banner tone="info" heading="Checking your store…" />;
-  }
-  if (placement.state === "error") {
+    if (placement.block) {
+      return (
+        <Banner tone="warning" heading="Only showing on your cart page">
+          <s-paragraph>
+            Turn on Trimmings in your theme so the card also shows in the cart drawer,
+            where most shoppers see their cart. Click Save in the theme editor, then
+            come back.
+          </s-paragraph>
+          <s-button slot="secondary-actions" variant="primary" href={links.embed} target="_blank">
+            Turn on in cart drawer
+          </s-button>
+          {pause}
+        </Banner>
+      );
+    }
+
     return (
-      <Banner tone="info" heading="We couldn't check your theme just now">
+      <Banner tone="critical" heading="The card isn't showing in your store">
         <s-paragraph>
-          If shoppers can&apos;t see the card, make sure Trimmings is switched on in
-          your theme editor.
+          Your upsell is on, but Trimmings is switched off in your theme, so shoppers
+          can&apos;t see it. Turn it on, click Save in the theme editor, then come back.
         </s-paragraph>
-        <s-button slot="secondary-actions" onClick={recheck}>
-          Check again
-        </s-button>
-        <s-button slot="secondary-actions" href={links.embed} target="_blank">
-          Open theme editor
+        <s-button
+          slot="secondary-actions"
+          variant="primary"
+          href={drawerMode === "off" ? links.block : links.embed}
+          target="_blank"
+        >
+          Turn on
         </s-button>
       </Banner>
     );
-  }
-
-  const drawerOn = drawerMode !== "off" && placement.embed;
-  if (drawerOn || (drawerMode === "off" && placement.block)) {
-    const where = drawerOn
-      ? placement.block
-        ? "in your cart drawer and on your cart page"
-        : "in your cart drawer"
-      : "on your cart page";
-    return (
-      <Banner tone="success" heading="Your cart upsell is live">
-        <s-paragraph>{`Shoppers see it ${where}.`}</s-paragraph>
-        {pause}
-      </Banner>
-    );
-  }
-
-  if (placement.block) {
-    return (
-      <Banner tone="warning" heading="Only showing on your cart page">
-        <s-paragraph>
-          Turn on Trimmings in your theme so the card also shows in the cart drawer,
-          where most shoppers see their cart. Click Save in the theme editor, then
-          come back.
-        </s-paragraph>
-        <s-button slot="secondary-actions" variant="primary" href={links.embed} target="_blank">
-          Turn on in cart drawer
-        </s-button>
-        {pause}
-      </Banner>
-    );
-  }
+  };
 
   return (
-    <Banner tone="critical" heading="The card isn't showing in your store">
-      <s-paragraph>
-        Your upsell is on, but Trimmings is switched off in your theme, so shoppers
-        can&apos;t see it. Turn it on, click Save in the theme editor, then come back.
-      </s-paragraph>
-      <s-button
-        slot="secondary-actions"
-        variant="primary"
-        href={drawerMode === "off" ? links.block : links.embed}
-        target="_blank"
-      >
-        Turn on
-      </s-button>
-    </Banner>
+    // Live so the new state is read out when it changes (checked, paused, resumed);
+    // focusable so keyboard users land next to the new banner's button.
+    <div ref={wrapper} tabIndex={-1} aria-live="polite" style={{ outline: "none" }}>
+      {body()}
+    </div>
   );
 }
 

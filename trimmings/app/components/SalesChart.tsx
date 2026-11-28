@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import type { SeriesPoint } from "../lib/stats";
 
 // One series (sales from the card), so one colour and no legend: the heading names it.
@@ -25,7 +25,8 @@ const CSS = `
 .trm-chart__x{display:flex;height:20px;position:relative}
 .trm-chart__x span{flex:1 1 0;position:relative}
 .trm-chart__x b{position:absolute;left:50%;top:4px;transform:translateX(-50%);white-space:nowrap;font-weight:400}
-.trm-chart__tip{position:absolute;z-index:2;left:50%;transform:translateX(-50%);background:#fff;color:#303030;border:1px solid #e3e3e3;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.12);padding:6px 10px;white-space:nowrap;pointer-events:none;text-align:left}
+.trm-chart__tip{position:absolute;z-index:2;left:50%;transform:translateX(-50%);background:#fff;color:#303030;border:1px solid #e3e3e3;border-radius:8px;box-shadow:0 4px 12px rgba(0,0,0,.12);padding:6px 10px;white-space:nowrap;text-align:left}
+.trm-chart__title{margin:0;font-size:14px;line-height:20px;font-weight:650;color:#303030}
 .trm-chart__tip strong{display:block;font-size:13px;font-variant-numeric:tabular-nums}
 .trm-chart__slot:first-of-type .trm-chart__tip{left:0;transform:none}
 .trm-chart__slot:last-of-type .trm-chart__tip{left:auto;right:0;transform:none}
@@ -59,6 +60,14 @@ export function SalesChart({
   const [active, setActive] = useState<number | null>(null);
   const [focusIndex, setFocusIndex] = useState(series.length - 1);
   const [asTable, setAsTable] = useState(false);
+  useEffect(() => {
+    if (active === null) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") setActive(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [active]);
   const slots = useRef<(HTMLButtonElement | null)[]>([]);
 
   const f = useMemo(() => {
@@ -114,7 +123,7 @@ export function SalesChart({
       {/* Raw: React would HTML-escape quotes in style text on the server (hydration mismatch). */}
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
       <s-stack direction="inline" justifyContent="space-between" alignItems="center">
-        <s-heading>{`Sales from the card, per ${unit}`}</s-heading>
+        <h3 className="trm-chart__title">{`Sales from the card, per ${unit}`}</h3>
         <s-button variant="tertiary" onClick={() => setAsTable((v) => !v)}>
           {asTable ? "Show as chart" : "Show as table"}
         </s-button>
@@ -163,7 +172,8 @@ export function SalesChart({
               ))}
               {series.map((p, i) => {
                 const pct = (values[i] / top) * 100;
-                const label = `${f.label(p)}: ${f.money(p.salesMinor)}, ${f.orders(p.orders)}`;
+                // Same words, same order as the visible tooltip (WCAG 2.5.3 Label in Name).
+                const label = `${f.money(p.salesMinor)}, ${f.label(p)}, ${f.orders(p.orders)}`;
                 return (
                   // A button per bar: one tab stop for the chart (arrow keys move between
                   // bars), and a tap shows the details on touch screens.
@@ -197,8 +207,7 @@ export function SalesChart({
                         // Just above the bar, but never above the plot (it would cover the heading).
                         style={{ bottom: `min(calc(${pct}% + 8px), calc(100% - 48px))` }}
                       >
-                        <strong>{f.money(p.salesMinor)}</strong>
-                        {f.label(p)} · {f.orders(p.orders)}
+                        <strong>{f.money(p.salesMinor)}</strong> {f.label(p)} · {f.orders(p.orders)}
                       </span>
                     )}
                   </button>

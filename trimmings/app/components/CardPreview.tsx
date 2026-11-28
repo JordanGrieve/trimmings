@@ -74,7 +74,7 @@ export function CardPreview({
       srcDoc={doc}
       sandbox="allow-scripts"
       style={{
-        width: device === "mobile" ? 320 : "100%",
+        width: device === "mobile" ? "min(320px, 100%)" : "100%",
         height: 480,
         border: "1px solid #e3e3e3",
         borderRadius: 12,

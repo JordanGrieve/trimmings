@@ -53,7 +53,15 @@ export async function fetchOrderSummary(admin: Admin, orderGid: string): Promise
     }`,
     { variables: { id: orderGid } },
   );
-  const { data } = (await res.json()) as { data?: { order: ShopifyOrder | null } };
+  const { data, errors } = (await res.json()) as {
+    data?: { order: ShopifyOrder | null } | null;
+    errors?: unknown;
+  };
+  // An API error (e.g. ACCESS_DENIED without protected customer data access) must
+  // fail the job, not look like "order not found", or the sale silently goes uncounted.
+  if (!data?.order && errors) {
+    throw new Error(`fetchOrderSummary ${orderGid}: ${JSON.stringify(errors).slice(0, 500)}`);
+  }
   return data?.order ? summariseOrder(data.order) : null;
 }
 

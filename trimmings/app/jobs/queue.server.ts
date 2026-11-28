@@ -190,7 +190,12 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
       };
     };
     const orders = json.data?.orders;
-    if (!orders) return;
+    if (!orders) {
+      // Throw, don't return quietly: e.g. ACCESS_DENIED when protected customer data
+      // access is missing means sales go uncounted, and pg-boss should retry/record it.
+      const errors = (json as { errors?: unknown }).errors;
+      throw new Error(`reconcile-orders: no orders data for ${shop}: ${JSON.stringify(errors ?? json).slice(0, 500)}`);
+    }
 
     for (const o of orders.nodes) {
       const isUpsell = o.lineItems.nodes.some((li) =>

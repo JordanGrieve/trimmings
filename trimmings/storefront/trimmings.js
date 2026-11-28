@@ -65,16 +65,23 @@
       .slice(0, max);
   }
 
-  /* One polite live region per page, so screen readers hear "Added ..." without
-   * focus moving. Visually hidden, outside our re-rendered card. */
-  function announce(msg) {
-    var r = document.getElementById("trimmings-status");
-    if (!r) {
-      r = el("p", "trimmings-vh");
-      r.id = "trimmings-status";
-      r.setAttribute("role", "status");
-      document.body.appendChild(r);
+  /* A polite live region so screen readers hear "Added ..." without focus moving.
+   * Visually hidden, outside our re-rendered card. Cart drawers are modal dialogs
+   * (aria-modal), and screen readers such as VoiceOver ignore anything outside an
+   * open modal, so the region goes inside the drawer's dialog when there is one. */
+  var MODAL = "[aria-modal='true'], dialog[open]";
+  function liveRegion(host) {
+    host = host && host.isConnected ? host : document.body;
+    for (var i = 0; i < host.children.length; i++) {
+      if (host.children[i].classList.contains("trimmings-status")) return host.children[i];
     }
+    var r = el("p", "trimmings-vh trimmings-status");
+    r.setAttribute("role", "status");
+    host.appendChild(r);
+    return r;
+  }
+  function announce(msg, host) {
+    var r = liveRegion(host);
     r.textContent = "";
     setTimeout(function () { r.textContent = msg; }, 50);
   }
@@ -166,6 +173,7 @@
    * whole drawer around the add; each time we re-place the card we put focus
    * back, but only while it's lost (on <body>), never taking it from somewhere else. */
   var pendingFocus = null;
+  var AFTER_RELOAD = "trimmings:after-add";
   function rememberFocus(btn) {
     var section = btn.closest("[data-trimmings]");
     if (!section) return;
@@ -179,7 +187,8 @@
     var a = document.activeElement;
     if (a && a !== document.body && a.isConnected) return;
     var section = document.querySelector("[data-trimmings='" + f.where + "']");
-    if (!section || section.hidden) return;
+    if (!section || section.hidden || !section.getClientRects().length ||
+        getComputedStyle(section).visibility === "hidden") return;
     var btns = section.querySelectorAll(".trimmings__add");
     var target = btns[Math.min(Math.max(f.index, 0), btns.length - 1)] || section.querySelector(".trimmings__heading");
     if (target) target.focus();
@@ -189,18 +198,19 @@
     btn.setAttribute("aria-disabled", "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
+    var host = btn.closest(MODAL); // captured now: the theme may re-render around the button
     // Decide now, while the button is still in the page: the theme may re-render the
     // drawer (removing it) before the add resolves.
     if (document.activeElement === btn || btn.contains(document.activeElement)) rememberFocus(btn);
     var ok = function () {
-      announce(title + " added to your cart.");
+      announce(title + " added to your cart.", host);
       if (pendingFocus) pendingFocus.until = Date.now() + 2000;
       btn.removeAttribute("aria-disabled");
       btn.classList.remove("is-busy");
       refreshCart();
     };
     var fail = function () {
-      announce("Sorry, " + title + " could not be added. Please try again.");
+      announce("Sorry, " + title + " could not be added. Please try again.", host);
       btn.removeAttribute("aria-disabled");
       btn.classList.remove("is-busy");
     };
@@ -218,8 +228,14 @@
       body: JSON.stringify({ items: [{ id: Number(variantId), quantity: 1, properties: { _upsell: attrs[0].value } }] })
     }).then(function (res) {
       if (!res.ok) { fail(); return; }
-      announce(title + " added to your cart.");
-      // No standard way to refresh an unknown theme's drawer: reload is ugly but correct.
+      // No standard way to refresh an unknown theme's drawer: reload is ugly but
+      // correct. Carry the message and the keyboard position across the reload.
+      try {
+        sessionStorage.setItem(AFTER_RELOAD, JSON.stringify({
+          msg: title + " added to your cart.",
+          focus: pendingFocus ? { where: pendingFocus.where, index: pendingFocus.index } : null
+        }));
+      } catch (e) { /* private mode: the reload still works */ }
       location.reload();
     }, fail);
   }
@@ -265,6 +281,7 @@
     else if (mode === "after") container.parentNode.insertBefore(fresh, container.nextSibling);
     else container.parentNode.insertBefore(fresh, container);
     applyThemeColors(fresh);
+    liveRegion(fresh.closest(MODAL));
   }
 
   function findDrawer() {
@@ -389,6 +406,16 @@
   });
 
   function start() {
+    // Back from a reload after an add (themes without Shopify.actions): say it
+    // worked, and return keyboard focus to the card if it's on this page.
+    try {
+      var after = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) || "null");
+      sessionStorage.removeItem(AFTER_RELOAD);
+      if (after) {
+        announce(after.msg);
+        if (after.focus) pendingFocus = { where: after.focus.where, index: after.focus.index, until: Date.now() + 8000 };
+      }
+    } catch (e) { /* ignore */ }
     refreshCart();
     new MutationObserver(ensure).observe(document.body, { childList: true, subtree: true });
   }

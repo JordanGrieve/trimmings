@@ -27,14 +27,15 @@ const EMBED_HANDLE = "trimmings-embed";
 const CART_BLOCK_HANDLE = "trimmings-cart-block";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin, session } = await authenticate.admin(request);
+  const { admin, session, redirect: appRedirect } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
 
   // Back from Shopify's charge approval page: switch the upsell on.
+  // (appRedirect keeps the embedded params; see app._index.tsx.)
   if (new URL(request.url).searchParams.get("activate") === "1") {
     if (await syncSubscription(admin, ctx.shopId)) {
       await setEnabled(admin, true);
-      throw redirect("/app?live=1");
+      throw appRedirect("/app?live=1");
     }
   }
 

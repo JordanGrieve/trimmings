@@ -10,9 +10,12 @@ import { homeStats } from "../models/stats.server";
 import { formatMinor } from "../lib/money";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  // authenticate's own redirect keeps the embedded params (id_token, host, shop).
+  // A plain redirect drops them, and the page then hangs on App Bridge's token
+  // bounce instead of loading.
+  const { admin, redirect: appRedirect } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
-  if (ctx.isNew) throw redirect("/app/setup");
+  if (ctx.isNew) throw appRedirect("/app/setup");
 
   const [stats, cycle] = await Promise.all([
     homeStats(admin, ctx.shopId, ctx.currency),

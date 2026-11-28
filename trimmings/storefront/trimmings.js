@@ -69,7 +69,10 @@
    * Visually hidden, outside our re-rendered card. Cart drawers are modal dialogs
    * (aria-modal), and screen readers such as VoiceOver ignore anything outside an
    * open modal, so the region goes inside the drawer's dialog when there is one. */
-  var MODAL = "[aria-modal='true'], dialog[open]";
+  // Any dialog, open or not: themes like Horizon build the card into the drawer's
+  // <dialog> while it's still closed, and the region must already be there (a live
+  // region is only announced if it existed before its text changed).
+  var MODAL = "[aria-modal='true'], dialog";
   function liveRegion(host) {
     host = host && host.isConnected ? host : document.body;
     for (var i = 0; i < host.children.length; i++) {

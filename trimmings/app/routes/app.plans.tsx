@@ -118,6 +118,12 @@ export default function Plans() {
   return (
     <s-page heading="Plan">
       <s-stack direction="block" gap="base">
+        {/* Errors stay on the page (a toast disappears after a few seconds). */}
+        {fetcher.state === "idle" && fetcher.data && !fetcher.data.ok && (
+          <s-banner tone="critical" heading="Your plan wasn't changed">
+            <s-paragraph>{fetcher.data.message}</s-paragraph>
+          </s-banner>
+        )}
         {summary.limitPaused && onFree && (
           <s-banner tone="warning" heading={`Your card is paused until ${resets}`}>
             <s-paragraph>
@@ -162,10 +168,12 @@ export default function Plans() {
               brings in.
             </s-paragraph>
             <s-query-container>
-              <s-grid gridTemplateColumns="@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr 1fr" gap="base">
+              {/* Four across on wide screens, one per row on narrow ones (two-up squeezed
+                  the buttons out of their cards at 320px). */}
+              <s-grid gridTemplateColumns="@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr" gap="base">
                 <PlanCard
                   title="Free"
-                  price="$0"
+                  price={usd(0)}
                   detail={`Up to ${FREE_ORDER_LIMIT} orders a month with a product from the card. Then the card pauses until next month, or with pay-as-you-go it stays on for 2% of each order's card sales, never more than ${usd(cap)} a month.`}
                   current={onFree}
                   action={
@@ -230,7 +238,8 @@ function PlanCard({
     <s-box padding="base" borderWidth="base" borderRadius="base" background={yours || current ? "subdued" : "base"}>
       <s-stack direction="block" gap="small-200">
         <s-stack direction="inline" gap="small-200" alignItems="center">
-          <s-heading>{title}</s-heading>
+          {/* h3: each plan sits under the "Plans" section heading (h2). */}
+          <h3 style={{ margin: 0, fontSize: 14, lineHeight: "20px", fontWeight: 650, color: "#303030" }}>{title}</h3>
           {current && <s-badge tone="success">Current plan</s-badge>}
           {yours && !current && <s-badge tone="info">Your store</s-badge>}
         </s-stack>

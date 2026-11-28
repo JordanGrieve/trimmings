@@ -1,6 +1,7 @@
 import prisma, { withShop } from "../db.server";
 import type { Admin } from "./shop.server";
-import { PLAN, chargeDue, cycleFor, feeForSales } from "../lib/pricing";
+import { PLAN, cycleFor, feeForSales } from "../lib/pricing";
+import { sendUsageCharge } from "../lib/usage-charge";
 
 /**
  * Usage billing on the Billing API: the merchant approves a $79 capped usage
@@ -102,81 +103,16 @@ export async function syncSubscription(admin: Admin, shopId: bigint): Promise<bo
 
 // ── Sending charges ─────────────────────────────────────────────────────────
 
-const usd = (cents: bigint) => `$${(Number(cents) / 100).toFixed(2)}`;
-
-/**
- * Send whatever fee is due for the current cycle. Holds a row lock on the cycle so
- * two workers can't both charge; the idempotency key makes a retried call safe.
- */
-export async function reportUsage(
-  admin: Admin,
-  shopId: bigint,
-  now = new Date(),
-): Promise<"no-subscription" | "nothing-due" | "sent"> {
-  return withShop(shopId, async (tx) => {
-    const shop = await tx.shop.findUniqueOrThrow({ where: { shopId } });
-    if (!shop.subscriptionLineItemId) return "no-subscription";
-
-    const { start } = cycleFor(now, shop.periodEnd ?? shop.installedAt);
-    const rows = await tx.$queryRaw<{ net: bigint; sent: bigint }[]>`
-      select net_sales_usd_cents as net, fees_sent_cents as sent
-      from billing_cycles where shop_id = ${shopId} and cycle_start = ${start}
-      for update`;
-    if (!rows.length) return "nothing-due";
-    const { net, sent } = rows[0];
-
-    const due = chargeDue(net, sent);
-    if (due <= 0n) return "nothing-due";
-
-    const owed = sent + due;
-    const key = `trm:${shopId}:${start.getTime()}:${owed}`;
-    await tx.usageCharge.upsert({
-      where: { idempotencyKey: key },
-      create: { idempotencyKey: key, shopId, cycleStart: start, feeCents: due },
-      update: {},
-    });
-
-    const res = await admin.graphql(
-      `#graphql
-      mutation TrimmingsUsage($line: ID!, $price: MoneyInput!, $desc: String!, $key: String!) {
-        appUsageRecordCreate(
-          subscriptionLineItemId: $line, price: $price, description: $desc, idempotencyKey: $key
-        ) {
-          appUsageRecord { id }
-          userErrors { field message }
-        }
-      }`,
-      {
-        variables: {
-          line: shop.subscriptionLineItemId,
-          price: { amount: (Number(due) / 100).toFixed(2), currencyCode: "USD" },
-          desc:
-            `Trimmings: 1.5% of upsell sales above $150 this cycle ` +
-            `(${usd(net)} in upsell sales so far, ${usd(feeForSales(net))} total fee).`,
-          key,
-        },
-      },
-    );
-    const json = (await res.json()) as {
-      data?: { appUsageRecordCreate: { userErrors: { message: string }[] } };
-    };
-    const errors = json.data?.appUsageRecordCreate.userErrors ?? [{ message: "No response" }];
-    if (errors.length) {
-      const msg = errors.map((e) => e.message).join("; ");
-      await tx.usageCharge.update({ where: { idempotencyKey: key }, data: { status: "failed", error: msg } });
-      throw new Error(`Usage charge failed: ${msg}`);
-    }
-
-    await tx.usageCharge.update({
-      where: { idempotencyKey: key },
-      data: { status: "sent", sentAt: new Date(), error: null },
-    });
-    await tx.billingCycle.update({
-      where: { shopId_cycleStart: { shopId, cycleStart: start } },
-      data: { feesSentCents: owed },
-    });
-    return "sent";
-  }, { timeoutMs: 20_000 });
+/** Send whatever usage fee is due (see sendUsageCharge for the retry-safe steps). */
+export async function reportUsage(admin: Admin, shopId: bigint, now = new Date()) {
+  return sendUsageCharge(
+    {
+      run: (fn) => withShop(shopId, fn),
+      graphql: (query, opts) => admin.graphql(query, opts),
+    },
+    shopId,
+    now,
+  );
 }
 
 /** For the Home page: this cycle's sales, fee and what's left of the free allowance. */

@@ -6,14 +6,24 @@ import { type EntryContext } from "react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
 import { getBoss } from "./jobs/queue.server";
+import { startupChecks } from "./startup.server";
 
 export const streamTimeout = 5000;
 
-// Start the background job workers with the server. Set JOBS=off to run a web-only
-// process (e.g. extra instances at peak) that still queues jobs but doesn't work them.
-if (process.env.JOBS !== "off") {
-  getBoss().catch((err) => console.error("[trimmings] job queue failed to start", err));
-}
+// Refuse to run in production with settings that fail open (see startup.server.ts).
+// The exit makes Railway's health check fail, so the bad deploy never takes traffic.
+startupChecks()
+  .then(() => {
+    // Start the background job workers with the server. Set JOBS=off to run a web-only
+    // process (e.g. extra instances at peak) that still queues jobs but doesn't work them.
+    if (process.env.JOBS !== "off") {
+      getBoss().catch((err) => console.error("[trimmings] job queue failed to start", err));
+    }
+  })
+  .catch((err) => {
+    console.error(`[trimmings] startup check failed: ${err instanceof Error ? err.message : err}`);
+    if (process.env.NODE_ENV === "production") process.exit(1);
+  });
 
 export default async function handleRequest(
   request: Request,

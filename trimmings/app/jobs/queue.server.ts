@@ -50,6 +50,15 @@ async function start(): Promise<PgBoss> {
   const boss = new PgBoss({ connectionString, schema: "pgboss" });
   boss.on("error", (err) => console.error("[trimmings] queue error", err));
   await boss.start();
+  // On deploy/restart (SIGTERM), let running jobs finish (e.g. a usage charge mid-
+  // flight) instead of being cut off. react-router-serve closes the HTTP server on
+  // the same signals; once pg-boss stops, the process exits by itself.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => {
+      console.log(`[trimmings] ${signal}: stopping job queue`);
+      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => console.error(err));
+    });
+  }
 
   const retry = { retryLimit: 6, retryDelay: 30, retryBackoff: true };
   await boss.createQueue(Q.order, retry);

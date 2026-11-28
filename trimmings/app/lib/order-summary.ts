@@ -60,25 +60,31 @@ const PAID = new Set(["PAID", "PARTIALLY_REFUNDED", "REFUNDED"]);
 export const gidToId = (gid: string): bigint => BigInt(gid.split("/").pop()!);
 
 /**
- * Net upsell sale = Σ upsell lines (price after all discounts, before tax),
- * minus refunds on those lines (before tax). Shipping and order-level refunds
- * not tied to an upsell line are excluded. Returns null if no line has `_upsell`.
+ * Net upsell sale = Σ upsell lines' `priceAfterAllDiscountsBeforeTaxesSet`, which
+ * Shopify already reports *excluding refunded and removed quantities* (and before
+ * tax). Refunds are therefore NOT subtracted again: we only add them back to show
+ * the original sale (gross) and what was refunded, so gross − refunded = net.
+ * Shipping and order-level refunds not tied to an upsell line are excluded.
+ *
+ * `offerId`: count only lines tagged with this shop's own value, so another app or
+ * theme that happens to use a `_upsell` property isn't billed. Returns null if no
+ * line matches.
  */
-export function summariseOrder(order: ShopifyOrder): OrderSummary | null {
+export function summariseOrder(order: ShopifyOrder, offerId?: string): OrderSummary | null {
   const cur = order.currencyCode;
   const upsell = order.lineItems.nodes
     .map((li) => ({
       li,
       offerId: li.customAttributes.find((a) => a.key === UPSELL_PROPERTY)?.value || null,
     }))
-    .filter((x) => x.offerId);
+    .filter((x) => x.offerId && (!offerId || x.offerId === offerId));
   if (upsell.length === 0) return null;
 
   const refunds = new Map<string, { qty: number; minor: bigint }>();
   for (const r of order.refunds) {
     for (const rli of r.refundLineItems.nodes) {
       const prev = refunds.get(rli.lineItem.id) ?? { qty: 0, minor: 0n };
-      // Spike: confirm subtotalSet includes tax on tax-inclusive shops.
+      // Display only (net comes from Shopify): tax-inclusive refund subtotals include tax.
       const tax = order.taxesIncluded ? toMinor(rli.totalTaxSet.shopMoney.amount, cur) : 0n;
       refunds.set(rli.lineItem.id, {
         qty: prev.qty + rli.quantity,
@@ -90,11 +96,12 @@ export function summariseOrder(order: ShopifyOrder): OrderSummary | null {
   let gross = 0n;
   let refunded = 0n;
   const lines = upsell.map(({ li }) => {
-    const amount = toMinor(li.priceAfterAllDiscountsBeforeTaxesSet.shopMoney.amount, cur);
+    const net = toMinor(li.priceAfterAllDiscountsBeforeTaxesSet.shopMoney.amount, cur);
+    const amount = net < 0n ? 0n : net;
     const refund = refunds.get(li.id);
-    gross += amount;
-    // Never count more refund than the line was worth.
-    refunded += refund ? (refund.minor > amount ? amount : refund.minor) : 0n;
+    const refundMinor = refund && refund.minor > 0n ? refund.minor : 0n;
+    gross += amount + refundMinor;
+    refunded += refundMinor;
     return {
       lineId: gidToId(li.id).toString(),
       productId: li.product ? gidToId(li.product.id).toString() : null,

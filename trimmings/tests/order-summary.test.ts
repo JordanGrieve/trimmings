@@ -46,37 +46,53 @@ test("counts only upsell lines, net of discounts and tax", () => {
   assert.ok(s.isPaid);
 });
 
-test("refunds on the upsell line are subtracted, tax removed on tax-inclusive shops", () => {
-  const s = summariseOrder(
-    order({
-      displayFinancialStatus: "PARTIALLY_REFUNDED",
-      refunds: [
-        {
-          refundLineItems: {
-            nodes: [
-              { quantity: 1, lineItem: { id: "gid://shopify/LineItem/2" }, subtotalSet: m("22.00"), totalTaxSet: m("3.67") },
-              // refund on the non-upsell line must not count
-              { quantity: 1, lineItem: { id: "gid://shopify/LineItem/1" }, subtotalSet: m("48.00"), totalTaxSet: m("8.00") },
-            ],
-          },
+test("a refunded upsell line counts zero, and the refund isn't subtracted twice", () => {
+  // Shopify's priceAfterAllDiscountsBeforeTaxesSet already excludes refunded units.
+  const o = order({
+    displayFinancialStatus: "PARTIALLY_REFUNDED",
+    refunds: [
+      {
+        refundLineItems: {
+          nodes: [
+            { quantity: 1, lineItem: { id: "gid://shopify/LineItem/2" }, subtotalSet: m("22.00"), totalTaxSet: m("3.67") },
+            // refund on the non-upsell line must not count
+            { quantity: 1, lineItem: { id: "gid://shopify/LineItem/1" }, subtotalSet: m("48.00"), totalTaxSet: m("8.00") },
+          ],
         },
-      ],
-    }),
-  )!;
+      },
+    ],
+  });
+  o.lineItems.nodes[1].priceAfterAllDiscountsBeforeTaxesSet = m("0.00");
+  const s = summariseOrder(o)!;
   assert.equal(s.refundedMinor, 1833n);
+  assert.equal(s.grossMinor, 1833n); // original sale, for display
   assert.equal(s.grossMinor - s.refundedMinor, 0n);
   assert.equal(s.lines[0].refundedQty, 1);
 });
 
-test("refund never exceeds the line amount", () => {
-  const s = summariseOrder(
-    order({
-      refunds: [
-        { refundLineItems: { nodes: [{ quantity: 1, lineItem: { id: "gid://shopify/LineItem/2" }, subtotalSet: m("99.00"), totalTaxSet: m("0") }] } },
-      ],
-    }),
-  )!;
-  assert.equal(s.refundedMinor, 1833n);
+test("partial refund: 2 × £15, one refunded, counts £15 (not £0)", () => {
+  const o = order({
+    taxesIncluded: false,
+    refunds: [
+      { refundLineItems: { nodes: [{ quantity: 1, lineItem: { id: "gid://shopify/LineItem/2" }, subtotalSet: m("15.00"), totalTaxSet: m("0") }] } },
+    ],
+  });
+  o.lineItems.nodes[1].quantity = 2;
+  o.lineItems.nodes[1].priceAfterAllDiscountsBeforeTaxesSet = m("15.00"); // net of the refunded unit
+  const s = summariseOrder(o)!;
+  assert.equal(s.grossMinor - s.refundedMinor, 1500n);
+  assert.equal(s.grossMinor, 3000n);
+  assert.equal(s.lines[0].amountMinor, "1500");
+});
+
+test("only lines tagged with this shop's offer id count", () => {
+  const o = order();
+  o.lineItems.nodes[0].customAttributes = [{ key: "_upsell", value: "other-app" }];
+  o.lineItems.nodes[0].priceAfterAllDiscountsBeforeTaxesSet = m("40.00");
+  const s = summariseOrder(o, "abc")!;
+  assert.equal(s.lines.length, 1);
+  assert.equal(s.grossMinor, 1833n);
+  assert.equal(summariseOrder(o, "zzz"), null);
 });
 
 test("unpaid and cancelled orders are flagged", () => {

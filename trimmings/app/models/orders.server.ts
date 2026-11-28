@@ -18,14 +18,22 @@ export async function syncOrder(
   shopId: bigint,
   orderGid: string,
 ): Promise<{ result: "recorded" | "not-upsell"; billableChanged: boolean }> {
-  const summary = await fetchOrderSummary(admin, orderGid);
+  // Only lines tagged with this shop's own offer id count (see summariseOrder).
+  const shop = await withShop(shopId, (tx) =>
+    tx.shop.findUnique({ where: { shopId }, select: { offerId: true } }),
+  );
+  const summary = await fetchOrderSummary(admin, orderGid, shop?.offerId);
   if (!summary) return { result: "not-upsell", billableChanged: false };
   const rate = await usdPerUnit(summary.currency);
   const billableChanged = await withShop(shopId, (tx) => persistOrder(tx, shopId, summary, rate));
   return { result: "recorded", billableChanged };
 }
 
-export async function fetchOrderSummary(admin: Admin, orderGid: string): Promise<OrderSummary | null> {
+export async function fetchOrderSummary(
+  admin: Admin,
+  orderGid: string,
+  offerId?: string,
+): Promise<OrderSummary | null> {
   const res = await admin.graphql(
     `#graphql
     query TrimmingsOrder($id: ID!) {
@@ -62,7 +70,7 @@ export async function fetchOrderSummary(admin: Admin, orderGid: string): Promise
   if (!data?.order && errors) {
     throw new Error(`fetchOrderSummary ${orderGid}: ${JSON.stringify(errors).slice(0, 500)}`);
   }
-  return data?.order ? summariseOrder(data.order) : null;
+  return data?.order ? summariseOrder(data.order, offerId) : null;
 }
 
 /** Database part of a sync: upsert the order and bring the billing ledger in line. */

@@ -91,7 +91,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { config, errors } = validateConfig(body.config);
   if (!config) return { ok: false, errors };
 
-  const isTest = process.env.BILLING_TEST !== "false";
+  // Production must say so explicitly (startup check enforces it); development
+  // defaults to test charges.
+  const isTest =
+    process.env.BILLING_TEST === "true" ||
+    (process.env.NODE_ENV !== "production" && process.env.BILLING_TEST !== "false");
   let subscribed = false;
   try {
     if (body.goLive) subscribed = (await billing.check({ plans: [PLAN.name], isTest })).hasActivePayment;

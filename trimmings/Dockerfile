@@ -12,5 +12,7 @@ WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app ./
 EXPOSE 3000
-# Migrations run as the Neon owner (DATABASE_URL_UNPOOLED); the app connects as app_rw (APP_DATABASE_URL).
-CMD ["npm", "run", "docker-start"]
+# Node runs as PID 1 directly (not via npm/sh) so SIGTERM reaches it on deploys and the
+# job queue can stop gracefully. Migrations run before each deploy as the Neon owner
+# (railway.json preDeployCommand; locally: `npm run setup`). The app connects as app_rw.
+CMD ["node", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]

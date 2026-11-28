@@ -9,7 +9,7 @@ import { currentCycleSummary, syncSubscription } from "../models/billing.server"
 import { homeStats } from "../models/stats.server";
 import { formatMinor, requestLocale } from "../lib/money";
 import { PLAN } from "../lib/pricing";
-import { parseRange, percentChange, RANGE_DAYS, type SaleStatus } from "../lib/stats";
+import { parsePage, parseRange, percentChange, RANGE_DAYS, SALES_PAGE_SIZE, type SaleStatus } from "../lib/stats";
 import { themeEditorLinks, usePlacement } from "../lib/use-placement";
 import { SalesChart } from "../components/SalesChart";
 
@@ -21,9 +21,11 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const ctx = await ensureShop(admin);
   if (ctx.isNew) throw appRedirect("/app/setup");
 
-  const days = parseRange(new URL(request.url).searchParams.get("range"));
+  const url = new URL(request.url);
+  const days = parseRange(url.searchParams.get("range"));
+  const salesPage = parsePage(url.searchParams.get("sales"));
   const [stats, cycle] = await Promise.all([
-    homeStats(admin, ctx.shopId, ctx.currency, ctx.timeZone, days),
+    homeStats(admin, ctx.shopId, ctx.currency, ctx.timeZone, days, salesPage),
     currentCycleSummary(ctx.shopId),
   ]);
   return {
@@ -96,8 +98,22 @@ export default function Home() {
     return `${pct > 0 ? "Up" : "Down"} ${n}% on the previous ${stats.days} days`;
   };
 
-  // Refetch keeps the frame: dim the old numbers while the new range loads.
-  const loading = navigation.state === "loading" && navigation.location?.pathname === "/app";
+  // Refetch keeps the frame: dim what's being replaced while it loads. Turning a page
+  // of recent sales only dims that table; a new date range dims every number.
+  const navigating = navigation.state === "loading" && navigation.location?.pathname === "/app";
+  const nextRange = navigating ? new URLSearchParams(navigation.location.search).get("range") : null;
+  const loading = navigating && nextRange !== params.get("range");
+  const pageLoading = navigating && !loading;
+  const goToSalesPage = (n: number) =>
+    setParams(
+      (p) => {
+        p.set("sales", String(n));
+        return p;
+      },
+      { preventScrollReset: true },
+    );
+  const firstSale = (stats.recentPage - 1) * SALES_PAGE_SIZE + 1;
+  const lastSale = firstSale + stats.recent.length - 1;
 
   return (
     <s-page heading="Home">
@@ -105,6 +121,9 @@ export default function Home() {
         Edit upsell
       </s-button>
 
+      {/* One evenly spaced column, so no two cards touch. (The aside cards below sit
+          in Polaris's own sidebar slot.) */}
+      <s-stack direction="block" gap="base">
       <StoreStatus enabled={enabled} drawerMode={drawerMode} apiKey={apiKey} subscribed={cycle.subscribed} />
 
       <s-section>
@@ -117,6 +136,7 @@ export default function Home() {
                 const v = e.currentTarget.value;
                 setParams((p) => {
                   p.set("range", v);
+                  p.delete("sales"); // a new range starts at its newest sales
                   return p;
                 });
               }}
@@ -139,6 +159,8 @@ export default function Home() {
           : `Showing the ${period}: ${money(stats.current.salesMinor)} in sales from the card, from ${count(stats.current.orders)} ${stats.current.orders === 1 ? "order" : "orders"}.`}
       </p>
       <div style={{ opacity: loading ? 0.5 : 1, transition: "opacity .15s" }} aria-busy={loading}>
+        {/* Same gap between cards as the rest of the page (they were touching). */}
+        <s-stack direction="block" gap="base">
         <s-section heading="Sales from your upsell card">
           <s-stack direction="block" gap="large">
             <s-query-container>
@@ -236,7 +258,14 @@ export default function Home() {
 
         {stats.recent.length > 0 && (
           <s-section heading="Recent sales from the card">
-            <s-table>
+            <s-table
+              paginate={stats.recentPages > 1}
+              hasPreviousPage={stats.recentPage > 1}
+              hasNextPage={stats.recentPage < stats.recentPages}
+              onPreviousPage={() => goToSalesPage(stats.recentPage - 1)}
+              onNextPage={() => goToSalesPage(stats.recentPage + 1)}
+              loading={pageLoading}
+            >
               <s-table-header-row>
                 <s-table-header listSlot="primary">Order</s-table-header>
                 <s-table-header>Date</s-table-header>
@@ -266,9 +295,20 @@ export default function Home() {
                 ))}
               </s-table-body>
             </s-table>
+            {stats.recentPages > 1 && (
+              <s-box paddingBlockStart="small-200">
+                <s-text color="subdued">
+                  <span aria-live="polite">
+                    {`Showing ${count(firstSale)}–${count(lastSale)} of ${count(stats.recentTotal)} sales`}
+                  </span>
+                </s-text>
+              </s-box>
+            )}
           </s-section>
         )}
+        </s-stack>
       </div>
+      </s-stack>
 
       <Allowance cycle={cycle} usd={usd} locale={locale} />
 

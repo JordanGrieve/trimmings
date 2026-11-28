@@ -50,6 +50,14 @@ export interface SaleRow {
   status: SaleStatus;
 }
 
+export const SALES_PAGE_SIZE = 10;
+
+/** 1-based page number from the URL; anything odd means page 1. */
+export function parsePage(value: string | null): number {
+  const n = Number(value);
+  return Number.isInteger(n) && n > 0 ? n : 1;
+}
+
 export interface Stats {
   days: RangeDays;
   bucket: "day" | "week";
@@ -58,7 +66,11 @@ export interface Stats {
   previous: { salesMinor: string; orders: number };
   series: SeriesPoint[];
   products: ProductRow[];
+  /** One page of sales in the range, newest first (SALES_PAGE_SIZE per page). */
   recent: SaleRow[];
+  recentPage: number;
+  recentPages: number;
+  recentTotal: number;
 }
 
 /** Calendar date (YYYY-MM-DD) of an instant in a time zone. */
@@ -90,6 +102,7 @@ export function buildStats(
   now: Date,
   days: RangeDays,
   timeZone: string,
+  page = 1,
 ): Stats {
   const keys = lastDays(now, days * 2, timeZone);
   const previousKeys = new Set(keys.slice(0, days));
@@ -169,9 +182,11 @@ export function buildStats(
       salesMinor: p.sales.toString(),
     }));
 
+  const recentPages = Math.max(1, Math.ceil(current.length / SALES_PAGE_SIZE));
+  const recentPage = Math.min(Math.max(1, page), recentPages);
   const recent = [...current]
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
-    .slice(0, 25)
+    .slice((recentPage - 1) * SALES_PAGE_SIZE, recentPage * SALES_PAGE_SIZE)
     .map((o) => ({
       orderId: o.orderId.toString(),
       orderName: o.orderName,
@@ -195,6 +210,9 @@ export function buildStats(
     series,
     products,
     recent,
+    recentPage,
+    recentPages,
+    recentTotal: current.length,
   };
 }
 

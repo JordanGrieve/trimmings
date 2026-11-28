@@ -117,3 +117,18 @@ test("best sellers rank by units, ignore cancelled orders and removed units", ()
   // A and B tie on 2 units; A was seen first (most recent order). E also has 2.
   assert.deepEqual(ranked, ["A", "B", "E"]);
 });
+
+test("recent sales are paged 10 at a time, newest first, and an out-of-range page clamps", () => {
+  const orders = Array.from({ length: 23 }, (_, i) =>
+    order(i + 1, new Date(NOW.getTime() - i * 3_600_000).toISOString(), [["Tote", 100]]),
+  );
+  const p1 = buildStats(orders, NOW, 30, "UTC");
+  assert.equal(p1.recentPages, 3);
+  assert.equal(p1.recentTotal, 23);
+  assert.deepEqual(p1.recent.map((r) => r.orderName).slice(0, 2), ["#1", "#2"]);
+  const p3 = buildStats(orders, NOW, 30, "UTC", 3);
+  assert.equal(p3.recent.length, 3);
+  assert.equal(p3.recent[0].orderName, "#21");
+  assert.equal(buildStats(orders, NOW, 30, "UTC", 99).recentPage, 3);
+  assert.equal(buildStats([], NOW, 30, "UTC", 2).recentPage, 1);
+});

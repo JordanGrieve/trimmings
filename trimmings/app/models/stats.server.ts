@@ -16,6 +16,7 @@ export async function homeStats(
   currency: string,
   timeZone: string,
   days: RangeDays,
+  salesPage = 1,
   now = new Date(),
 ): Promise<HomeStats> {
   // Two periods (this one and the one before, for the comparison), plus a day of
@@ -33,6 +34,7 @@ export async function homeStats(
     now,
     days,
     timeZone,
+    salesPage,
   );
 
   // Denominator for "share of all orders". Best-effort: null if Shopify won't say

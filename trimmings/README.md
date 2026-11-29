@@ -25,11 +25,11 @@ Built on Shopify's React Router app template. Design and research live in the pa
 
 ## Run it locally
 
-You need Node 22+, a Shopify Partner account and a development store, and a Postgres database. Production runs on Railway Postgres (`trimmings-db`, private network only); locally, a free Neon branch works as a separate dev database.
+You need Node 22+, a Shopify Partner account and a development store, and a Postgres database. Production runs on Railway Postgres (`trimmings-db`, private network only); locally, use any Postgres 15+ (a local install or a free hosted one), never the production database.
 
 ```bash
 npm install
-neon init && neon deploy        # writes DATABASE_URL_UNPOOLED (owner) into .env; then add APP_DATABASE_URL (app_rw)
+# .env: DATABASE_URL_UNPOOLED (owner role) and APP_DATABASE_URL (app_rw); see Database roles below
 npm run config:link               # creates/links the app in your Partner account
 npm run dev                       # runs migrations, starts the tunnel, installs on your dev store
 ```

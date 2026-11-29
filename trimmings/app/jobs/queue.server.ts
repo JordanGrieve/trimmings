@@ -1,0 +1,234 @@
+import { PgBoss, type Job } from "pg-boss";
+import { unauthenticated } from "../shopify.server";
+import { activeShops, withShop } from "../db.server";
+import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
+import { refreshProductList } from "../models/shop.server";
+import { chargeOrderOverage, enforceFreeLimit, syncSubscription } from "../models/billing.server";
+
+/**
+ * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
+ * retried with backoff. No Redis.
+ *
+ * pg-boss keeps its tables in its own `pgboss` schema, which needs CREATE rights, so
+ * it connects with the owner URL. Its jobs carry only shop ids and order ids. Shop
+ * data is always read and written through Prisma as `app_rw` inside withShop().
+ */
+
+export const Q = {
+  order: "process-order",
+  refreshProducts: "refresh-products",
+  reconcile: "reconcile-orders",
+  refreshAll: "refresh-all",
+  reconcileAll: "reconcile-all",
+} as const;
+
+// Usage billing's old schedules, removed on start so they stop firing.
+const RETIRED_SCHEDULES = ["report-usage-all", "fx-rates"];
+
+interface ShopJob { shop: string; shopId: string }
+interface OrderJob extends ShopJob { orderGid: string; webhookId?: string }
+
+declare global {
+  // eslint-disable-next-line no-var
+  var trimmingsBoss: Promise<PgBoss> | undefined;
+}
+
+export function getBoss(): Promise<PgBoss> {
+  if (!global.trimmingsBoss) {
+    global.trimmingsBoss = start().catch((err) => {
+      global.trimmingsBoss = undefined;
+      throw err;
+    });
+  }
+  return global.trimmingsBoss;
+}
+
+async function start(): Promise<PgBoss> {
+  const connectionString = process.env.DATABASE_URL_UNPOOLED;
+  if (!connectionString) throw new Error("DATABASE_URL_UNPOOLED is not set");
+
+  const boss = new PgBoss({ connectionString, schema: "pgboss" });
+  boss.on("error", (err) => console.error("[trimmings] queue error", err));
+  await boss.start();
+  // On deploy/restart (SIGTERM), let running jobs finish (e.g. a usage charge mid-
+  // flight) instead of being cut off. react-router-serve closes the HTTP server on
+  // the same signals; once pg-boss stops, the process exits by itself.
+  for (const signal of ["SIGTERM", "SIGINT"] as const) {
+    process.once(signal, () => {
+      console.log(`[trimmings] ${signal}: stopping job queue`);
+      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => console.error(err));
+    });
+  }
+
+  const retry = { retryLimit: 6, retryDelay: 30, retryBackoff: true };
+  await boss.createQueue(Q.order, retry);
+  await boss.createQueue(Q.refreshProducts, retry);
+  await boss.createQueue(Q.reconcile, retry);
+  await boss.createQueue(Q.refreshAll);
+  await boss.createQueue(Q.reconcileAll);
+
+  if (process.env.JOBS === "off") return boss; // producer only
+
+  await boss.work<OrderJob>(Q.order, { localConcurrency: 4 }, eachJob(processOrder));
+  await boss.work<ShopJob>(Q.refreshProducts, { localConcurrency: 2 }, eachJob(refreshProducts));
+  await boss.work<ShopJob>(Q.reconcile, { localConcurrency: 2 }, eachJob(reconcileOrders));
+  await boss.work(Q.refreshAll, () => fanOut(Q.refreshProducts));
+  await boss.work(Q.reconcileAll, () => fanOut(Q.reconcile));
+
+  // UTC. Jittered per shop by the fan-out so we don't hit Shopify all at once.
+  await boss.schedule(Q.refreshAll, "15 3 * * *");
+  // RECONCILE_CRON: dev override (e.g. every 5 min) for when the orders webhooks are
+  // off — see shopify.app.dev.toml. Production keeps the nightly run.
+  await boss.schedule(Q.reconcileAll, process.env.RECONCILE_CRON || "45 4 * * *");
+  for (const name of RETIRED_SCHEDULES) {
+    await boss.unschedule(name).catch(() => undefined);
+  }
+
+  console.log("[trimmings] job queue started");
+  return boss;
+}
+
+function eachJob<T>(fn: (data: T) => Promise<unknown>) {
+  return async (jobs: Job<T>[]) => {
+    for (const job of jobs) await fn(job.data);
+  };
+}
+
+// ── Producers ───────────────────────────────────────────────────────────────
+
+export async function enqueueOrder(data: OrderJob) {
+  const boss = await getBoss();
+  // One job per order at a time; a later webhook for the same order re-syncs anyway.
+  await boss.send(Q.order, data, { singletonKey: `${data.shopId}:${data.orderGid}` });
+}
+
+export async function enqueueRefreshProducts(shop: string, shopId: bigint) {
+  const boss = await getBoss();
+  await boss.send(
+    Q.refreshProducts,
+    { shop, shopId: shopId.toString() },
+    { singletonKey: shopId.toString() },
+  );
+}
+
+async function fanOut(queue: string, spreadSeconds = 30 * 60) {
+  const boss = await getBoss();
+  const shops = await activeShops();
+  for (const s of shops) {
+    await boss.send(
+      queue,
+      { shop: s.domain, shopId: s.shopId.toString() },
+      {
+        singletonKey: s.shopId.toString(),
+        startAfter: Math.floor(Math.random() * spreadSeconds),
+      },
+    );
+  }
+}
+
+// ── Workers ─────────────────────────────────────────────────────────────────
+
+async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
+  const { admin } = await unauthenticated.admin(shop);
+  const id = BigInt(shopId);
+  await syncOrder(admin, id, orderGid);
+  if (webhookId) {
+    await withShop(id, (tx) =>
+      tx.webhookInbox.updateMany({
+        where: { webhookId },
+        data: { processedAt: new Date(), attempts: { increment: 1 } },
+      }),
+    );
+  }
+  // Free plan: past the monthly limit, pay-as-you-go charges the order (once); then
+  // the limit is applied (pause the card if pay-as-you-go is off).
+  await applyLimit(admin, id, async (timeZone) => {
+    await chargeOrderOverage(admin, id, BigInt(orderGid.split("/").pop()!), timeZone);
+  });
+}
+
+type JobAdmin = Awaited<ReturnType<typeof unauthenticated.admin>>["admin"];
+
+/**
+ * Apply the Free plan's limit (pause, or resume next month). `before` runs first with
+ * the shop's time zone (e.g. to send an order's pay-as-you-go charge).
+ */
+async function applyLimit(
+  admin: JobAdmin,
+  shopId: bigint,
+  before?: (timeZone: string) => Promise<void>,
+): Promise<void> {
+  const res = await admin.graphql(
+    `#graphql
+    query TrimmingsLimitContext {
+      shop { ianaTimezone }
+      currentAppInstallation { config: metafield(namespace: "trimmings", key: "config") { jsonValue } }
+    }`,
+  );
+  const { data } = (await res.json()) as {
+    data?: { shop: { ianaTimezone: string }; currentAppInstallation: { config: { jsonValue: { enabled?: boolean } } | null } };
+  };
+  const config = data?.currentAppInstallation.config?.jsonValue;
+  if (!config) return; // setup not finished
+  const timeZone = data!.shop.ianaTimezone || "UTC";
+  if (before) await before(timeZone);
+  await enforceFreeLimit(admin, shopId, timeZone, config.enabled === true);
+}
+
+async function refreshProducts({ shop, shopId }: ShopJob) {
+  const { admin } = await unauthenticated.admin(shop);
+  const id = BigInt(shopId);
+  await syncSubscription(admin, id);
+  await applyLimit(admin, id);
+  await refreshProductList(admin);
+}
+
+/**
+ * Nightly safety net: webhooks are a speed-up, this is the source of truth.
+ * Catches missed deliveries, order edits and late refunds from the last 48 hours.
+ */
+async function reconcileOrders({ shop, shopId }: ShopJob) {
+  const { admin } = await unauthenticated.admin(shop);
+  const id = BigInt(shopId);
+  const since = new Date(Date.now() - 48 * 3600 * 1000).toISOString();
+
+  let after: string | null = null;
+  for (let page = 0; page < 20; page++) {
+    const res = await admin.graphql(
+      `#graphql
+      query TrimmingsReconcile($q: String!, $after: String) {
+        orders(first: 100, after: $after, query: $q, sortKey: UPDATED_AT) {
+          nodes { id lineItems(first: 50) { nodes { customAttributes { key } } } }
+          pageInfo { hasNextPage endCursor }
+        }
+      }`,
+      { variables: { q: `updated_at:>='${since}'`, after } },
+    );
+    const json = (await res.json()) as {
+      data?: {
+        orders: {
+          nodes: { id: string; lineItems: { nodes: { customAttributes: { key: string }[] }[] } }[];
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+        };
+      };
+    };
+    const orders = json.data?.orders;
+    if (!orders) {
+      // Throw, don't return quietly: e.g. ACCESS_DENIED when protected customer data
+      // access is missing means sales go uncounted, and pg-boss should retry/record it.
+      const errors = (json as { errors?: unknown }).errors;
+      throw new Error(`reconcile-orders: no orders data for ${shop}: ${JSON.stringify(errors ?? json).slice(0, 500)}`);
+    }
+
+    for (const o of orders.nodes) {
+      const isUpsell = o.lineItems.nodes.some((li) =>
+        li.customAttributes.some((a) => a.key === UPSELL_PROPERTY),
+      );
+      if (isUpsell) {
+        await syncOrder(admin, id, o.id);
+      }
+    }
+    if (!orders.pageInfo.hasNextPage) return;
+    after = orders.pageInfo.endCursor;
+  }
+}

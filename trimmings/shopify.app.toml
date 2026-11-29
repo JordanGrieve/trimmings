@@ -1,0 +1,53 @@
+# Learn more about configuring your app at https://shopify.dev/docs/apps/tools/cli/configuration
+
+client_id = "1a7e9c25090e1677839300fc23fb026e"
+name = "Trimmings"
+embedded = true
+application_url = "https://trimmings-web-production.up.railway.app" # Railway (production)
+
+[access_scopes]
+# read_products: collection products + best-seller sort for the upsell list
+# read_orders:   re-fetch orders from webhooks to count upsell sales (needs protected customer data Level 1)
+# read_themes:   placement check (theme name, cart template). Read only.
+scopes = "read_products,read_orders,read_themes"
+
+# Required from 1 Dec 2026 for apps with a theme app extension.
+# Our storefront code only talks to Shopify origins, so the list is empty.
+[network_access]
+allowed_sources = [ ]
+
+[webhooks]
+api_version = "2026-10" # match ApiVersion.October26 in app/shopify.server.ts
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  # TODO(protected customer data): Shopify refuses order webhooks (and the Order
+  # object) until the app has App Store distribution + protected customer data
+  # access. Uncomment both once that's granted, then `shopify app deploy`.
+  #
+  # No server-side filter: on the dev store, `filter = "line_items.properties.name:_upsell"`
+  # produced no deliveries for an order that had the property. The handler drops
+  # orders without an `_upsell` line before touching the database instead.
+  # [[webhooks.subscriptions]]
+  # uri = "/webhooks/orders"
+  # topics = [ "orders/create", "orders/paid", "orders/cancelled" ]
+  #
+  # [[webhooks.subscriptions]]
+  # uri = "/webhooks/refunds/create"
+  # topics = [ "refunds/create" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/compliance"
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
+[auth]
+redirect_urls = [ "https://trimmings-web-production.up.railway.app/auth/callback", "https://trimmings-web-production.up.railway.app/api/auth" ]
+
+[build]
+automatically_update_urls_on_dev = true

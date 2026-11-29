@@ -1,0 +1,16 @@
+{%- comment -%}
+  App embed: loads on every page so the upsell can appear inside the theme's own
+  cart drawer. trimmings.js finds the drawer (per-theme registry + merchant selector)
+  and inserts the card above the checkout area.
+{%- endcomment -%}
+{%- render 'trimmings-data' -%}
+
+{% schema %}
+{
+  "name": "t:embed.name",
+  "target": "body",
+  "javascript": "trimmings.js",
+  "stylesheet": "trimmings.css",
+  "settings": []
+}
+{% endschema %}

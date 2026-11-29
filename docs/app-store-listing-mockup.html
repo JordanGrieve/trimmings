@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>App Store listing mockup: cart upsell v1</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;background:transparent}
+  main{max-width:1100px;margin:0 auto;padding:4px 0 30px}
+  h2{font-size:17px;margin:30px 0 6px} .cap{font-size:12.5px;opacity:.75;margin:6px 2px 0}
+  /* brand */
+  .f{--cream:#f6f1e7;--green:#14432f;--lime:#c9f27a;--ink:#1d1d1b;position:relative;aspect-ratio:16/9;width:100%;border-radius:14px;overflow:hidden;background:var(--cream);color:var(--ink);display:flex;container-type:inline-size}
+  .f.dark{background:var(--green);color:#fff}
+  .copy{flex:0 0 40%;padding:5.5cqw 0 4cqw 5cqw;display:flex;flex-direction:column;justify-content:center}
+  .copy h3{font-size:4.4cqw;line-height:1.08;margin:0 0 1.6cqw;letter-spacing:-.02em}
+  .copy h3 em{font-style:normal;background:var(--lime);color:var(--green);padding:0 .6cqw;border-radius:.6cqw}
+  .copy p{font-size:1.75cqw;margin:0 0 1.6cqw;opacity:.85;line-height:1.35}
+  .copy ul{margin:0;padding:0;list-style:none;font-size:1.6cqw}
+  .copy li{margin:.6cqw 0;display:flex;gap:.8cqw;align-items:center}
+  .copy li:before{content:"✓";display:inline-flex;align-items:center;justify-content:center;width:2cqw;height:2cqw;border-radius:50%;background:var(--green);color:#fff;font-size:1.1cqw;flex:none}
+  .f.dark .copy li:before{background:var(--lime);color:var(--green)}
+  .stage{flex:1;position:relative;display:flex;align-items:center;justify-content:center;gap:2cqw;padding:3cqw}
+  .logo{position:absolute;left:5cqw;bottom:3cqw;font-weight:800;font-size:1.6cqw;display:flex;align-items:center;gap:.8cqw;opacity:.9}
+  .logo i{width:2.4cqw;height:2.4cqw;border-radius:.7cqw;background:var(--green);display:inline-block;position:relative}
+  .f.dark .logo i{background:var(--lime)}
+  /* phone */
+  .ph{width:22cqw;border:1cqw solid #111;border-radius:3.2cqw;background:#fff;overflow:hidden;font-size:1.15cqw;color:#1d1d1b;box-shadow:0 2cqw 4cqw rgba(0,0,0,.18);flex:none}
+  .ph .nb{height:1.6cqw;background:#111}
+  .dh{display:flex;justify-content:space-between;padding:1.1cqw 1.3cqw;border-bottom:1px solid #e6e6e6;font-weight:700}
+  .ln{display:flex;gap:.9cqw;padding:.9cqw 1.3cqw;align-items:center}
+  .im{width:4.4cqw;height:4.4cqw;border-radius:.7cqw;background:linear-gradient(135deg,#d9d4c7,#b4ab98);flex:none}
+  .im.b{background:linear-gradient(135deg,#c9d6df,#8ea3b3)} .im.e{background:linear-gradient(135deg,#ead2c6,#c4977f)} .im.g{background:linear-gradient(135deg,#d3dfc9,#98ad85)}
+  .im.s{width:3.4cqw;height:3.4cqw}
+  .lt{flex:1} .lt small{display:block;color:#666}
+  .up{margin:.6cqw 1cqw;padding:.9cqw;border-radius:.9cqw;background:#f5f3ee;position:relative}
+  .uh{font-size:.95cqw;font-weight:800;letter-spacing:.08em;text-transform:uppercase;color:#444;margin-bottom:.4cqw}
+  .ad{font-size:1cqw;padding:.35cqw .9cqw;border-radius:.6cqw;border:1px solid #777;background:#fff}
+  .ad.fill{background:#1d1d1b;color:#fff;border-color:#1d1d1b}
+  .st{text-decoration:line-through;color:#666;margin-right:.3cqw}
+  .ck{margin:.8cqw 1cqw 1.2cqw;background:#1d1d1b;color:#fff;text-align:center;padding:1cqw;border-radius:.9cqw;font-weight:700}
+  .glow{outline:.35cqw solid var(--lime);outline-offset:.35cqw}
+  .callout{position:absolute;background:#fff;color:#1d1d1b;border-radius:1.2cqw;padding:1.2cqw;box-shadow:0 1.6cqw 3.2cqw rgba(0,0,0,.2);font-size:1.25cqw}
+  .tagp{display:inline-block;background:var(--lime);color:var(--green);font-weight:800;font-size:1cqw;padding:.25cqw .8cqw;border-radius:2cqw;margin-bottom:.6cqw}
+  /* desktop window (no browser chrome, per rule 4.4.4) */
+  .win{background:#fff;color:#1d1d1b;border-radius:1.2cqw;box-shadow:0 2cqw 4cqw rgba(0,0,0,.18);overflow:hidden;font-size:1.15cqw}
+  .wtop{background:#1d1d1b;color:#fff;padding:.8cqw 1.4cqw;display:flex;justify-content:space-between;font-size:1.05cqw}
+  .wb{padding:1.6cqw}
+  .bn{border-radius:.9cqw;padding:1cqw 1.2cqw;margin-bottom:1cqw;display:flex;gap:1cqw}
+  .bn.ok{background:#cdfee1;color:#0c5132} .bn.wa{background:#fff1c7;color:#5e4200}
+  .bn b{display:block}
+  .pb{display:inline-block;margin-top:.6cqw;margin-right:.5cqw;font-size:1cqw;padding:.4cqw 1cqw;border-radius:.7cqw;background:#1d1d1b;color:#fff}
+  .sb{display:inline-block;margin-top:.6cqw;font-size:1cqw;padding:.35cqw 1cqw;border-radius:.7cqw;border:1px solid #777}
+  .stp{display:flex;gap:.6cqw;margin-bottom:1.2cqw;font-size:1.05cqw}
+  .stp span{flex:1;padding:.6cqw .8cqw;border-radius:.7cqw;background:#cdfee1;color:#0c5132}
+  .stp span.on{background:#1d1d1b;color:#fff}
+  .kp{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:1cqw;margin-bottom:1.2cqw}
+  .k{border:1px solid #e3e3e3;border-radius:.9cqw;padding:1cqw} .k .v{font-size:2.4cqw;font-weight:800} .k .l{font-size:1cqw;color:#555}
+  .k.h{background:#f1fbf5;border-color:#b5e3c6}
+  table{width:100%;border-collapse:collapse;font-size:1.1cqw} td,th{padding:.6cqw .4cqw;border-bottom:1px solid #eee;text-align:left} th{color:#555}
+  .pill{font-size:.95cqw;padding:.1cqw .7cqw;border-radius:2cqw;background:#cdfee1;color:#0c5132;font-weight:700}
+  .code{font-family:ui-monospace,Consolas,monospace;font-size:1cqw;background:#f1f1f1;padding:.1cqw .5cqw;border-radius:.4cqw}
+  .tpls{display:flex;gap:.8cqw;margin:.4cqw 0 1.2cqw} .tpls span{flex:1;text-align:center;border:1px solid #ccc;border-radius:.8cqw;padding:.7cqw;font-size:1.05cqw} .tpls span.on{border:.25cqw solid #1d1d1b}
+  .fld{margin-bottom:.9cqw;font-size:1.05cqw} .fld b{display:block;margin-bottom:.3cqw} .inp{border:1px solid #999;border-radius:.7cqw;padding:.5cqw .8cqw}
+  .sw{display:inline-block;width:2cqw;height:2cqw;border-radius:50%;vertical-align:middle;margin-right:.4cqw;border:1px solid #ccc}
+  /* listing page frame */
+  .listing{border:1px solid rgba(127,127,127,.3);border-radius:14px;padding:18px;background:#fff;color:#1d1d1b}
+  .lhead{display:flex;gap:16px;align-items:center;margin-bottom:12px}
+  .icon{width:76px;height:76px;border-radius:18px;background:#14432f;display:flex;align-items:center;justify-content:center;flex:none}
+  .icon svg{width:46px;height:46px}
+  .lname{font-size:20px;font-weight:800} .lsub{color:#555;font-size:13.5px}
+  .thumbs{display:grid;grid-template-columns:2fr 1fr 1fr;grid-template-rows:1fr 1fr;gap:6px;margin:10px 0 14px}
+  .thumbs div{border-radius:8px;background:#f6f1e7;border:1px solid #e6dfcf;font-size:11px;padding:6px;color:#14432f;font-weight:700}
+  .thumbs div:first-child{grid-row:span 2;background:#14432f;color:#c9f27a;display:flex;align-items:flex-end;font-size:14px}
+  .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;font-size:13px}
+  .cols h4{margin:0 0 4px;font-size:13px}
+  .cols ul{margin:0;padding-left:18px}
+  .note{font-size:12.5px;opacity:.8;margin-top:8px}
+  .rules{font-size:13px;margin:6px 0 0;padding-left:18px}
+  .rules li{margin:3px 0}
+  @media(max-width:600px){.cols{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+
+<h2>The listing page: what a merchant sees first</h2>
+<div class="listing">
+  <div class="lhead">
+    <div class="icon"><svg viewBox="0 0 48 48" fill="none"><path d="M8 12h5l4 20h20l4-14H16" stroke="#f6f1e7" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="19" cy="38" r="3" fill="#f6f1e7"/><circle cx="34" cy="38" r="3" fill="#f6f1e7"/><path d="M30 6v10M25 11h10" stroke="#c9f27a" stroke-width="3.4" stroke-linecap="round"/></svg></div>
+    <div><div class="lname">Nudge: In-Cart Upsell</div><div class="lsub">Add product suggestions to your own cart drawer. No new cart, no code.</div></div>
+  </div>
+  <div class="thumbs"><div>Feature image</div><div>1 · Your theme</div><div>2 · 3 steps</div><div>3 · Styles</div><div>4 · Every sale</div></div>
+  <div class="cols">
+    <div><h4>Introduction (≤ 100 chars)</h4>Suggest products inside the cart your shoppers already use, and see every sale it brings in.
+      <h4 style="margin-top:10px">Details</h4>Pick a collection, choose one of three card styles and go live. Nudge finds your theme's cart drawer and cart page automatically and matches your fonts and colours. Every upsell sale links to the real Shopify order, so you can check each one.</div>
+    <div><h4>Feature bullets (≤ 80 chars each)</h4><ul>
+      <li>Adds to your existing cart drawer and cart page. Keeps your theme's look</li>
+      <li>Live in 3 steps: pick a collection, choose a style, go live</li>
+      <li>Three card styles that use your theme's fonts and colours</li>
+      <li>Each upsell sale links to its Shopify order, so you can check it</li>
+      <li>Hides sold-out items and products already in the cart</li></ul></div>
+  </div>
+  <p class="note">"Nudge" is a working title. We need to check it against existing App Store names and trademarks before using it. The name is 21 characters, inside the 30-character limit.</p>
+</div>
+
+<h2>Feature image (1600 × 900)</h2>
+<div class="f dark">
+  <div class="copy"><h3>Upsells inside <em>your own</em> cart</h3><p>No new cart drawer to learn. Nudge adds one small block that looks like it was always part of your theme.</p>
+    <ul><li>Cart drawer and cart page</li><li>Matches your fonts and colours</li><li>Live in 3 steps</li></ul></div>
+  <div class="stage">
+    <div class="ph"><div class="nb"></div><div class="dh"><span>Your cart (1)</span><span>✕</span></div>
+      <div class="ln"><div class="im"></div><div class="lt">Linen shirt<small>M / Sand</small></div>$48</div>
+      <div class="ln"><div class="im g"></div><div class="lt">Wool socks<small>One size</small></div>$14</div>
+      <div class="up glow"><div class="uh">Complete the look</div>
+        <div class="ln" style="padding:.3cqw 0"><div class="im s b"></div><div class="lt">Canvas tote<small><span class="st">$28</span>$22</small></div><span class="ad">Add</span></div>
+        <div class="ln" style="padding:.3cqw 0"><div class="im s e"></div><div class="lt">Silk scarf<small>$24</small></div><span class="ad">Add</span></div></div>
+      <div class="ck">Check out · $62</div></div>
+    <div class="callout" style="right:4cqw;top:7cqw;width:17cqw"><span class="tagp">ADDED BY NUDGE</span><br>Sits at the bottom of your drawer, above checkout. Nothing else in your cart changes.</div>
+  </div>
+  <div class="logo"><i></i>Nudge</div>
+</div>
+<p class="cap">Dark green and lime is the brand pair. Upcart, iCart and Selleasy all use dark backgrounds, so our screenshots alternate dark with a light cream to stand out in search results.</p>
+
+<h2>Screenshot 1: "Works with the cart you already have"</h2>
+<div class="f">
+  <div class="copy"><h3>Fits <em>your</em> theme</h3><p>Three different stores, one block. It takes on each theme's fonts and colours automatically.</p>
+    <ul><li>Finds your cart drawer for you</li><li>Also works on the full cart page</li><li>No code or CSS selectors</li></ul></div>
+  <div class="stage" style="gap:1.4cqw">
+    <div class="ph" style="width:17cqw;font-family:Georgia,serif"><div class="nb"></div><div class="dh" style="background:#fbf7f0"><span>Basket</span><span>✕</span></div>
+      <div class="ln"><div class="im e"></div><div class="lt">Candle<small>Fig</small></div>£22</div>
+      <div class="up" style="background:#fbf7f0"><div class="uh">You might like</div><div class="ln" style="padding:.2cqw 0"><div class="im s"></div><div class="lt">Wick trimmer<small>£12</small></div><span class="ad" style="border-radius:2cqw">Add</span></div></div>
+      <div class="ck" style="background:#7a4b2a;border-radius:2cqw">Checkout</div></div>
+    <div class="ph" style="width:17cqw;margin-top:-4cqw"><div class="nb"></div><div class="dh" style="background:#0f1a2b;color:#fff"><span>CART</span><span>✕</span></div>
+      <div class="ln"><div class="im b"></div><div class="lt">Trail shoe<small>UK 9</small></div>$129</div>
+      <div class="up" style="background:#eef3fa"><div class="uh" style="color:#0f1a2b">Gear up</div><div class="ln" style="padding:.2cqw 0"><div class="im s g"></div><div class="lt">Running socks<small>$16</small></div><span class="ad fill" style="background:#2b6be4;border-color:#2b6be4;border-radius:.2cqw">ADD</span></div></div>
+      <div class="ck" style="background:#2b6be4;border-radius:.2cqw">CHECKOUT</div></div>
+    <div class="ph" style="width:17cqw"><div class="nb"></div><div class="dh"><span>Your bag</span><span>✕</span></div>
+      <div class="ln"><div class="im g"></div><div class="lt">Matcha tin<small>100g</small></div>$32</div>
+      <div class="up" style="background:#f0f5ec"><div class="uh" style="color:#3c5a2a">Goes well with</div><div class="ln" style="padding:.2cqw 0"><div class="im s b"></div><div class="lt">Bamboo whisk<small>$18</small></div><span class="ad fill" style="background:#3c5a2a;border-color:#3c5a2a">+ Add</span></div></div>
+      <div class="ck" style="background:#3c5a2a">Check out</div></div>
+  </div>
+  <div class="logo"><i></i>Nudge</div>
+</div>
+
+<h2>Screenshot 2: "Live in 3 steps"</h2>
+<div class="f dark">
+  <div class="copy"><h3>Live in <em>3 steps</em></h3><p>Pick a collection, choose a style, go live. We check your theme and tell you exactly what we found.</p>
+    <ul><li>Uses Shopify's own product picker</li><li>Placement checked automatically</li><li>A plain fix if we can't find your drawer</li></ul></div>
+  <div class="stage"><div class="win" style="width:52cqw">
+    <div class="wtop"><span>Nudge</span><span>Step 3 of 3 · Go live</span></div>
+    <div class="wb">
+      <div class="stp"><span>✓ Products</span><span>✓ Style</span><span class="on">3 Go live</span></div>
+      <div class="bn ok"><span>✓</span><div><b>Found your cart drawer and cart page</b>Your upsell will appear at the bottom of both.<br><span class="pb">Go live</span><span class="sb">Open my store to check</span></div></div>
+      <div class="bn wa"><span>!</span><div><b>Example when we can't find it</b>We'll show it on your cart page now, and add support for your drawer.<br><span class="sb" style="border-color:#5e4200">Send us your theme</span></div></div>
+    </div></div></div>
+  <div class="logo"><i></i>Nudge</div>
+</div>
+
+<h2>Screenshot 3: "Three styles, your colours"</h2>
+<div class="f">
+  <div class="copy"><h3>Three styles. <em>Your</em> colours.</h3><p>Pick a row, carousel or grid. Edit the heading and button text, and see the change straight away in a preview with your real products.</p>
+    <ul><li>Compact row, carousel or two-up grid</li><li>Theme fonts and colours by default</li><li>Mobile and desktop preview</li></ul></div>
+  <div class="stage"><div class="win" style="width:54cqw;display:flex">
+    <div class="wb" style="flex:0 0 46%;border-right:1px solid #eee">
+      <div class="fld"><b>Card style</b><div class="tpls"><span class="on">Row</span><span>Carousel</span><span>Grid</span></div></div>
+      <div class="fld"><b>Heading</b><div class="inp">Complete the look</div></div>
+      <div class="fld"><b>Button text</b><div class="inp">Add</div></div>
+      <div class="fld"><b>Colours</b><span class="sw" style="background:#1d1d1b"></span><span class="sw" style="background:#f5f3ee"></span> Use my theme's</div>
+    </div>
+    <div style="flex:1;background:#f1f1f1;display:flex;align-items:center;justify-content:center;padding:1.2cqw">
+      <div class="ph" style="width:20cqw;box-shadow:none"><div class="nb"></div><div class="dh"><span>Your cart (1)</span><span>✕</span></div>
+        <div class="ln"><div class="im"></div><div class="lt">Linen shirt<small>M / Sand</small></div>$48</div>
+        <div class="up glow"><div class="uh">Complete the look</div><div class="ln" style="padding:.2cqw 0"><div class="im s b"></div><div class="lt">Canvas tote<small><span class="st">$28</span>$22</small></div><span class="ad">Add</span></div></div>
+        <div class="ck">Check out · $48</div></div></div>
+  </div></div>
+  <div class="logo"><i></i>Nudge</div>
+</div>
+
+<h2>Screenshot 4: "Every sale linked to a real order"</h2>
+<div class="f dark">
+  <div class="copy"><h3>Every sale, <em>linked</em> to its order</h3><p>We count paid orders only, minus refunds. Click any number to see the matching Shopify orders.</p>
+    <ul><li>Purchases, not clicks or add-to-carts</li><li>Refunds taken off automatically</li><li>Check any figure against Shopify</li></ul></div>
+  <div class="stage"><div class="win" style="width:54cqw">
+    <div class="wtop"><span>Nudge</span><span>Home · Last 30 days</span></div>
+    <div class="wb">
+      <div class="kp"><div class="k h"><div class="l">Sales from your cart upsell</div><div class="v">$3,412</div><div class="l">78 paid orders</div></div>
+        <div class="k"><div class="l">Orders with an upsell</div><div class="v">6.1%</div></div>
+        <div class="k"><div class="l">Avg upsell value</div><div class="v">$43.74</div></div></div>
+      <table><thead><tr><th>Order</th><th>Upsell item</th><th>Amount</th><th>Status</th></tr></thead><tbody>
+        <tr><td>#1042</td><td>Canvas tote</td><td>$22.00</td><td><span class="pill">Paid</span></td></tr>
+        <tr><td>#1039</td><td>Silk scarf</td><td>$24.00</td><td><span class="pill">Paid</span></td></tr>
+        <tr><td>#1031</td><td>Canvas tote ×2</td><td>$44.00</td><td><span class="pill">Paid</span></td></tr></tbody></table>
+      <div style="font-size:1cqw;color:#555;margin-top:.8cqw">Tracked with a hidden line-item tag <span class="code">_upsell</span>, so it shows on the order in Shopify too.</div>
+    </div></div></div>
+  <div class="logo"><i></i>Nudge</div>
+</div>
+<p class="cap">The dashboard figures are example data inside the app's own interface, which competitors also show. There are no revenue claims in the headlines, as the App Store rules require.</p>
+
+<h2>Screenshot 5: "Shoppers only see what makes sense"</h2>
+<div class="f">
+  <div class="copy"><h3>Only <em>useful</em> suggestions</h3><p>Shoppers never see items already in their cart or out of stock, and prices always come straight from Shopify.</p>
+    <ul><li>Skips products already in the cart</li><li>Skips sold-out items</li><li>No countdown timers or fake urgency</li></ul></div>
+  <div class="stage" style="gap:3cqw">
+    <div class="ph" style="width:19cqw"><div class="nb"></div><div class="dh"><span>Your cart (2)</span><span>✕</span></div>
+      <div class="ln"><div class="im"></div><div class="lt">Linen shirt<small>M / Sand</small></div>$48</div>
+      <div class="ln"><div class="im b"></div><div class="lt">Canvas tote<small>Navy</small></div>$22</div>
+      <div class="up"><div class="uh">Complete the look</div><div class="ln" style="padding:.2cqw 0"><div class="im s e"></div><div class="lt">Silk scarf<small>$24</small></div><span class="ad">Add</span></div></div>
+      <div class="ck">Check out · $70</div></div>
+    <div style="display:flex;flex-direction:column;gap:1.2cqw;font-size:1.3cqw">
+      <div class="callout" style="position:static;width:20cqw"><b>Canvas tote</b><br>Already in the cart, so it's hidden.</div>
+      <div class="callout" style="position:static;width:20cqw"><b>Leather belt</b><br>Sold out, so it's skipped.</div>
+      <div class="callout" style="position:static;width:20cqw"><b>Silk scarf</b><br>Shown, at the price set in Shopify.</div></div>
+  </div>
+  <div class="logo"><i></i>Nudge</div>
+</div>
+
+<h2>Rules these images follow</h2>
+<ul class="rules">
+  <li><b>No pricing, reviews, or revenue or outcome claims</b> in any image or headline. That rules out "Increase AOV 30%" and "67× return".</li>
+  <li><b>Every image shows the real interface</b> (cart or admin), with no browser windows or desktop backgrounds, and each image is different (rules 4.4.4 and 4.4.5).</li>
+  <li><b>No Shopify logo or trademarks</b> except to state compatibility (rule 4.4.3).</li>
+  <li><b>Sizes:</b> desktop screenshots at 1600 × 900, with alt text on each, plus a 1200 × 1200 app icon. Before launch, the real images will be captured from the built app, not these mockups.</li>
+  <li><b>Optional:</b> a 2–3 minute promo video in place of the feature image. Typing a store name and watching the drawer fill in would show the product best.</li>
+</ul>
+</main>
+</body>
+</html>

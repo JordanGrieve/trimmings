@@ -1,0 +1,18 @@
+FROM node:22-alpine AS build
+RUN apk add --no-cache openssl
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci
+COPY . .
+RUN npx prisma generate && npm run build && npm prune --omit=dev
+
+FROM node:22-alpine
+RUN apk add --no-cache openssl
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=build /app ./
+EXPOSE 3000
+# Node runs as PID 1 directly (not via npm/sh) so SIGTERM reaches it on deploys and the
+# job queue can stop gracefully. Migrations run before each deploy as the database owner
+# (.railway/railway.ts preDeployCommand; locally: `npm run setup`). The app connects as app_rw.
+CMD ["node", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]

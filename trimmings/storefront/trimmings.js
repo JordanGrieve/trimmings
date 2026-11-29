@@ -1,0 +1,437 @@
+/* global Shopify */
+/* Trimmings: cart upsell. Keep this small (Shopify suggests < 10 KB) and dependency-free.
+ * Talks only to Shopify (cart endpoints / Shopify.actions). Never to our server.
+ * All shop text is inserted with textContent, never innerHTML. */
+(function () {
+  "use strict";
+  if (window.__trimmings) return;
+  window.__trimmings = true;
+
+  var dataEl = document.getElementById("trimmings-data");
+  if (!dataEl) return;
+  var data;
+  try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
+  var cfg = data.config || {};
+  if (!cfg.enabled) return;
+
+  var DEBUG = /[?&]trimmings_debug=1/.test(location.search);
+  var ROOT = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
+
+  /* Known cart drawers. `root` finds the drawer; `before` is the element we insert
+   * the upsell above (usually the footer with the checkout button).
+   * UNVERIFIED: every selector here must be confirmed on a real store of each theme. */
+  /* `into`: append at the end of that element (e.g. a scrolling items list).
+   * `before`: insert above that element (e.g. the footer with checkout).
+   * Horizon: verified against the theme's snippets/cart-drawer.liquid (Nov 2026).
+   * The items list scrolls while the summary stays fixed, so we join the list. */
+  var REGISTRY = [
+    { name: "Horizon", root: "cart-drawer-component", into: ".cart-drawer__items" },
+    { name: "Dawn", root: "cart-drawer", before: ".drawer__footer" },
+    { name: "Dawn (legacy id)", root: "#CartDrawer", before: ".drawer__footer" },
+    { name: "Generic", root: "[id*='CartDrawer'], [class*='cart-drawer'], [data-cart-drawer]", before: "[class*='footer'], footer" }
+  ];
+
+  /* Full cart pages, used when the theme has no app block slot (e.g. vintage themes).
+   * We insert above `before` (subtotal / checkout area), else after the cart form. */
+  var CART_PAGE = [
+    { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
+    { name: "Debut", root: "form.cart", before: ".cart__footer" },
+    { name: "Dawn", root: "cart-items", before: null },
+    { name: "Generic", root: "form[action$='/cart'], form[action*='/cart?']", before: "[class*='footer'], [class*='subtotal']" }
+  ];
+
+  var inCart = {};
+  var status = "not checked";
+  var cartStatus = "not checked";
+
+  function el(tag, cls, text) {
+    var n = document.createElement(tag);
+    if (cls) n.className = cls;
+    if (text != null) n.textContent = text;
+    return n;
+  }
+
+  function candidates(place) {
+    var max = Math.max(1, Math.min(cfg.maxItems || 3, 8));
+    // A two-up grid taller than one row pushes checkout off small screens.
+    if (place === "drawer" && cfg.style === "grid") max = Math.min(max, 2);
+    // Short screens (phones): fewer suggestions in the drawer, so the theme's
+    // checkout button stays near the top of the drawer. The cart page keeps them all.
+    if (place === "drawer") max = Math.min(max, drawerLimit());
+    return (data.products || [])
+      .filter(function (p) { return p.available && !inCart[p.id]; })
+      .map(function (p) {
+        var v = (p.variants || []).filter(function (x) { return x.available; });
+        return v.length ? { p: p, variants: v } : null;
+      })
+      .filter(Boolean)
+      .slice(0, max);
+  }
+
+  /* A polite live region so screen readers hear "Added ..." without focus moving.
+   * Visually hidden, outside our re-rendered card. Cart drawers are modal dialogs
+   * (aria-modal), and screen readers such as VoiceOver ignore anything outside an
+   * open modal, so the region goes inside the drawer's dialog when there is one. */
+  // Any dialog, open or not: themes like Horizon build the card into the drawer's
+  // <dialog> while it's still closed, and the region must already be there (a live
+  // region is only announced if it existed before its text changed).
+  var MODAL = "[aria-modal='true'], dialog";
+  function liveRegion(host) {
+    host = host && host.isConnected ? host : document.body;
+    for (var i = 0; i < host.children.length; i++) {
+      if (host.children[i].classList.contains("trimmings-status")) return host.children[i];
+    }
+    var r = el("p", "trimmings-vh trimmings-status");
+    r.setAttribute("role", "status");
+    host.appendChild(r);
+    return r;
+  }
+  function announce(msg, host) {
+    var r = liveRegion(host);
+    r.textContent = "";
+    setTimeout(function () { r.textContent = msg; }, 50);
+  }
+
+  function vh(text) { return el("span", "trimmings-vh", text); }
+
+  function drawerLimit() {
+    var h = window.innerHeight || 800;
+    return h < 700 ? 1 : h < 860 ? 2 : 8;
+  }
+
+  var uid = 0;
+  function build(place) {
+    var items = candidates(place);
+    var wrap = el("section", "trimmings trimmings--" + (cfg.style || "row"));
+    wrap.setAttribute("data-trimmings", place);
+    if (!items.length) { wrap.hidden = true; return wrap; }
+
+    // In a drawer the theme's own title is usually an h2, so ours sits below it.
+    var h = el(place === "drawer" ? "h3" : "h2", "trimmings__heading", cfg.heading || "You may also like");
+    h.id = "trimmings-h-" + place + "-" + (++uid);
+    h.tabIndex = -1; // focus target if the list empties after an add
+    wrap.setAttribute("aria-labelledby", h.id);
+    wrap.appendChild(h);
+    var list = el("ul", "trimmings__list");
+    items.forEach(function (it) { list.appendChild(card(it)); });
+    wrap.appendChild(list);
+    return wrap;
+  }
+
+  function card(it) {
+    var p = it.p, v = it.variants[0];
+    var li = el("li", "trimmings__card");
+    if (p.image) {
+      // Decorative: the product name is the link right next to it.
+      var img = el("img", "trimmings__img");
+      img.src = p.image; img.alt = ""; img.loading = "lazy"; img.width = 120; img.height = 120;
+      li.appendChild(img);
+    }
+    var info = el("div", "trimmings__info");
+    var a = el("a", "trimmings__title", p.title); a.href = p.url;
+    info.appendChild(a);
+
+    var price = el("p", "trimmings__price");
+    function showPrice(x) {
+      price.textContent = "";
+      if (cfg.showCompareAt && x.compareAt) {
+        var was = el("s", "trimmings__was");
+        was.appendChild(vh("Original price "));
+        was.appendChild(document.createTextNode(x.compareAt));
+        price.appendChild(was);
+        price.appendChild(document.createTextNode(" "));
+        price.appendChild(vh("Sale price "));
+      }
+      price.appendChild(el("span", "trimmings__now", x.price));
+    }
+    showPrice(v);
+    info.appendChild(price);
+
+    var select = null;
+    if (it.variants.length > 1) {
+      var sid = "trimmings-v-" + p.id + "-" + (++uid);
+      // Visible label: the product's own option names ("Size", "Size / Colour").
+      // Screen readers also hear the product: "Size for Silk scarf".
+      var names = (p.options || []).filter(function (o) { return o && o !== "Title"; });
+      var lab = el("label", "trimmings__label", names.length ? names.join(" / ") : "Option");
+      lab.appendChild(vh(" for " + p.title));
+      lab.htmlFor = sid;
+      select = el("select", "trimmings__variant");
+      select.id = sid;
+      it.variants.forEach(function (x) {
+        var o = el("option", null, x.title); o.value = x.id; select.appendChild(o);
+      });
+      select.addEventListener("change", function () {
+        var x = it.variants.filter(function (y) { return String(y.id) === select.value; })[0];
+        if (x) showPrice(x);
+      });
+      info.appendChild(lab);
+      info.appendChild(select);
+    }
+    li.appendChild(info);
+
+    // Visible text first, product name added for screen readers. Voice control
+    // users can say the visible word ("Add"); the accessible name starts with it.
+    var btn = el("button", "trimmings__add trimmings__add--" + (cfg.buttonStyle || "outline"), cfg.buttonText || "Add");
+    btn.type = "button";
+    btn.appendChild(vh(" " + p.title));
+    btn.addEventListener("click", function () {
+      if (btn.getAttribute("aria-disabled") === "true") return;
+      add(select ? select.value : v.id, btn, p.title);
+    });
+    li.appendChild(btn);
+    return li;
+  }
+
+  /* Remember where keyboard focus was in our card so a re-render doesn't drop it
+   * back to the top of the page. Kept for 2 s, because themes like Dawn re-render the
+   * whole drawer around the add; each time we re-place the card we put focus
+   * back, but only while it's lost (on <body>), never taking it from somewhere else. */
+  var pendingFocus = null;
+  var AFTER_RELOAD = "trimmings:after-add";
+  function rememberFocus(btn) {
+    var section = btn.closest("[data-trimmings]");
+    if (!section) return;
+    var cards = [].slice.call(section.querySelectorAll(".trimmings__card"));
+    pendingFocus = { where: section.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")), until: Date.now() + 8000 };
+  }
+  function restoreFocus() {
+    var f = pendingFocus;
+    if (!f) return;
+    if (Date.now() > f.until) { pendingFocus = null; return; }
+    var a = document.activeElement;
+    if (a && a !== document.body && a.isConnected) return;
+    var section = document.querySelector("[data-trimmings='" + f.where + "']");
+    if (!section || section.hidden || !section.getClientRects().length ||
+        getComputedStyle(section).visibility === "hidden") return;
+    var btns = section.querySelectorAll(".trimmings__add");
+    var target = btns[Math.min(Math.max(f.index, 0), btns.length - 1)] || section.querySelector(".trimmings__heading");
+    if (target) target.focus();
+  }
+
+  function add(variantId, btn, title) {
+    btn.setAttribute("aria-disabled", "true");
+    btn.classList.add("is-busy");
+    var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
+    var host = btn.closest(MODAL); // captured now: the theme may re-render around the button
+    // Decide now, while the button is still in the page: the theme may re-render the
+    // drawer (removing it) before the add resolves.
+    if (document.activeElement === btn || btn.contains(document.activeElement)) rememberFocus(btn);
+    var ok = function () {
+      announce(title + " added to your cart.", host);
+      if (pendingFocus) pendingFocus.until = Date.now() + 2000;
+      btn.removeAttribute("aria-disabled");
+      btn.classList.remove("is-busy");
+      refreshCart();
+    };
+    var fail = function () {
+      announce("Sorry, " + title + " could not be added. Please try again.", host);
+      btn.removeAttribute("aria-disabled");
+      btn.classList.remove("is-busy");
+    };
+    var A = window.Shopify && Shopify.actions;
+    if (A && typeof A.updateCart === "function") {
+      A.updateCart(
+        { lines: [{ merchandiseId: "gid://shopify/ProductVariant/" + variantId, quantity: 1, attributes: attrs }] },
+        { event: { context: "dialog" } }
+      ).then(function (r) { if (r && r.userErrors && r.userErrors.length) fail(); else ok(); }, fail);
+      return;
+    }
+    fetch(ROOT + "cart/add.js", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      body: JSON.stringify({ items: [{ id: Number(variantId), quantity: 1, properties: { _upsell: attrs[0].value } }] })
+    }).then(function (res) {
+      if (!res.ok) { fail(); return; }
+      // No standard way to refresh an unknown theme's drawer: reload is ugly but
+      // correct. Carry the message and the keyboard position across the reload.
+      try {
+        sessionStorage.setItem(AFTER_RELOAD, JSON.stringify({
+          msg: title + " added to your cart.",
+          focus: pendingFocus ? { where: pendingFocus.where, index: pendingFocus.index } : null
+        }));
+      } catch (e) { /* private mode: the reload still works */ }
+      location.reload();
+    }, fail);
+  }
+
+  function refreshCart() {
+    return fetch(ROOT + "cart.js", { headers: { Accept: "application/json" } })
+      .then(function (r) { return r.json(); })
+      .then(function (cart) {
+        inCart = {};
+        (cart.items || []).forEach(function (i) { inCart[i.product_id] = true; });
+        renderAll();
+      })
+      .catch(function () { renderAll(); });
+  }
+
+  /* Take the theme's own text and background colours from where the card sits, so
+   * the filled button is the theme's colours swapped: its contrast always equals
+   * the theme's body-text contrast, on light and dark themes alike. */
+  function solidBackground(node) {
+    for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+      var c = getComputedStyle(n).backgroundColor;
+      var m = c.match(/rgba?\(([^)]+)\)/);
+      if (m) {
+        var parts = m[1].split(/[ ,/]+/).filter(Boolean);
+        var a = parts.length > 3 ? parseFloat(parts[3]) : 1;
+        if (a > 0.5) return c;
+      }
+    }
+    return "rgb(255, 255, 255)";
+  }
+  function applyThemeColors(section) {
+    if (!section.parentElement) return;
+    section.style.setProperty("--trm-fg", getComputedStyle(section).color);
+    section.style.setProperty("--trm-bg", solidBackground(section.parentElement));
+  }
+
+  function place(container, where, mode) {
+    var scope = where === "drawer" ? document : (mode === "append" ? container : document);
+    var old = scope.querySelector("[data-trimmings='" + where + "']");
+    var fresh = build(where);
+    if (old) old.replaceWith(fresh);
+    else if (mode === "append") container.appendChild(fresh);
+    else if (mode === "after") container.parentNode.insertBefore(fresh, container.nextSibling);
+    else container.parentNode.insertBefore(fresh, container);
+    applyThemeColors(fresh);
+    liveRegion(fresh.closest(MODAL));
+  }
+
+  /* Walk a registry: the first theme whose root exists wins. `into` appends to that
+   * element; `before` inserts above it. Cart pages may fall back to after the root;
+   * drawers must find their `before` element. */
+  function locate(list, drawer) {
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i], root;
+      try { root = document.querySelector(r.root); } catch (e) { continue; }
+      if (!root) continue;
+      var spot = r.into ? root.querySelector(r.into) : r.before ? root.querySelector(r.before) : null;
+      if (spot) return { el: spot, mode: r.into ? "append" : "before", name: r.name };
+      if (!drawer && !r.into) return { el: root, mode: "after", name: r.name };
+    }
+    return null;
+  }
+
+  function findDrawer() {
+    if (cfg.drawer && cfg.drawer.mode === "off") { status = "off (cart page only)"; return null; }
+    if (cfg.drawer && cfg.drawer.mode === "selector" && cfg.drawer.selector) {
+      try {
+        var t = document.querySelector(cfg.drawer.selector);
+        status = t ? "found via your selector" : "your selector matched nothing";
+        return t ? { el: t, mode: "before" } : null;
+      } catch (e) { status = "your selector is invalid"; return null; }
+    }
+    var spot = locate(REGISTRY, true);
+    status = spot ? "found (" + spot.name + ")" : "not found";
+    return spot;
+  }
+
+  function findCartPage() {
+    var spot = locate(CART_PAGE, false);
+    cartStatus = spot ? "found (" + spot.name + ")" : "not found";
+    return spot;
+  }
+
+  function renderAll() {
+    var slots = document.querySelectorAll("[data-trimmings-slot='cart-page']");
+    for (var i = 0; i < slots.length; i++) place(slots[i], "cart-page", "append");
+    if (data.template === "cart" && !slots.length) {
+      var spot = findCartPage();
+      if (spot) place(spot.el, "cart-page", spot.mode);
+    } else if (slots.length) {
+      cartStatus = "found (app block)";
+    }
+    if (data.template !== "cart") {
+      var target = findDrawer();
+      if (target) place(target.el, "drawer", target.mode);
+    }
+    hideUpsellProperties();
+    restoreFocus();
+    if (DEBUG) badge();
+  }
+
+  /* Themes should hide line properties starting with "_" but older ones (e.g. Debut)
+   * print them, so shoppers would see "_upsell: abc". Hide just that line. Checkout
+   * hides it already, and the property still reaches the order. */
+  var PROP_RE = /^_upsell\s*:?\s*\S*$/;
+  var norm = function (t) { return String(t || "").replace(/\s+/g, " ").trim(); };
+  function hideUpsellProperties() {
+    var scopes = document.querySelectorAll(
+      "form[action*='/cart'], cart-drawer, cart-drawer-component, #CartDrawer, [data-cart-drawer], [class*='cart-drawer'], [id*='CartDrawer']"
+    );
+    for (var i = 0; i < scopes.length; i++) {
+      var w = document.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT), n;
+      while ((n = w.nextNode())) {
+        if (n.nodeValue.indexOf("_upsell") === -1) continue;
+        var el = n.parentElement;
+        if (!el || el.closest("[data-trimmings]")) continue;
+        while (el.parentElement && el.parentElement !== scopes[i] && PROP_RE.test(norm(el.parentElement.textContent))) {
+          el = el.parentElement;
+        }
+        if (PROP_RE.test(norm(el.textContent))) el.style.display = "none";
+      }
+    }
+  }
+
+  function badge() {
+    var b = document.getElementById("trimmings-debug") || el("div");
+    b.id = "trimmings-debug";
+    b.className = "trimmings-debug";
+    b.setAttribute("role", "status");
+    b.textContent = data.template === "cart"
+      ? "Trimmings cart page: " + cartStatus
+      : "Trimmings drawer: " + status + " (open the drawer to re-check)";
+    if (!b.parentNode) document.body.appendChild(b);
+  }
+
+  // Themes rebuild their drawer HTML after cart changes, which removes our card.
+  // Watch for that and put it back (batched to one check per frame).
+  var queued = false;
+  function ensure() {
+    if (queued) return;
+    queued = true;
+    // A timer, not requestAnimationFrame: rAF is paused in hidden tabs, so a drawer
+    // re-rendered in the background would otherwise stay without the card.
+    setTimeout(function () {
+      queued = false;
+      var drawerOk = data.template === "cart" || !findDrawer() || document.querySelector("[data-trimmings='drawer']");
+      var slotsOk = true;
+      var slots = document.querySelectorAll("[data-trimmings-slot='cart-page']");
+      for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
+      if (data.template === "cart" && !slots.length && cartStatus.indexOf("found") === 0 &&
+          !document.querySelector("[data-trimmings='cart-page']")) slotsOk = false;
+      if (!drawerOk || !slotsOk) renderAll();
+      else { hideUpsellProperties(); restoreFocus(); }
+    }, 30);
+  }
+
+  ["shopify:cart:lines-update", "cart:updated", "cart:refresh", "cart:change"].forEach(function (ev) {
+    document.addEventListener(ev, refreshCart);
+  });
+
+  // Rotating a phone or resizing can change how many suggestions fit.
+  // Re-renders only when the limit itself changes, so no debounce is needed.
+  var lastLimit = drawerLimit();
+  window.addEventListener("resize", function () {
+    if (drawerLimit() !== lastLimit) { lastLimit = drawerLimit(); renderAll(); }
+  });
+
+  function start() {
+    // Back from a reload after an add (themes without Shopify.actions): say it
+    // worked, and return keyboard focus to the card if it's on this page.
+    try {
+      var after = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) || "null");
+      sessionStorage.removeItem(AFTER_RELOAD);
+      if (after) {
+        announce(after.msg);
+        if (after.focus) pendingFocus = { where: after.focus.where, index: after.focus.index, until: Date.now() + 8000 };
+      }
+    } catch (e) { /* ignore */ }
+    refreshCart();
+    new MutationObserver(ensure).observe(document.body, { childList: true, subtree: true });
+  }
+  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2000 });
+  else setTimeout(start, 200);
+})();

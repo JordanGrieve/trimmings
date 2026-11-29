@@ -1,0 +1,307 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Upsell app architecture</title>
+<style>
+  :root{--gap:14px}
+  body{margin:0;font-family:var(--font-sans);color:var(--foreground)}
+  h2{font-size:15px;margin:22px 0 4px}
+  h2:first-child{margin-top:0}
+  p.sub{margin:0 0 12px;color:var(--muted-foreground);font-size:12.5px;line-height:1.45}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:var(--radius);padding:16px}
+  svg text{font-family:var(--font-sans)}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:var(--gap)}
+  @media (max-width:640px){.grid2{grid-template-columns:1fr}}
+  .lbl{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted-foreground);margin:0 0 8px}
+  /* admin mock */
+  .admin{display:grid;grid-template-columns:150px 1fr;gap:0;padding:0;overflow:hidden}
+  @media (max-width:640px){.admin{grid-template-columns:1fr}.nav{display:none}}
+  .nav{background:var(--secondary);padding:12px 10px;font-size:12px}
+  .nav div{padding:6px 8px;border-radius:6px;margin-bottom:2px;color:var(--muted-foreground)}
+  .nav .on{background:var(--background);color:var(--foreground);font-weight:600}
+  .main{padding:14px 16px}
+  .row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+  .title{font-weight:600;font-size:14px}
+  .btn{display:inline-block;font-size:12px;padding:6px 10px;border-radius:7px;border:1px solid var(--border);background:var(--background)}
+  .btn.pri{background:var(--primary);color:var(--primary-foreground);border-color:var(--primary)}
+  .sec{border:1px solid var(--border);border-radius:8px;padding:10px 12px;margin-top:10px}
+  .sec h4{margin:0 0 6px;font-size:12.5px;display:flex;gap:8px;align-items:center}
+  .step{display:inline-flex;width:18px;height:18px;border-radius:50%;background:var(--primary);color:var(--primary-foreground);font-size:11px;align-items:center;justify-content:center}
+  .chips{display:flex;flex-wrap:wrap;gap:6px}
+  .chip{font-size:11.5px;padding:3px 8px;border-radius:999px;border:1px solid var(--border);background:var(--secondary)}
+  .chip.on{border-color:var(--primary);background:var(--accent);color:var(--accent-foreground)}
+  .field{font-size:12px;color:var(--muted-foreground);display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-top:6px}
+  .in{border:1px solid var(--border);border-radius:6px;padding:3px 8px;color:var(--foreground);background:var(--background)}
+  .prod{display:flex;gap:8px;align-items:center;font-size:12px;margin-top:6px}
+  .thumb{width:28px;height:28px;border-radius:6px;background:var(--chart-2);opacity:.75;flex:none}
+  .warn{font-size:11.5px;background:var(--warning-surface,var(--secondary));color:var(--foreground);border-radius:6px;padding:6px 8px;margin-top:8px}
+  /* buyer mocks */
+  .shop{background:#fff;color:#1a1a1a;border-radius:var(--radius);padding:16px;border:1px solid var(--border);font-family:var(--font-sans)}
+  .shop .muted{color:#6b6b6b;font-size:12px}
+  .shop .bar{height:6px;border-radius:3px;background:#e8f5ee;margin:6px 0 12px;overflow:hidden}
+  .shop .bar i{display:block;height:100%;width:100%;background:#1a7f4b}
+  .pimg{height:110px;border-radius:8px;background:linear-gradient(135deg,#f1e7dc,#d9c3ad);display:flex;align-items:center;justify-content:center;color:#7a5c41;font-size:12px}
+  .price{font-size:18px;font-weight:700;margin-top:8px}
+  .price s{font-weight:400;color:#595959;font-size:13px;margin-left:6px}
+  .sbtn{display:block;text-align:center;padding:10px;border-radius:8px;background:#1a1a1a;color:#fff;font-weight:600;font-size:13px;margin-top:10px}
+  .sbtn.ghost{background:transparent;color:#1a1a1a;border:1px solid #ccc;font-weight:500}
+  .tot{font-size:11.5px;color:#555;margin-top:8px;display:flex;justify-content:space-between}
+  .sel{border:1px solid #ccc;border-radius:6px;padding:5px 8px;font-size:12px;margin-top:8px}
+  .ty-row{display:flex;gap:10px;align-items:center;border:1px solid #e5e5e5;border-radius:8px;padding:10px;margin-top:8px}
+  .ty-row .pimg{height:56px;width:56px;flex:none;font-size:10px}
+  /* dashboard */
+  .kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:10px}
+  @media (max-width:640px){.kpis{grid-template-columns:repeat(2,1fr)}}
+  .kpi{border:1px solid var(--border);border-radius:8px;padding:8px 10px}
+  .kpi b{display:block;font-size:16px}
+  .kpi span{font-size:11px;color:var(--muted-foreground)}
+  .barrow{display:grid;grid-template-columns:120px 1fr 40px;gap:8px;align-items:center;font-size:12px;margin-top:6px}
+  .barrow .track{height:10px;background:var(--secondary);border-radius:5px;overflow:hidden}
+  .barrow .track i{display:block;height:100%;border-radius:5px}
+  table{width:100%;border-collapse:collapse;font-size:12px;margin-top:8px}
+  td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--border)}
+  th{font-weight:500;color:var(--muted-foreground);font-size:11px}
+  .ok{color:var(--success)} .note{font-size:11px;color:var(--muted-foreground);margin-top:8px}
+  .ck{display:flex;gap:8px;align-items:center;font-size:12.5px;padding:7px 0;border-top:1px solid var(--border)}
+  .ck em{margin-left:auto;font-style:normal;font-size:11px;color:var(--success)}
+  .ck em.lnk{color:var(--primary)}
+  .ck.done span{color:var(--muted-foreground);text-decoration:line-through}
+  .st{display:flex;gap:8px;align-items:center;font-size:12px;padding:4px 0}
+  .st i{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+  .st i.g{background:var(--success)} .st i.y{background:var(--warning)}
+  .up{color:var(--success);font-size:11px} .dn{color:var(--destructive);font-size:11px}
+  .ed{display:grid;grid-template-columns:190px 1fr 150px}
+  @media (max-width:640px){.ed{grid-template-columns:1fr}}
+  .tree{padding:12px;border-right:1px solid var(--border);background:var(--secondary)}
+  .node{background:var(--background);border:1px solid var(--border);border-radius:8px;padding:7px 9px;font-size:11.5px;display:flex;flex-direction:column;gap:1px}
+  .node span{color:var(--muted-foreground)} .node small{color:var(--muted-foreground);font-size:10.5px}
+  .node.sel{border-color:var(--primary);box-shadow:0 0 0 1px var(--primary)}
+  .abt{font-size:9.5px;font-weight:600;color:var(--primary);margin-left:4px}
+  .cb{width:18px;height:18px;border-radius:4px;border:1.5px solid #767676;display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex:none}
+  .cb.on{background:#1a1a1a;border-color:#1a1a1a;color:#fff}
+  .node.fb{border-style:dashed;margin-top:10px}
+  .br{display:grid;grid-template-columns:1fr;gap:6px;margin:8px 0 0 10px;padding-left:8px;border-left:2px solid var(--border)}
+  .tag{font-size:10px;font-weight:600;margin-bottom:3px} .tag.ok2{color:var(--success)} .tag.no{color:var(--destructive)}
+  .addn{font-size:11px;color:var(--primary);margin-top:10px}
+  .pane{padding:12px 14px}
+  .tabs{display:flex;gap:4px;border-bottom:1px solid var(--border);margin-bottom:10px;flex-wrap:wrap}
+  .tabs span{font-size:12px;padding:6px 10px;color:var(--muted-foreground);border-bottom:2px solid transparent}
+  .tabs span.on{color:var(--foreground);border-bottom-color:var(--primary);font-weight:600}
+  .tabs.sm span{font-size:11px;padding:4px 8px}
+  .sent{font-size:12.5px;line-height:2;color:var(--muted-foreground)}
+  .sent b{color:var(--foreground)}
+  .prev{padding:12px 10px;border-left:1px solid var(--border)}
+  .phone{background:#fff;color:#1a1a1a;border-radius:16px;border:6px solid #2a2a2a;padding:10px}
+  .phone .pm{font-size:10.5px;color:#1a7f4b;margin-bottom:6px}
+</style></head>
+<body>
+
+<h2>1 · System architecture</h2>
+<p class="sub">Shopify holds products, collections, offer settings and order attribution. Our database holds only logins, the billing ledger, stats and uninstall state. The buyer's path never touches the database.</p>
+<div class="card" style="padding:10px">
+<svg viewBox="0 0 700 470" width="100%" role="img" aria-label="Architecture diagram">
+  <defs>
+    <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0,0L10,5L0,10z" style="fill:var(--muted-foreground)"/></marker>
+  </defs>
+  <style>
+    .bx{fill:var(--background);stroke:var(--border);stroke-width:1.2}
+    .grp{fill:none;stroke-dasharray:4 4;stroke-width:1.2}
+    .t{font-size:12px;font-weight:600;fill:var(--foreground)}
+    .s{font-size:10.5px;fill:var(--muted-foreground)}
+    .g{font-size:11px;font-weight:700;letter-spacing:.05em}
+    .ln{stroke:var(--muted-foreground);stroke-width:1.2;fill:none;marker-end:url(#a)}
+    .lh{stroke:var(--chart-1);stroke-width:2;fill:none;marker-end:url(#a)}
+    .lt{font-size:10px;fill:var(--muted-foreground)}
+  </style>
+
+  <!-- Shopify group -->
+  <rect class="grp" x="8" y="8" width="684" height="150" rx="10" style="stroke:var(--chart-3)"/>
+  <text class="g" x="20" y="27" style="fill:var(--chart-3)">SHOPIFY (source of truth)</text>
+  <rect class="bx" x="20" y="38" width="155" height="52" rx="8"/><text class="t" x="32" y="58">Catalogue &amp; collections</text><text class="s" x="32" y="75">products · prices · stock</text>
+  <rect class="bx" x="187" y="38" width="155" height="52" rx="8"/><text class="t" x="199" y="58">App metafields</text><text class="s" x="199" y="75">shop config · copy · offer_ref</text>
+  <rect class="bx" x="354" y="38" width="155" height="52" rx="8"/><text class="t" x="366" y="58">Orders</text><text class="s" x="366" y="75">attribution metafield · tag</text>
+  <rect class="bx" x="521" y="38" width="160" height="52" rx="8"/><text class="t" x="533" y="58">App Pricing (billing)</text><text class="s" x="533" y="75">usage events · no caps</text>
+  <rect class="bx" x="20" y="98" width="200" height="50" rx="8" style="stroke:var(--chart-1)"/><text class="t" x="32" y="118">Post-purchase page</text><text class="s" x="32" y="135">one-click, charges saved card</text>
+  <rect class="bx" x="232" y="98" width="200" height="50" rx="8" style="stroke:var(--chart-1)"/><text class="t" x="244" y="118">Thank-you / order status</text><text class="s" x="244" y="135">reads metafields · no backend</text>
+  <rect class="bx" x="444" y="98" width="237" height="50" rx="8"/><text class="t" x="456" y="118">Webhooks</text><text class="s" x="456" y="135">orders · refunds · products · uninstall</text>
+
+  <!-- Our backend group -->
+  <rect class="grp" x="8" y="200" width="684" height="262" rx="10" style="stroke:var(--chart-2)"/>
+  <text class="g" x="20" y="219" style="fill:var(--chart-2)">OUR APP</text>
+  <rect class="bx" x="20" y="232" width="200" height="62" rx="8" style="stroke:var(--chart-1)"/><text class="t" x="32" y="252">Buyer API (stateless)</text><text class="s" x="32" y="268">GET /pp/offer  &lt;300 ms</text><text class="s" x="32" y="283">POST /pp/sign  &lt;100 ms</text>
+  <rect class="bx" x="232" y="232" width="200" height="62" rx="8"/><text class="t" x="244" y="252">Admin app</text><text class="s" x="244" y="268">React Router + Polaris</text><text class="s" x="244" y="283">offer editor · dashboard</text>
+  <rect class="bx" x="444" y="232" width="237" height="62" rx="8"/><text class="t" x="456" y="252">Queue + workers</text><text class="s" x="456" y="268">events · attribution · billing</text><text class="s" x="456" y="283">reconciler (hourly) · rollups</text>
+  <rect class="bx" x="20" y="330" width="200" height="62" rx="8"/><text class="t" x="32" y="350">Cache (Redis / edge KV)</text><text class="s" x="32" y="366">config · collection membership</text><text class="s" x="32" y="381">recommendations</text>
+  <rect class="bx" x="232" y="330" width="449" height="62" rx="8"/><text class="t" x="244" y="350">Postgres (small, keyed by shop_id)</text><text class="s" x="244" y="366">shops · sessions · offers · offer_items · funnel_steps</text><text class="s" x="244" y="381">usage_ledger · billing_cycles · daily_stats · eligibility_daily · offer_events (90 days)</text>
+  <text class="s" x="20" y="420">Blue = buyer's checkout path (must be fast). Grey = background.</text>
+  <text class="s" x="20" y="437">Uninstall: delete the shop's rows · shop/redact after 48 h · Shopify drops metafield definitions.</text>
+
+  <!-- arrows -->
+  <path class="lh" d="M120,148 V230"/><text class="lt" x="126" y="190">fetch offer · sign accept</text>
+  <path class="lh" d="M120,294 V328"/>
+  <path class="ln" d="M250,232 V190 H226 V92"/><text class="lt" x="256" y="196">compile &amp; save config</text>
+  <path class="ln" d="M332,294 V328"/>
+  <path class="ln" d="M562,148 V230"/>
+  <path class="ln" d="M600,232 V92"/><text class="lt" x="606" y="196">usage events</text>
+  <path class="ln" d="M520,294 V328"/>
+</svg>
+</div>
+
+<h2>2 · Merchant admin: Home and setup</h2>
+<p class="sub">From Abakira, AfterSell and Upsell.com: a starter funnel is built on install (switched off), a checklist ticks itself, and a status panel answers "is it working?", the #1 complaint across all 10 apps.</p>
+<div class="card admin">
+  <div class="nav"><div class="on">Home</div><div>Funnels</div><div>Analytics</div><div>Eligibility</div><div>Billing ledger</div><div>Settings</div></div>
+  <div class="main">
+    <div class="row"><div class="title">Welcome, Bean &amp; Co.</div><span class="btn pri">Turn on funnel</span></div>
+    <div class="sec"><h4>Get live in 3 steps · 2 of 3 done</h4>
+      <div class="ck done">✓ <span>Set as your post-purchase app</span><em>Detected</em></div>
+      <div class="ck done">✓ <span>Add the thank-you page block</span><em>Detected</em></div>
+      <div class="ck">3 <span>Turn on "Best-sellers starter" (15% → accept 15% / decline 25%)</span><em class="lnk">Review funnel →</em></div>
+      <div class="field">Max discount you're comfortable with <span class="in">20 %</span> (shared across all steps)</div>
+    </div>
+    <div class="grid2" style="margin-top:10px">
+      <div class="sec" style="margin-top:0"><h4>Is it working?</h4>
+        <div class="st"><i class="g"></i>Last offer shown · 4 min ago</div>
+        <div class="st"><i class="g"></i>Last accepted · 1 h ago (#1042)</div>
+        <div class="st"><i class="g"></i>Post-purchase app setting · us</div>
+        <div class="st"><i class="y"></i>Manual payment capture is on · <u>fix</u></div>
+      </div>
+      <div class="sec" style="margin-top:0"><h4>Last 30 days</h4>
+        <div class="st">Upsell revenue <b style="margin-left:auto">£2,184</b> <span class="up">▲ 12%</span></div>
+        <div class="st">Accept rate <b style="margin-left:auto">4.8%</b> <span class="up">▲ 0.6</span></div>
+        <div class="st">Revenue per order <b style="margin-left:auto">£0.71</b> <span class="dn">▼ 3%</span></div>
+        <div class="st">Eligible for post-purchase <b style="margin-left:auto">61%</b></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<h2>3 · Funnel editor</h2>
+<p class="sub">Funnel tree on the left (AfterSell, Abakira, Selleasy). The selected step's Triggers / Offer / Design tabs on the right (Kaching), with a live mobile/desktop preview (Zipify). Triggers read as sentences (Kaching, Intelligems).</p>
+<div class="card" style="padding:0;overflow:hidden">
+  <div class="row" style="padding:12px 14px;border-bottom:1px solid var(--border)"><div class="title">Christmas coffee add-on <span class="chip" style="margin-left:6px">Scheduled · 1–8 Dec</span></div><div><span class="btn">Templates</span> <span class="btn pri">Save</span></div></div>
+  <div class="ed">
+    <div class="tree">
+      <div class="node sel"><b>Offer 1 <span class="abt">A/B running</span></b><span>A: Dripper 20% off · B: Brew kit (3 items)</span><small>A 5.2% · B 6.9% · collecting data</small></div>
+      <div class="br"><div class="lane"><div class="tag ok2">Accepted</div><div class="node"><b>Offer 2</b><span>Gift wrap · £2</span><small>42 shown · 31%</small></div></div>
+      <div class="lane"><div class="tag no">Declined</div><div class="node"><b>Downsell</b><span>Filters ×100 · 30% off</span><small>770 shown · 3.1%</small></div></div></div>
+      <div class="node fb"><b>Thank-you fallback</b><span>If the post-purchase page didn't show</span><small>Wallet / BNPL / PayPal orders</small></div>
+      <div class="addn">+ Add step (max 3 accepts)</div>
+    </div>
+    <div class="pane">
+      <div class="tabs"><span>Triggers</span><span class="on">Offer</span><span>Design</span><span>A/B test</span></div>
+      <div class="sent">If the order <b>contains</b> <span class="in">Coffee beans</span> and subtotal <b>≥</b> <span class="in">£30</span> and country <b>is</b> <span class="in">GB, IE</span></div>
+      <div class="lbl" style="margin-top:12px">Product source</div>
+      <div class="chips"><span class="chip on">Pick products</span><span class="chip">Collection</span><span class="chip">Same product</span><span class="chip">Recommended (AI)</span><span class="chip">Bundle</span></div>
+      <div class="prod"><span class="thumb"></span>Ceramic pour-over dripper · buyer picks colour · qty 1</div>
+      <div class="lbl" style="margin-top:12px">Price</div>
+      <div class="chips"><span class="chip on">% off</span><span class="chip">£ off</span><span class="chip">Sale price</span><span class="chip">Store sale price</span><span class="chip">Qty tiers</span><span class="chip">Free gift</span></div>
+      <div class="field">Discount <span class="in">20 %</span> Keep ≥ <span class="in">5</span> in stock · Skip if already in order ✓</div>
+      <div class="field">Runs <span class="in">1 Dec → 8 Dec</span> Timer: <span class="in">until end date (real)</span></div>
+    </div>
+    <div class="prev">
+      <div class="tabs sm"><span class="on">Mobile</span><span>Desktop</span></div>
+      <div class="phone">
+        <div class="pm">✓ Order confirmed</div>
+        <div class="pimg" style="height:70px">image</div>
+        <div style="font-weight:600;font-size:12px;margin-top:6px">Pour-over dripper</div>
+        <div style="font-size:13px;font-weight:700">£19.20 <s style="font-weight:400;color:#595959;font-size:11px">£24.00</s></div>
+        <div class="sbtn" style="padding:6px;font-size:11px">Pay now · £19.20</div>
+        <div class="sbtn ghost" style="padding:6px;font-size:11px">Decline upsell offer 🔒</div>
+      </div>
+      <div class="note" style="margin-top:6px">Click headline or banner text to edit. 🔒 = fixed by Shopify (buttons, product title, price, image).</div>
+    </div>
+  </div>
+</div>
+
+<h2>4 · What the buyer sees</h2>
+<p class="sub">Left: the post-purchase page (one click, charges the saved card). Right: thank-you blocks (Abakira-style), each targeted by what happened on the post-purchase page.</p>
+<div class="grid2">
+  <div><p class="lbl">Post-purchase page</p>
+    <div class="shop">
+      <div class="muted">✓ Order #1042 confirmed. One more thing…</div>
+      <div class="bar"><i></i></div>
+      <div class="pimg">product image</div>
+      <div style="font-weight:600;margin-top:10px">Ceramic pour-over dripper</div>
+      <div class="muted">Pairs with the beans you just bought. Ships in the same parcel.</div>
+      <div class="price">£19.20<s>£24.00</s></div>
+      <div class="sel">Colour: Stone ▾</div>
+      <div class="tot"><span>Tax £3.20 · Shipping free</span><b>Total £19.20</b></div>
+      <div class="sbtn">Pay now · £19.20</div>
+      <div class="sbtn ghost">Decline upsell offer</div>
+      <div class="muted" style="margin-top:8px;text-align:center">Offer ends 8 Dec, 23:59</div>
+    </div>
+  </div>
+  <div><p class="lbl">Thank-you page widget</p>
+    <div class="shop">
+      <div style="font-weight:600">Thank you, Sam!</div>
+      <div class="muted">Your order is confirmed.</div>
+      <div style="font-weight:600;margin-top:4px;font-size:13px">Complete your brew kit</div>
+      <div class="ty-row"><div class="pimg">img</div><div style="flex:1"><div style="font-size:13px;font-weight:600">Pour-over dripper</div><div class="muted">£19.20 <s>£24.00</s></div></div><div class="sbtn" style="margin:0;padding:7px 10px;font-size:12px">Add</div></div>
+      <div class="ty-row"><div class="pimg">img</div><div style="flex:1"><div style="font-size:13px;font-weight:600">Paper filters ×100</div><div class="muted">£4.00</div></div><div class="sbtn" style="margin:0;padding:7px 10px;font-size:12px">Add</div></div>
+      <div class="muted" style="margin-top:10px">Opens a quick checkout as a separate order.</div>
+    </div>
+  </div>
+</div>
+
+<div class="grid2" style="margin-top:14px">
+  <div><p class="lbl">Post-purchase · multi-product "pick any" (v1)</p>
+    <div class="shop">
+      <div class="muted">✓ Order #1042 confirmed. Complete your brew kit:</div>
+      <div class="ty-row"><span class="cb on">✓</span><div class="pimg">img</div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">Pour-over dripper</div><div class="muted">£19.20 <s>£24.00</s> · Stone ▾</div></div></div>
+      <div class="ty-row"><span class="cb on">✓</span><div class="pimg">img</div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">Paper filters ×100</div><div class="muted">£3.20 <s>£4.00</s></div></div></div>
+      <div class="ty-row"><span class="cb"></span><div class="pimg">img</div><div style="flex:1"><div style="font-size:12.5px;font-weight:600">Glass server 600 ml</div><div class="muted">£20.00 <s>£25.00</s></div></div></div>
+      <div class="tot"><span>2 items · tax incl. · same parcel</span><b>Total £22.40</b></div>
+      <div class="sbtn">Pay now · £22.40</div>
+      <div class="sbtn ghost">Decline upsell offer</div>
+    </div>
+  </div>
+  <div><p class="lbl">Admin · A/B test results (v1)</p>
+    <div class="card" style="padding:12px">
+      <div class="row"><div class="title" style="font-size:13px">Offer 1 test · day 12</div><span class="chip">Running</span></div>
+      <table>
+        <tr><th>Arm</th><th>Eligible</th><th>Accept</th><th>Rev / order</th><th>Beats A</th></tr>
+        <tr><td>A · Dripper 20% off</td><td>212</td><td>5.2%</td><td>£0.98</td><td>—</td></tr>
+        <tr><td>B · Brew kit (3 items)</td><td>200</td><td>6.9%</td><td>£1.31</td><td>71% · not significant yet</td></tr>
+        <tr><td>Holdout · nothing</td><td>41</td><td>—</td><td>£0.00</td><td>—</td></tr>
+      </table>
+      <div class="warn">Not enough data yet: each arm needs ≥ 300 eligible orders and ≥ 7 days. Estimated result in about 6 more days at your order volume.</div>
+      <div style="margin-top:8px"><span class="btn">Duplicate arm</span> <span class="btn" style="opacity:.5" aria-disabled="true">Make B the default (needs more data)</span></div>
+    </div>
+  </div>
+</div>
+
+<h2>5 · Analytics: the "provable reliability" screens</h2>
+<p class="sub">What competitors don't show: which orders could never see the offer, and a billing record of every charge.</p>
+<div class="card">
+  <div class="row"><div class="title">Last 30 days</div><span class="btn">Export CSV</span></div>
+  <div class="kpis">
+    <div class="kpi"><b>£2,184</b><span>Upsell revenue (net of refunds)</span></div>
+    <div class="kpi"><b>4.8%</b><span>Accept rate (shown)</span></div>
+    <div class="kpi"><b>61%</b><span>Orders eligible for post-purchase</span></div>
+    <div class="kpi"><b>£32.76</b><span>App fee this cycle (cap £79)</span></div>
+  </div>
+  <div class="grid2" style="margin-top:14px">
+    <div>
+      <p class="lbl">Why orders couldn't see post-purchase</p>
+      <div class="barrow"><span>Apple / Google Pay</span><span class="track"><i style="width:62%;background:var(--chart-1)"></i></span><span>21%</span></div>
+      <div class="barrow"><span>PayPal Wallet</span><span class="track"><i style="width:27%;background:var(--chart-2)"></i></span><span>9%</span></div>
+      <div class="barrow"><span>Buy now, pay later</span><span class="track"><i style="width:15%;background:var(--chart-3)"></i></span><span>5%</span></div>
+      <div class="barrow"><span>Other currency</span><span class="track"><i style="width:9%;background:var(--chart-4)"></i></span><span>3%</span></div>
+      <div class="barrow"><span>Unknown</span><span class="track"><i style="width:3%;background:var(--chart-5)"></i></span><span>1%</span></div>
+      <div class="note">These orders were offered the thank-you page fallback instead.</div>
+    </div>
+    <div>
+      <p class="lbl">Billing ledger</p>
+      <table>
+        <tr><th>Order</th><th>Upsell</th><th>Fee</th><th>Status</th></tr>
+        <tr><td>#1042</td><td>£19.20</td><td>£0.29</td><td class="ok">Charged</td></tr>
+        <tr><td>#1039</td><td>£24.00</td><td>£0.36</td><td class="ok">Charged</td></tr>
+        <tr><td>#1031</td><td>−£19.20</td><td>−£0.29</td><td>Refund reversed</td></tr>
+        <tr><td>#1027</td><td>£12.00</td><td>£0.18</td><td class="ok">Charged</td></tr>
+      </table>
+      <div class="note">Fee = 1.5% of net upsell revenue above the free allowance, capped. Refunds reversed within the same billing cycle.</div>
+    </div>
+  </div>
+</div>
+<p class="note">Mockups with sample data, not real figures.</p>
+</body></html>

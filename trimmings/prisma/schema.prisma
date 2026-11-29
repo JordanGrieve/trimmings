@@ -1,0 +1,177 @@
+// Trimmings data model. Shopify is the source of truth; we keep only what Shopify can't:
+// which shops are installed, upsell sales we've counted, and an audit trail.
+// Every tenant table is keyed by shopId and protected by Postgres row-level security
+// (see prisma/migrations/*_rls). Runtime must connect as a role that cannot bypass RLS.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("APP_DATABASE_URL") // runtime role app_rw (NOBYPASSRLS), pooled
+  directUrl = env("DATABASE_URL_UNPOOLED") // owner role (trimmings_owner on Railway): migrations and the job queue only
+}
+
+// Template session storage (offline, expiring tokens).
+// TODO(security): replace with encrypted storage over shop_tokens (architecture_v1.md §2).
+model Session {
+  id                  String    @id
+  shop                String
+  state               String
+  isOnline            Boolean   @default(false)
+  scope               String?
+  expires             DateTime?
+  accessToken         String
+  userId              BigInt?
+  firstName           String?
+  lastName            String?
+  email               String?
+  accountOwner        Boolean   @default(false)
+  locale              String?
+  collaborator        Boolean?  @default(false)
+  emailVerified       Boolean?  @default(false)
+  refreshToken        String?
+  refreshTokenExpires DateTime?
+}
+
+model Shop {
+  shopId                 BigInt    @id @map("shop_id")
+  domain                 String    @unique
+  currency               String    @db.Char(3)
+  taxesIncluded          Boolean   @default(true) @map("taxes_included")
+  offerId                String    @map("offer_id") // value written into the `_upsell` line property
+  configVersion          Int       @default(0) @map("config_version")
+  status                 String    @default("active") // active | uninstalled
+  installedAt            DateTime  @default(now()) @map("installed_at")
+  uninstalledAt          DateTime? @map("uninstalled_at")
+  // Billing: fixed monthly plans (app/lib/pricing.ts). plan mirrors the active
+  // Shopify subscription; limitPaused = the Free plan's monthly limit paused the card.
+  plan                   String    @default("free")
+  limitPaused            Boolean   @default(false) @map("limit_paused")
+  // Legacy usage billing (no longer written)
+  subscriptionLineItemId String?   @map("subscription_line_item_id")
+  periodEnd              DateTime? @map("period_end")
+  billingTest            Boolean   @default(true) @map("billing_test")
+
+  orders  UpsellOrder[]
+  audits  ConfigAudit[]
+  cycles  BillingCycle[]
+  ledger  UsageLedger[]
+  charges UsageCharge[]
+
+  @@map("shops")
+}
+
+model WebhookInbox {
+  webhookId   String    @id @map("webhook_id") // X-Shopify-Webhook-Id, for dedupe
+  shopId      BigInt    @map("shop_id")
+  topic       String
+  resourceId  BigInt?   @map("resource_id")
+  receivedAt  DateTime  @default(now()) @map("received_at")
+  processedAt DateTime? @map("processed_at")
+  attempts    Int       @default(0)
+  lastError   String?   @map("last_error")
+
+  @@index([shopId, receivedAt])
+  @@map("webhook_inbox")
+}
+
+model UpsellOrder {
+  shopId        BigInt    @map("shop_id")
+  orderId       BigInt    @map("order_id")
+  orderName     String    @map("order_name") // "#1042". No customer PII stored.
+  offerId       String    @map("offer_id")
+  currency      String    @db.Char(3)
+  createdAt     DateTime  @map("created_at")
+  paidAt        DateTime? @map("paid_at")
+  cancelledAt   DateTime? @map("cancelled_at")
+  grossMinor    BigInt    @map("gross_minor") // upsell lines, net of discounts and included tax
+  refundedMinor BigInt    @default(0) @map("refunded_minor")
+  lines         Json // [{lineId, productId, variantId, title, qty, amountMinor, refundedQty}]
+  updatedAt     DateTime  @default(now()) @updatedAt @map("updated_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, orderId])
+  @@index([shopId, paidAt(sort: Desc)])
+  @@map("upsell_orders")
+}
+
+model ConfigAudit {
+  shopId      BigInt   @map("shop_id")
+  version     Int
+  changedAt   DateTime @default(now()) @map("changed_at")
+  staffUserId BigInt?  @map("staff_user_id")
+  config      Json
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, version])
+  @@map("config_audit")
+}
+
+model GdprRequest {
+  webhookId   String    @id @map("webhook_id")
+  shopId      BigInt    @map("shop_id")
+  topic       String
+  receivedAt  DateTime  @default(now()) @map("received_at")
+  completedAt DateTime? @map("completed_at")
+
+  @@map("gdpr_requests")
+}
+
+model BillingCycle {
+  shopId           BigInt   @map("shop_id")
+  cycleStart       DateTime @map("cycle_start")
+  cycleEnd         DateTime @map("cycle_end")
+  netSalesUsdCents BigInt   @default(0) @map("net_sales_usd_cents")
+  feesSentCents    BigInt   @default(0) @map("fees_sent_cents")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, cycleStart])
+  @@map("billing_cycles")
+}
+
+model UsageLedger {
+  shopId             BigInt   @map("shop_id")
+  ledgerId           BigInt   @default(autoincrement()) @map("ledger_id")
+  orderId            BigInt   @map("order_id")
+  cycleStart         DateTime @map("cycle_start")
+  currency           String   @db.Char(3)
+  amountDeltaMinor   BigInt   @map("amount_delta_minor")
+  usdPerUnit         Float    @map("usd_per_unit")
+  salesDeltaUsdCents BigInt   @map("sales_delta_usd_cents")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@id([shopId, ledgerId])
+  @@index([shopId, orderId])
+  @@map("usage_ledger")
+}
+
+model UsageCharge {
+  idempotencyKey String    @id @map("idempotency_key")
+  shopId         BigInt    @map("shop_id")
+  cycleStart     DateTime  @map("cycle_start")
+  feeCents       BigInt    @map("fee_cents")
+  status         String    @default("pending")
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at")
+  sentAt         DateTime? @map("sent_at")
+
+  shop Shop @relation(fields: [shopId], references: [shopId], onDelete: Cascade)
+
+  @@map("usage_charges")
+}
+
+model FxRate {
+  rateDate   DateTime @map("rate_date") @db.Date
+  currency   String   @db.Char(3)
+  usdPerUnit Float    @map("usd_per_unit")
+
+  @@id([rateDate, currency])
+  @@map("fx_rates")
+}

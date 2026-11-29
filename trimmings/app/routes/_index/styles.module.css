@@ -1,0 +1,98 @@
+/* Public page. #303030 on white is 13:1; the hint (#616161) is 6.2:1. */
+:global(body) {
+  margin: 0;
+}
+
+.index {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 2rem 1rem;
+  box-sizing: border-box;
+  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #303030;
+  background: #f7f7f7;
+}
+
+.content {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 36rem;
+  width: 100%;
+  padding: 2rem;
+  box-sizing: border-box;
+  background: #fff;
+  border: 1px solid #e3e3e3;
+  border-radius: 12px;
+}
+
+.heading {
+  margin: 0;
+  font-size: 2rem;
+  line-height: 1.2;
+}
+
+.text {
+  margin: 0;
+  font-size: 1.125rem;
+  line-height: 1.5;
+}
+
+.form {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.label {
+  font-weight: 600;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.input {
+  flex: 1 1 14rem;
+  min-height: 44px;
+  padding: 0 0.75rem;
+  font: inherit;
+  color: inherit;
+  border: 1px solid #8a8a8a;
+  border-radius: 8px;
+}
+
+.button {
+  min-height: 44px;
+  padding: 0 1.25rem;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: #303030;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.input:focus-visible,
+.button:focus-visible {
+  outline: 2px solid #005bd3;
+  outline-offset: 2px;
+}
+
+.hint {
+  font-size: 0.875rem;
+  color: #616161;
+}
+
+.list {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0;
+  padding: 1.5rem 0 0;
+  list-style: none;
+  border-top: 1px solid #e3e3e3;
+  line-height: 1.5;
+}

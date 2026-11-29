@@ -1,0 +1,11 @@
+.cache
+build
+node_modules
+# Secrets and local state must never end up in the image.
+.env
+.env.*
+!.env.example
+.git
+.shopify
+.neon
+.react-router

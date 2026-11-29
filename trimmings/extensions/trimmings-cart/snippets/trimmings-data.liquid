@@ -1,0 +1,43 @@
+{%- comment -%}
+  Outputs the upsell settings and products as JSON for trimmings.js.
+  Everything comes from Shopify at render time: app-owned metafields for settings,
+  and live product data (price in the shopper's currency, stock) from Liquid.
+  The storefront never calls the Trimmings server.
+
+  Spike S1: confirm an app-data list.product_reference metafield resolves to product
+  objects via `.value` here. Fallback: store handles and use all_products[handle].
+{%- endcomment -%}
+{%- assign trimmings_config = app.metafields.trimmings.config.value -%}
+{%- if trimmings_config and trimmings_config.enabled -%}
+  {%- assign trimmings_products = app.metafields.trimmings.products.value -%}
+  <script type="application/json" id="trimmings-data">
+    {
+      "config": {{ app.metafields.trimmings.config.value | json }},
+      "template": {{ template.name | json }},
+      "products": [
+        {%- for product in trimmings_products limit: 12 -%}
+          {
+            "id": {{ product.id | json }},
+            "title": {{ product.title | json }},
+            "url": {{ product.url | json }},
+            "available": {{ product.available | json }},
+            "image": {{ product.featured_image | image_url: width: 240 | json }},
+            "imageAlt": {{ product.featured_image.alt | default: product.title | json }},
+            "options": {{ product.options | json }},
+            "variants": [
+              {%- for variant in product.variants limit: 6 -%}
+                {
+                  "id": {{ variant.id | json }},
+                  "title": {{ variant.title | json }},
+                  "available": {{ variant.available | json }},
+                  "price": {{ variant.price | money | json }},
+                  "compareAt": {% if variant.compare_at_price > variant.price %}{{ variant.compare_at_price | money | json }}{% else %}null{% endif %}
+                }{%- unless forloop.last -%},{%- endunless -%}
+              {%- endfor -%}
+            ]
+          }{%- unless forloop.last -%},{%- endunless -%}
+        {%- endfor -%}
+      ]
+    }
+  </script>
+{%- endif -%}

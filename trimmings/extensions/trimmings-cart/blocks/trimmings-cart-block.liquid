@@ -1,0 +1,21 @@
+{%- comment -%}
+  App block for the cart page. Added with one click from the Trimmings admin
+  (deep link with addAppBlockId). trimmings.js fills this container.
+{%- endcomment -%}
+{%- render 'trimmings-data' -%}
+<div class="trimmings-slot" data-trimmings-slot="cart-page" {{ block.shopify_attributes }}>
+  {%- if request.design_mode -%}
+    <p class="trimmings-placeholder">Trimmings upsell appears here.</p>
+  {%- endif -%}
+</div>
+
+{% schema %}
+{
+  "name": "t:block.name",
+  "target": "content",
+  "javascript": "trimmings.js",
+  "stylesheet": "trimmings.css",
+  "enabled_on": { "templates": ["cart"] },
+  "settings": []
+}
+{% endschema %}

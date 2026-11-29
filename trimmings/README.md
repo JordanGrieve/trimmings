@@ -25,7 +25,7 @@ Built on Shopify's React Router app template. Design and research live in the pa
 
 ## Run it locally
 
-You need Node 22+, a Shopify Partner account and a development store, and a Postgres database. A free Neon branch works.
+You need Node 22+, a Shopify Partner account and a development store, and a Postgres database. Production runs on Railway Postgres (`trimmings-db`, private network only); locally, a free Neon branch works as a separate dev database.
 
 ```bash
 npm install
@@ -34,11 +34,17 @@ npm run config:link               # creates/links the app in your Partner accoun
 npm run dev                       # runs migrations, starts the tunnel, installs on your dev store
 ```
 
-**Database roles:** create the runtime role once, as an admin, **using SQL**. On Neon, roles created in the console can bypass RLS.
+**Database roles:** create the roles once, as an admin, **using SQL** (on Neon, roles created in the console can bypass RLS). Production uses a non-superuser owner for migrations and the job queue, and `app_rw` at runtime:
 
 ```sql
-create role app_rw login password '…' nobypassrls;
+create role trimmings_owner login password '…' nosuperuser nobypassrls;
+create role app_rw login password '…' nosuperuser nobypassrls;
+create database trimmings owner trimmings_owner template template0 locale 'C.UTF-8';
+revoke all on database trimmings from public;
+grant connect on database trimmings to app_rw;
 ```
+
+`DATABASE_URL_UNPOOLED` is the owner, `APP_DATABASE_URL` is `app_rw`. On Railway both point at `trimmings-db.railway.internal`; the database has no public port.
 
 Then run `npx prisma migrate deploy`. The migration grants `app_rw` access when that role exists.
 

@@ -10,7 +10,7 @@ generator client {
 datasource db {
   provider  = "postgresql"
   url       = env("APP_DATABASE_URL") // runtime role app_rw (NOBYPASSRLS), pooled
-  directUrl = env("DATABASE_URL_UNPOOLED") // Neon owner role, direct host: migrations only
+  directUrl = env("DATABASE_URL_UNPOOLED") // owner role (trimmings_owner on Railway): migrations and the job queue only
 }
 
 // Template session storage (offline, expiring tokens).

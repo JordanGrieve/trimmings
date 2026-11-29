@@ -1,9 +1,14 @@
 // Railway infrastructure for Trimmings (replaces railway.json, which Railway stops
 // reading on 2026-12-01). Preview with `railway config plan`, apply with
 // `railway config apply`. Variables are unmanaged: secrets live only in Railway.
-import { defineRailway, project, service } from "railway/iac";
+import { defineRailway, postgres, project, service } from "railway/iac";
 
 export default defineRailway(() => {
+  // The app's database, next to the app (moved from Neon on 2026-11-29: the job queue
+  // polls every few seconds, so a scale-to-zero database never sleeps). The app's own
+  // roles (owner for migrations, app_rw at runtime) live in it; see README.
+  const db = postgres("trimmings-db", { region: "europe-west4-drams3a" });
+
   const trimmingsWeb = service("trimmings-web", {
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
     // Migrations run as the Neon owner before each deploy goes live; the app itself
@@ -25,6 +30,6 @@ export default defineRailway(() => {
 
   return project("trimmings", {
     variables: { managed: false },
-    resources: [trimmingsWeb],
+    resources: [db, trimmingsWeb],
   });
 });

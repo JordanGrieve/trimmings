@@ -11,7 +11,7 @@ export default defineRailway(() => {
 
   const trimmingsWeb = service("trimmings-web", {
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
-    // Migrations run as the Neon owner before each deploy goes live; the app itself
+    // Migrations run as the database owner before each deploy goes live; the app itself
     // connects as the restricted app_rw role.
     preDeployCommand: ["npx prisma migrate deploy"],
     // 200 only when the database answers (app/routes/healthz.tsx), so a broken deploy

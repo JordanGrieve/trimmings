@@ -13,8 +13,9 @@ datasource db {
   directUrl = env("DATABASE_URL_UNPOOLED") // owner role (trimmings_owner on Railway): migrations and the job queue only
 }
 
-// Template session storage (offline, expiring tokens).
-// TODO(security): replace with encrypted storage over shop_tokens (architecture_v1.md §2).
+// Shopify sessions (offline, expiring tokens). accessToken and refreshToken are
+// AES-256-GCM ciphertext (app/lib/token-crypto.ts, TOKEN_KEYS); any plaintext left
+// over is encrypted at startup (sealStoredTokens).
 model Session {
   id                  String    @id
   shop                String

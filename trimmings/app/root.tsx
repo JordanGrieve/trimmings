@@ -1,6 +1,11 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration } from "react-router";
+import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLoaderData } from "react-router";
+
+// The Sentry DSN is public by design (it can only send events); app/entry.client.tsx
+// reads it from the meta tag below. Unset locally, so dev sends nothing.
+export const loader = () => ({ sentryDsn: process.env.SENTRY_DSN ?? null });
 
 export default function App() {
+  const { sentryDsn } = useLoaderData<typeof loader>();
   return (
     <html lang="en">
       <head>
@@ -11,6 +16,7 @@ export default function App() {
           rel="stylesheet"
           href="https://cdn.shopify.com/static/fonts/inter/v4/styles.css"
         />
+        {sentryDsn && <meta name="sentry-dsn" content={sentryDsn} />}
         <Meta />
         <Links />
         {import.meta.env.DEV && (

@@ -29,6 +29,10 @@ export function parseKeyring(spec: string | undefined): Keyring {
 
 export const isEncrypted = (value: string) => value.startsWith(PREFIX);
 
+/** True for plaintext, or ciphertext under a key that is no longer the current one. */
+export const needsSealing = (ring: Keyring, value: string) =>
+  !isEncrypted(value) || Number(value.split(":")[1]) !== ring.current;
+
 export function encryptToken(ring: Keyring, plaintext: string, aad: string): string {
   const iv = randomBytes(12);
   const cipher = createCipheriv("aes-256-gcm", ring.keys.get(ring.current)!, iv);

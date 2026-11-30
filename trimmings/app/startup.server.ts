@@ -1,4 +1,6 @@
 import prisma from "./db.server";
+import { sealStoredTokens } from "./lib/encrypted-session-storage";
+import { tokenKeyring } from "./shopify.server";
 
 /**
  * Fail fast on settings that would otherwise fail *open* without anyone noticing:
@@ -39,4 +41,18 @@ export async function startupChecks() {
         "Use the restricted app_rw role (see README).",
     );
   }
+}
+
+/**
+ * Encrypt any Shopify token still stored in plaintext, and move tokens off retired
+ * keys (see sealStoredTokens). Runs in the background and never blocks startup.
+ */
+export function sealTokensAtStartup() {
+  sealStoredTokens(prisma.session, tokenKeyring)
+    .then(({ sealed, failed }) => {
+      const line = `[trimmings] token sealing: ${sealed} re-encrypted, ${failed} unreadable`;
+      if (failed) console.error(line);
+      else console.log(line);
+    })
+    .catch((err) => console.error(`[trimmings] token sealing failed: ${err instanceof Error ? err.message : err}`));
 }

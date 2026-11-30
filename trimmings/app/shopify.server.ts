@@ -11,6 +11,9 @@ import { EncryptedSessionStorage } from "./lib/encrypted-session-storage";
 import { parseKeyring } from "./lib/token-crypto";
 import { PAYG, TIERS } from "./lib/pricing";
 
+/** Token encryption keys (TOKEN_KEYS). Shared with the startup re-sealing pass. */
+export const tokenKeyring = parseKeyring(process.env.TOKEN_KEYS);
+
 const shopify = shopifyApp({
   apiKey: process.env.SHOPIFY_API_KEY,
   apiSecretKey: process.env.SHOPIFY_API_SECRET || "",
@@ -21,7 +24,7 @@ const shopify = shopifyApp({
   // Tokens are encrypted before they reach the database (TOKEN_KEYS, see .env.example).
   sessionStorage: new EncryptedSessionStorage(
     new PrismaSessionStorage(prisma),
-    parseKeyring(process.env.TOKEN_KEYS),
+    tokenKeyring,
   ),
   distribution: AppDistribution.AppStore,
   // Fixed monthly plans, one price per store size (app/lib/pricing.ts). The Free plan

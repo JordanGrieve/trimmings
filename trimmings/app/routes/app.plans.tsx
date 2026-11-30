@@ -4,6 +4,7 @@ import { useFetcher, useLoaderData, useSearchParams } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
+import { reportError } from "../lib/monitoring.server";
 import { ensureShop } from "../models/shop.server";
 import { billingIsTest, enforceFreeLimit, planSummary, syncSubscription } from "../models/billing.server";
 import {
@@ -80,7 +81,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const detail =
       (e as { errorData?: { message?: string }[] })?.errorData?.map((d) => d.message).join(" ") ||
       (e instanceof Error ? e.message : String(e));
-    console.error("[trimmings] plan change failed", detail);
+    reportError(new Error(`plan change failed: ${detail}`), "plan change", { shop: session.shop });
     return { ok: false, message: "Shopify couldn't change your plan just now. Please try again." };
   }
   return { ok: false, message: "Unknown request" };

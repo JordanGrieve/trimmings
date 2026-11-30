@@ -1,5 +1,6 @@
 import type { LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
+import { reportError } from "../lib/monitoring.server";
 import { resolveUpsellSource } from "../models/shop.server";
 import { defaultConfig } from "../lib/upsell-config";
 import { requestLocale } from "../lib/money";
@@ -44,14 +45,14 @@ const PRODUCTS_BY_ID = `#graphql
   }`;
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
-  const { admin } = await authenticate.admin(request);
+  const { admin, session } = await authenticate.admin(request);
   // The preview is a nice-to-have: if Shopify errors, show sample products rather
   // than taking the whole setup page down with it.
   try {
     return await loadPreview(admin, request);
   } catch (e) {
     if (e instanceof Response) throw e;
-    console.error("[trimmings] preview products failed", e);
+    reportError(e, "preview products", { shop: session.shop });
     return { products: [] as PreviewProduct[], fallback: null, failed: true };
   }
 };

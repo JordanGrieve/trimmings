@@ -1,4 +1,5 @@
 import prisma from "../db.server";
+import { reportError } from "../lib/monitoring.server";
 
 /**
  * Health check for Railway (railway.json → healthcheckPath). 200 only when the
@@ -10,7 +11,7 @@ export const loader = async () => {
     await prisma.$queryRaw`select 1`;
     return new Response("ok", { status: 200, headers: { "Cache-Control": "no-store" } });
   } catch (err) {
-    console.error("[trimmings] health check: database unreachable", err);
+    reportError(err, "health check: database unreachable");
     return new Response("database unreachable", { status: 503, headers: { "Cache-Control": "no-store" } });
   }
 };

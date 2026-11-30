@@ -2,11 +2,13 @@ import { PassThrough } from "stream";
 import { renderToPipeableStream } from "react-dom/server";
 import { ServerRouter } from "react-router";
 import { createReadableStreamFromReadable } from "@react-router/node";
-import { type EntryContext } from "react-router";
+import { type EntryContext, type HandleErrorFunction } from "react-router";
+import * as Sentry from "@sentry/react-router";
 import { isbot } from "isbot";
 import { addDocumentResponseHeaders } from "./shopify.server";
 import { getBoss } from "./jobs/queue.server";
 import { sealTokensAtStartup, startupChecks } from "./startup.server";
+import { flushErrors, reportError } from "./lib/monitoring.server";
 
 export const streamTimeout = 5000;
 
@@ -18,13 +20,18 @@ startupChecks()
     // Start the background job workers with the server. Set JOBS=off to run a web-only
     // process (e.g. extra instances at peak) that still queues jobs but doesn't work them.
     if (process.env.JOBS !== "off") {
-      getBoss().catch((err) => console.error("[trimmings] job queue failed to start", err));
+      getBoss().catch((err) => reportError(err, "job queue failed to start"));
     }
   })
-  .catch((err) => {
-    console.error(`[trimmings] startup check failed: ${err instanceof Error ? err.message : err}`);
+  .catch(async (err) => {
+    reportError(err, "startup check failed");
+    await flushErrors();
     if (process.env.NODE_ENV === "production") process.exit(1);
   });
+
+// Errors thrown by loaders, actions and rendering go to Sentry (and the log). Shopify's
+// auth redirects are Responses, not errors, so they never get here.
+export const handleError: HandleErrorFunction = Sentry.createSentryHandleError({ logErrors: true });
 
 export default async function handleRequest(
   request: Request,
@@ -63,7 +70,7 @@ export default async function handleRequest(
         },
         onError(error) {
           responseStatusCode = 500;
-          console.error(error);
+          reportError(error, "render");
         },
       }
     );

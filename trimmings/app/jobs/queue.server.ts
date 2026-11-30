@@ -4,6 +4,7 @@ import { activeShops, withShop } from "../db.server";
 import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
 import { refreshProductList } from "../models/shop.server";
 import { chargeOrderOverage, enforceFreeLimit, syncSubscription } from "../models/billing.server";
+import { reportError } from "../lib/monitoring.server";
 
 /**
  * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
@@ -48,7 +49,7 @@ async function start(): Promise<PgBoss> {
   if (!connectionString) throw new Error("DATABASE_URL_UNPOOLED is not set");
 
   const boss = new PgBoss({ connectionString, schema: "pgboss" });
-  boss.on("error", (err) => console.error("[trimmings] queue error", err));
+  boss.on("error", (err) => reportError(err, "job queue"));
   await boss.start();
   // On deploy/restart (SIGTERM), let running jobs finish (e.g. a usage charge mid-
   // flight) instead of being cut off. react-router-serve closes the HTTP server on
@@ -88,9 +89,18 @@ async function start(): Promise<PgBoss> {
   return boss;
 }
 
-function eachJob<T>(fn: (data: T) => Promise<unknown>) {
+// Every failed attempt is reported (Sentry groups the retries into one issue), then
+// rethrown so pg-boss retries with backoff.
+function eachJob<T extends ShopJob>(fn: (data: T) => Promise<unknown>) {
   return async (jobs: Job<T>[]) => {
-    for (const job of jobs) await fn(job.data);
+    for (const job of jobs) {
+      try {
+        await fn(job.data);
+      } catch (err) {
+        reportError(err, `job ${job.name}`, { shop: job.data.shop, tags: { queue: job.name } });
+        throw err;
+      }
+    }
   };
 }
 

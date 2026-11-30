@@ -15,4 +15,5 @@ EXPOSE 3000
 # Node runs as PID 1 directly (not via npm/sh) so SIGTERM reaches it on deploys and the
 # job queue can stop gracefully. Migrations run before each deploy as the database owner
 # (.railway/railway.ts preDeployCommand; locally: `npm run setup`). The app connects as app_rw.
-CMD ["node", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]
+# --import loads Sentry before the app, so startup crashes are reported (instrument.server.mjs).
+CMD ["node", "--import", "./instrument.server.mjs", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]

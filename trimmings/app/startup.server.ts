@@ -1,6 +1,7 @@
 import prisma from "./db.server";
 import { sealStoredTokens } from "./lib/encrypted-session-storage";
 import { tokenKeyring } from "./shopify.server";
+import { reportError } from "./lib/monitoring.server";
 
 /**
  * Fail fast on settings that would otherwise fail *open* without anyone noticing:
@@ -51,8 +52,8 @@ export function sealTokensAtStartup() {
   sealStoredTokens(prisma.session, tokenKeyring)
     .then(({ sealed, failed }) => {
       const line = `[trimmings] token sealing: ${sealed} re-encrypted, ${failed} unreadable`;
-      if (failed) console.error(line);
+      if (failed) reportError(line, "token sealing");
       else console.log(line);
     })
-    .catch((err) => console.error(`[trimmings] token sealing failed: ${err instanceof Error ? err.message : err}`));
+    .catch((err) => reportError(err, "token sealing"));
 }

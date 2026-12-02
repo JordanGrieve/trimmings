@@ -1,99 +1,89 @@
 ---
 name: release-trimmings
-description: Deploy Trimmings to production (Railway app and/or Shopify app version) and check it is healthy afterwards. Use when asked to deploy, release, ship to production, push the extension, or run `railway up` / `shopify app deploy` for this repo. Only run when the user has asked for a deploy.
+description: Release Trimmings to staging or production (Railway deploy via the Deploy workflow, and Shopify app versions via `shopify app deploy`) and check it is healthy afterwards. Use when asked to deploy, release, ship, promote staging to main, push the extension, or when a Deploy workflow run fails. Only release to production when the user has asked for it.
 ---
 
-# Release Trimmings to production
+# Release Trimmings
 
-Production is not deployed from GitHub. Railway's `trimmings-web` service has no
-connected repo: whatever is in the local `trimmings/` folder when you run
-`railway up` is what goes live. So every release starts from a clean, up-to-date
-`main`.
+| Branch | Railway env | URL | Shopify app config |
+|---|---|---|---|
+| `staging` | `staging` | https://trimmings-web-staging.up.railway.app | `shopify.app.staging.toml` ("Trimmings Staging", dev store only) |
+| `main` | `production` | https://trimmings-web-production.up.railway.app | `shopify.app.toml` ("Trimmings", every merchant) |
 
-There are two separate things to release. Work out which one changed:
+Two separate things get released. Work out which changed:
 
-| Changed | Release with |
+| Changed | Released by |
 |---|---|
-| `trimmings/app/**`, `prisma/**`, `Dockerfile`, `instrument.server.mjs`, `package*.json` | Railway (`railway up`) |
-| `trimmings/extensions/**`, `trimmings/storefront/**` (rebuilt into the extension), `shopify.app.toml` (scopes, webhooks, URLs) | Shopify (`shopify app deploy`) |
+| `trimmings/app/**`, `prisma/**`, `Dockerfile`, `instrument.server.mjs`, `scripts/**`, `package*.json` | Railway, **automatically** on merge (`.github/workflows/deploy.yml`) |
+| `trimmings/extensions/**`, `trimmings/storefront/**`, `shopify.app*.toml` (scopes, webhooks, URLs) | Shopify, **by hand**: `shopify app deploy` |
 
-`storefront/**` changes need **both**: the admin preview (Railway) and the theme
-extension (Shopify) both use it.
+`storefront/**` needs both: the admin preview (Railway) and the theme extension (Shopify).
 
 ## Rules
 
-- Only deploy when the user asked for it in this conversation. Never as a side
-  effect of another task.
-- Never deploy a branch, a dirty tree, or a commit that is not on `origin/main`.
-- Never print Railway variables or `.env`. Never `railway variables` without `--json`
-  piped through a filter that drops values.
-- Never touch AMORIA (byamoria.com): it is the user's live store.
+- Production releases only when the user asked in this conversation.
+- Never print Railway variables, tokens or `.env`. Pipe secrets with `--stdin`.
+- Never touch AMORIA (byamoria.com) or any store other than `trimmings-test` when testing.
 
-## 1. Preflight
+## 1. Staging
 
-```bash
-cd trimmings
-git checkout main && git pull --ff-only
-git status --porcelain        # must print nothing
-gh run list --branch main --limit 1   # latest "Trimmings CI" must be success
-npm ci && npm run check       # must pass locally too
-```
+1. Merge feature PRs into `staging` (after `npm run check` locally and review).
+2. The push runs Trimmings CI, then the Deploy workflow deploys that commit to Railway
+   `staging`. Watch: `gh run list --branch staging --limit 4`.
+3. If `extensions/`, `storefront/` or the toml changed:
+   `cd trimmings && npm run build:storefront && npx shopify app deploy --config staging --allow-updates`.
+4. Test on staging (step 4 below, plus the change itself on `trimmings-test` with the
+   "Trimmings Staging" app).
 
-If the change adds a Prisma migration, read it again now. Railway runs
-`npx prisma migrate deploy` as the database owner **before** the new version takes
-traffic, and the old version keeps serving for `overlapSeconds: 20`
-(`.railway/railway.ts`). So a migration must work with both the old and new code:
-add columns as nullable or with a default, never rename or drop in the same release
-as the code that stops using them.
+## 2. Production (`staging` → `main`)
 
-## 2. Railway (app, admin, jobs, migrations)
+1. Open **one** PR `staging` → `main`. CI runs on it; `check` is required.
+2. Review it (`/code-review main` on the staging branch, plus `security-review` for
+   risky areas). Merge with a merge commit.
+3. Before merging, if the release needs a **new Railway variable** or **database role**,
+   set it on production first (the app refuses to start without required variables).
+4. The merge runs CI on `main`, then Deploy to production. Watch it:
+   `gh run list --branch main --limit 4`.
+5. Shopify, if extension/toml changed:
+   `npx shopify app deploy --config shopify.app.toml --allow-updates`.
 
-The Railway CLI's global copy is blocked by Windows App Control on the main dev
-machine. Use a fresh copy if `railway` fails to start:
-`npm i @railway/cli` in a scratch folder and run its `bin/railway.exe` directly.
+## Migrations
 
-```bash
-railway up --service trimmings-web --detach --message "<merge commit subject>"
-railway deployment list --service trimmings-web --json   # repeat until the newest is SUCCESS
-```
-
-If it ends `FAILED` or `CRASHED`: `railway logs --service trimmings-web --build`
-(build) or `railway logs --service trimmings-web --deployment` (start-up). Railway
-keeps the previous deployment serving when the health check fails.
-
-## 3. Shopify (theme extension, scopes, webhooks)
-
-```bash
-npm run build:storefront      # regenerates extensions/trimmings-cart/assets/*
-npx shopify app deploy --config shopify.app.toml --allow-updates
-```
-
-This creates and releases a new app version to **every** installed store. Use
-`shopify.app.toml` (production), never `shopify.app.dev.toml` here.
+Railway runs `preDeployCommand` (`.railway/railway.ts`) as the database owner before
+the new version takes traffic, and the old version keeps serving for
+`overlapSeconds: 20`. So a migration must work with both old and new code: add columns
+nullable or with a default; never rename or drop in the same release as the code that
+stops using them. A migration that already ran is not rolled back: write a forward fix.
 
 ## 4. Check it is healthy
 
-1. `curl -fsS https://trimmings-web-production.up.railway.app/healthz` prints `ok`.
-2. `railway logs --service trimmings-web --lines 200` shows, from the new deployment:
+1. `curl -fsS <URL>/healthz` prints `ok` (the Deploy workflow also checks this).
+2. Railway logs from the new deployment
+   (`railway logs --service trimmings-web --environment <env> --lines 200`) show:
    - `[trimmings] Sentry error reporting on`
-   - `[trimmings] token sealing: 0 re-encrypted, 0 unreadable` (any unreadable token
-     is an incident: a key was removed from `TOKEN_KEYS` too early)
+   - `[trimmings] token sealing: 0 re-encrypted, 0 unreadable` (unreadable > 0 is an
+     incident: a key was removed from `TOKEN_KEYS` too early)
    - `[trimmings] job queue started`
-3. Sentry project `trimmings` (org `jordangrievedevelopment`, EU region): no new
-   unresolved issues since the deploy time. A nightly `reconcile-orders … ACCESS_DENIED`
-   issue is expected until Shopify grants protected customer data.
-4. For an extension release: open the dev store `trimmings-test` storefront, add an
-   item, open the cart drawer, and confirm the card renders (use the
-   `verify-storefront-card` skill for anything beyond a smoke check).
+3. Sentry project `trimmings` (org `jordangrievedevelopment`, EU): no new unresolved
+   issues for that environment since the deploy. A nightly `reconcile-orders …
+   ACCESS_DENIED` issue is expected until protected customer data is granted.
+4. Extension releases: open `trimmings-test`, add an item, open the cart drawer, and
+   confirm the card renders (`verify-storefront-card` skill for more).
+
+The Railway CLI's global copy is blocked by Windows App Control on the main dev
+machine; if `railway` won't start, `npm i @railway/cli` in a scratch folder and run its
+`bin/railway.exe`.
 
 ## 5. Roll back
 
-There is no rollback command in the CLI. Either use **Rollback** on the previous
-deployment in the Railway dashboard, or check out the previous merge commit on
-`main` and run step 2 again. A migration that already ran is **not** rolled back:
-write a new forward migration instead.
+- **Code:** revert the merge on `main` with a PR (`git revert -m 1 <merge sha>`); the
+  pipeline deploys the revert. Faster in an emergency: **Rollback** on the previous
+  deployment in the Railway dashboard (then still revert on `main`, or the next deploy
+  brings the bad code back).
+- **Pipeline down:** from a clean checkout of `main`,
+  `railway up --service trimmings-web --environment production --detach`.
 
 ## 6. Report
 
-Tell the user: what was released (commit, Railway deployment id, Shopify app
-version), the health check results from step 4, and anything that didn't pass.
+What was released (commit, Deploy run, Railway deployment id, Shopify app version),
+the health results from step 4, and anything that didn't pass.

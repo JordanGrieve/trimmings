@@ -27,7 +27,7 @@ jobs:
       (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'staging')
     runs-on: ubuntu-latest
     timeout-minutes: 30
-    # GitHub environments hold the Railway token for each and restrict which branch may use it.
+    # Each GitHub environment holds the Railway token for that Railway environment.
     environment: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
     env:
       RAILWAY_ENV: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}

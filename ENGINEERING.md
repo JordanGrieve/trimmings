@@ -65,8 +65,10 @@ card. Package manager: **npm** (`package-lock.json`).
 - **Railway deploys automatically** (`.github/workflows/deploy.yml`): after Trimmings
   CI passes on a push to `staging` or `main`, that exact commit is deployed to its
   environment, migrations run first, and the job fails unless `/healthz` answers.
-  Each environment's Railway token is a GitHub environment secret restricted to its
-  branch.
+  Each Railway token is scoped to one Railway environment and stored as a secret of
+  the matching GitHub environment (`staging`, `production`). Only a push to `staging`
+  or `main` of this repo, after CI passed, can use them: never a pull request or fork.
+  A newer push supersedes an older one (it is never deployed over it).
 - **Railway settings** in `.railway/railway.ts` are applied by hand with
   `railway config apply --environment <env>` after the code that needs them is live
   there (`release-trimmings` skill).

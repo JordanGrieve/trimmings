@@ -10,7 +10,7 @@ generator client {
 datasource db {
   provider  = "postgresql"
   url       = env("APP_DATABASE_URL") // runtime role app_rw (NOBYPASSRLS), pooled
-  directUrl = env("DATABASE_URL_UNPOOLED") // owner role (trimmings_owner on Railway): migrations and the job queue only
+  directUrl = env("DATABASE_URL_UNPOOLED") // owner role (trimmings_owner on Railway): deploy-time migrations only (npm run migrate)
 }
 
 // Shopify sessions (offline, expiring tokens). accessToken and refreshToken are

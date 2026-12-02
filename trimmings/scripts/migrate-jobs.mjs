@@ -42,6 +42,17 @@ try {
 const db = new PrismaClient({ datasourceUrl: owner });
 try {
   const [{ granted }] = await db.$queryRaw`select grant_jobs_role() as granted`;
+  // GRANT on tables the owner doesn't own only warns, so check the result: a jobs role
+  // that can't use pgboss.job must stop the deploy, not leave a silent, broken queue.
+  if (granted) {
+    const [{ ok }] = await db.$queryRaw`
+      select has_table_privilege('trimmings_jobs', 'pgboss.job', 'SELECT, INSERT, UPDATE, DELETE') as ok`;
+    if (!ok) {
+      throw new Error(
+        "trimmings_jobs still can't use pgboss.job after the grant: are pgboss's tables owned by this (owner) role?",
+      );
+    }
+  }
   console.log(
     granted
       ? "[trimmings] job queue grants applied to trimmings_jobs"

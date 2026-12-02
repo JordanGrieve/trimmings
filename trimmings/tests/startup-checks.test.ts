@@ -60,6 +60,7 @@ const restricted: RoleFacts = {
   bypass_rls: false,
   owns_app_tables: false,
   reaches_app_tables: false,
+  uses_job_tables: true,
 };
 
 test("role check: a restricted role is fine for both uses", () => {
@@ -109,6 +110,23 @@ test("role check: the job queue's role must not reach the app's tables", () => {
       reaches_app_tables: true,
     }) ?? "",
     /JOBS_DATABASE_URL connects as "app_rw", which can reach the app's tables/,
+  );
+});
+
+test("role check: the job queue's role must be able to use pg-boss's tables", () => {
+  assert.match(
+    roleProblem("jobs", { ...restricted, uses_job_tables: false }) ?? "",
+    /JOBS_DATABASE_URL connects as "trimmings_jobs", which can't use pg-boss's tables. Run 'npm run migrate'/,
+  );
+  // The app role never touches pg-boss.
+  assert.equal(
+    roleProblem("app", {
+      ...restricted,
+      name: "app_rw",
+      reaches_app_tables: true,
+      uses_job_tables: false,
+    }),
+    null,
   );
 });
 

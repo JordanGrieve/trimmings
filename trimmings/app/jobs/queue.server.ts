@@ -57,7 +57,7 @@ async function start(): Promise<PgBoss> {
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
       console.log(`[trimmings] ${signal}: stopping job queue`);
-      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => console.error(err));
+      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => reportError(err, "job queue stop"));
     });
   }
 

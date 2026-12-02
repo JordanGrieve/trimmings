@@ -374,8 +374,9 @@ written in the PR.
   emails, addresses or IPs, and don't request new scopes or protected data without the
   user's decision. Compliance webhooks are in `webhooks.compliance.tsx`.
 - **Logs and Sentry:** never log request bodies, headers, tokens or customer
-  fields. Sentry events pass through `app/lib/sentry-scrub.ts`. If you add a new
-  data source, extend the scrubber and its test.
+  fields. Sentry events pass through `app/lib/sentry-scrub.ts`. Log errors with
+  `reportError` (it prints only the scrubbed stack, `formatErrorForLog`), never
+  `console.error(err)`. If you add a new data source, extend the scrubber and its test.
 - **Input at the boundaries:**
   - Admin form input is parsed with allow-lists (`validateConfig` in
     `app/lib/upsell-config.ts`, `intent` checks).
@@ -481,8 +482,6 @@ own PR, then delete the line here.
   (`tabIndex={-1}`) and `aria-live` regions.
 - `storefront/trimmings.js:227-231`: a failed add is only announced, with no visible
   message.
-- `app/lib/monitoring.server.ts:13`: `console.error` prints the whole error object
-  (Admin API and Prisma errors can carry response bodies) to Railway logs, unscrubbed.
 - Best-effort catches that hide every failure from Sentry, real outages included:
   `app/models/stats.server.ts:51` and `app/routes/app.setup.tsx:60` (these two also
   swallow Shopify's auth `Response`), `app/models/shop.server.ts:158`. Fallbacks are

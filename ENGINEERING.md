@@ -49,11 +49,14 @@ card. Package manager: **npm** (`package-lock.json`).
 
 **Branches and environments**
 
-- `master` is the default branch. Work happens on `feat/*`, `fix/*` or `chore/*`
-  branches and lands by PR.
+- **Flow:** `feat/*` / `fix/*` / `chore/*` → PR into **`staging`** → when staging is
+  tested and we're happy, **one** PR `staging` → **`main`**. `main` is the default
+  branch and is protected: PR only, the `check` CI job must pass, no force-push.
+- Feature PRs into `staging` don't run CI (run `npm run check` locally first); CI runs
+  once per push to `staging`, on the `staging` → `main` PR, and on `main`.
 - **Nothing deploys automatically.** CI (`.github/workflows/trimmings-ci.yml`) only
   checks. Production is released by hand with the `release-trimmings` skill:
-  - Railway: `railway up --service trimmings-web` from a clean `master` deploys the
+  - Railway: `railway up --service trimmings-web` from a clean `main` deploys the
     app, admin, jobs and migrations to https://trimmings-web-production.up.railway.app.
   - Shopify: `shopify app deploy --config shopify.app.toml` releases the theme
     extension, scopes and webhooks to **every installed store**.
@@ -109,8 +112,9 @@ written in the PR.
 
 ## 3. Pull requests and merging
 
-- **Branch:** `feat/<thing>`, `fix/<thing>`, `chore/<thing>` (kebab-case). Never
-  commit to `master` directly.
+- **Branch:** `feat/<thing>`, `fix/<thing>`, `chore/<thing>` (kebab-case), cut from
+  `staging`, PR back into `staging`. Never commit to `staging` or `main` directly.
+  Branches are deleted automatically on merge.
 - **Commits:** match `git log`: plain-English, sentence case, imperative, no
   conventional-commit prefix (an area label like `Card:` or `README:` is fine),
   saying what changed and why it matters, e.g. *"Fail order sync jobs loudly on Admin
@@ -120,13 +124,13 @@ written in the PR.
   it was tested (commands + what you did in the app), screenshots for UI,
   accessibility checks done, risks and rollout, definition of done (§11).
 - **Before opening:** run `npm run check`, then the `code-review` skill on the
-  branch (`/code-review master`). Also run `security-review` when the change touches
+  branch (`/code-review staging`). Also run `security-review` when the change touches
   auth, sessions, tokens, billing, webhooks, the storefront script or any input
   parsing. Fix the real findings; say which you rejected and why.
 - **Before merging:**
   - Trimmings CI is green on the PR's last commit.
   - Every review comment is resolved or answered. If the branch changed since the
-    review, run `/code-review master` again; for large or risky PRs (billing, tokens,
+    review, run `/code-review staging` again; for large or risky PRs (billing, tokens,
     migrations) also `pr-review-toolkit:review-pr`.
   - The PR says what wasn't tested.
   - The **user** decides to merge. Agents never merge unless asked in this conversation.
@@ -435,7 +439,7 @@ the step by hand.
 | See a storefront card change working on the dev store | `verify-storefront-card` (project) |
 | Drive a browser (admin, storefront, axe injection) | `agent-browser` |
 | Run the app and see a change | `run` |
-| Review a branch before opening or merging a PR | `code-review` (`/code-review master`); `pr-review-toolkit:review-pr` for a deeper multi-agent pass |
+| Review a branch before opening or merging a PR | `code-review` (`/code-review staging`); `pr-review-toolkit:review-pr` for a deeper multi-agent pass |
 | Auth, tokens, billing, webhooks, input parsing | `security-review`; `secure-code-review` / `owasp-security` for a deeper look |
 | Tidy a finished feature | `simplify` |
 | Module or interface design | `codebase-design` |

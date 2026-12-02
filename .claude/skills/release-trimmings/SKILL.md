@@ -8,7 +8,7 @@ description: Deploy Trimmings to production (Railway app and/or Shopify app vers
 Production is not deployed from GitHub. Railway's `trimmings-web` service has no
 connected repo: whatever is in the local `trimmings/` folder when you run
 `railway up` is what goes live. So every release starts from a clean, up-to-date
-`master`.
+`main`.
 
 There are two separate things to release. Work out which one changed:
 
@@ -24,7 +24,7 @@ extension (Shopify) both use it.
 
 - Only deploy when the user asked for it in this conversation. Never as a side
   effect of another task.
-- Never deploy a branch, a dirty tree, or a commit that is not on `origin/master`.
+- Never deploy a branch, a dirty tree, or a commit that is not on `origin/main`.
 - Never print Railway variables or `.env`. Never `railway variables` without `--json`
   piped through a filter that drops values.
 - Never touch AMORIA (byamoria.com): it is the user's live store.
@@ -33,9 +33,9 @@ extension (Shopify) both use it.
 
 ```bash
 cd trimmings
-git checkout master && git pull --ff-only
+git checkout main && git pull --ff-only
 git status --porcelain        # must print nothing
-gh run list --branch master --limit 1   # latest "Trimmings CI" must be success
+gh run list --branch main --limit 1   # latest "Trimmings CI" must be success
 npm ci && npm run check       # must pass locally too
 ```
 
@@ -90,7 +90,7 @@ This creates and releases a new app version to **every** installed store. Use
 
 There is no rollback command in the CLI. Either use **Rollback** on the previous
 deployment in the Railway dashboard, or check out the previous merge commit on
-`master` and run step 2 again. A migration that already ran is **not** rolled back:
+`main` and run step 2 again. A migration that already ran is **not** rolled back:
 write a new forward migration instead.
 
 ## 6. Report

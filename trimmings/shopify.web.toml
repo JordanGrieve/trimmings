@@ -4,4 +4,4 @@ webhooks_path = "/webhooks/app/uninstalled"
 
 [commands]
 predev = "npm run build:storefront && npm exec prisma generate"
-dev = "npm exec prisma migrate deploy && npm exec react-router dev"
+dev = "npm run migrate && npm exec react-router dev"

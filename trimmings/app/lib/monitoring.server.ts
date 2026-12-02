@@ -1,16 +1,17 @@
 import * as Sentry from "@sentry/react-router";
+import { formatErrorForLog } from "./sentry-scrub";
 
 /**
  * Log an error and report it to Sentry (a no-op when Sentry is off). `where` names
  * the code path; `shop` (a myshopify domain, never customer data) helps find the
- * merchant. Event contents are scrubbed in app/lib/sentry-scrub.ts.
+ * merchant. The log line and the event are scrubbed in app/lib/sentry-scrub.ts.
  */
 export function reportError(
   err: unknown,
   where: string,
   context: { shop?: string; tags?: Record<string, string> } = {},
 ) {
-  console.error(`[trimmings] ${where}:`, err);
+  console.error(`[trimmings] ${where}: ${formatErrorForLog(err)}`);
   Sentry.withScope((scope) => {
     scope.setTag("where", where);
     if (context.shop) scope.setTag("shop", context.shop);

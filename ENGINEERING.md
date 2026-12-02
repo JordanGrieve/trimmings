@@ -330,15 +330,24 @@ written in the PR.
 - **Agents, for every UI change:** a full keyboard sweep of the changed screen;
   inspect the accessibility tree (names, roles, states, headings); check 320 px and
   200% zoom; check reduced motion.
+- **Agents on Windows, for storefront card changes:** `node scripts/sr-nvda-card.mjs`
+  runs a real NVDA through the card (H, Tab, arrows, Enter, a failed add, D, Escape)
+  in local Horizon- and Dawn-style drawers and checks what NVDA says; add `store` to
+  run it on the Horizon preview theme on `trimmings-test`. Setup is a scratch install
+  described in the script's header (no repo dependencies). It needs a Windows desktop,
+  so it is not in `npm run check` or CI. Put its output in the PR; it covers the NVDA
+  storefront steps below.
 - **Humans, before each release** (agents list these in the PR when they can't run
   them):
-  - **NVDA + Chrome/Firefox (Windows), storefront:**
+  - **NVDA + Chrome/Firefox (Windows), storefront** (`sr-nvda-card.mjs` checks the
+    same steps and phrases):
     1. Open the Horizon drawer on `trimmings-test`.
-    2. Press `H` to reach "You may also like".
-    3. Press `Tab` to the first Add button. NVDA says "Add, <product>, button".
+    2. Press `H` to reach "You may also like" (read in capitals: the CSS
+       uppercases it).
+    3. Press `Tab` to the first Add button. NVDA says "Add <product>, button".
     4. Press `Enter`. NVDA says "<product> added to your cart." and focus stays in
        the drawer.
-    5. Tab to the option picker. It reads "<Option> for <product>, combo box".
+    5. Tab to the option picker. It reads "<Option> for <product>, combo box, <value>".
        Change it with the arrows and check the price updates.
   - **NVDA, admin:**
     1. Open Setup.

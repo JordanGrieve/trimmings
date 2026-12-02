@@ -81,9 +81,9 @@ Viewports: 1280×800, then 320×640, 375×667, 390×844, 430×932, and 1280 wide
 - [ ] **Accessibility tree:** the card is a labelled region with a heading; each
       Add button's name includes the product; the option picker has a visible label;
       prices read in a sensible order.
-- [ ] **Announcements:** after an add, "Added …" is announced from a polite live
-      region **inside** the drawer's dialog (screen readers ignore content outside an
-      `aria-modal` dialog).
+- [ ] **Announcements:** after an add, "<product> added to your cart." is announced
+      from a polite live region **inside** the drawer's dialog (screen readers ignore
+      content outside an `aria-modal` dialog).
 - [ ] **Targets:** every control at least 24×24 px (we aim for 44×44 on phones).
 - [ ] **Reflow:** nothing cut off or overlapping at 320 px or at 200% zoom, and
       checkout still reachable without hunting.
@@ -91,16 +91,32 @@ Viewports: 1280×800, then 320×640, 375×667, 390×844, 430×932, and 1280 wide
 - [ ] **Contrast:** text 4.5:1, focus ring and borders 3:1 against the theme's
       drawer background (the card inherits theme colours, so check on both themes).
 
-## 6. Human screen-reader pass (before a release, not every PR)
+## 6. Screen-reader pass
 
-List these in the PR as "for a human to run" unless you ran them:
+**NVDA (Windows): agents run it.** From `trimmings/`:
 
-- **NVDA + Firefox or Chrome (Windows):** open the drawer, press `D` / `H` to reach the
-  card region and heading, Tab to an Add button and press Enter; NVDA must say the
-  product name, then "Added …". Change an option with the arrow keys; NVDA reads the
-  label and new value.
+```bash
+node scripts/sr-nvda-card.mjs          # local Horizon- and Dawn-style drawers
+node scripts/sr-nvda-card.mjs store    # the deployed card on trimmings-test (Horizon preview)
+```
+
+It drives a portable NVDA through the card (H to the heading, Tab through link /
+option picker / Add, arrow keys, Enter, a failed add, D to the region, Escape) and
+checks what NVDA says: "Add <product>, button", "<Option> for <product>, combo box",
+"<product> added to your cart." said once and not cut off, "Sorry, <product> could
+not be added. Please try again.", focus kept in the drawer, Escape still closing it.
+Setup (once, in a scratch folder, no repo dependencies) is in the script's header.
+It sends real key presses to the window in front, so leave its Chrome window alone
+while it runs (about 2 minutes per target; it stops if another window takes the
+front). Only one NVDA can run at a time: it refuses to start if one is running. It
+needs `DEV_STORE_PASSWORD` for `store` (`ENV_FILE=` to point at the main checkout's
+`.env` from a worktree). Paste its PASS/FAIL/NOTE lines into the PR.
+
+**Before a release, not every PR:** list these in the PR as "for a human to run"
+unless you ran them:
+
 - **VoiceOver + Safari (macOS):** VO+U → Landmarks/Headings finds the card; VO+Space
-  on Add; hear "Added …" without focus jumping out of the drawer.
+  on Add; hear "<product> added to your cart." without focus jumping out of the drawer.
 - **VoiceOver (iOS Safari):** swipe through the drawer to the card, double-tap Add,
   hear the announcement; the card fits at 320–430 px with no sideways scroll.
 

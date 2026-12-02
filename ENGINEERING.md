@@ -25,8 +25,8 @@ rest of the repo is research and business material.
 | `trimmings/.railway/railway.ts` | Railway infrastructure as code |
 | `docs/`, `reports/`, `research_notes/`, `models/` | Design, research, financial models. Not shipped |
 
-**Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` still says
-≥22.12, see §12), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
+**Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` and
+`trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
 security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
 card. Package manager: **npm** (`package-lock.json`).
@@ -399,9 +399,20 @@ written in the PR.
   (byamoria.com), the user's live store. Never approve paid plans or trials on any
   store.
 - **Dependencies:** run `npm audit --omit=dev` when adding or upgrading, and
-  `npm outdated` + `npm audit` at least monthly (no Dependabot yet, §12). Fix
-  high-severity issues in production dependencies promptly, in their own PR. Keep
-  all `react-router` / `@react-router/*` packages on the same exact version.
+  `npm outdated` + `npm audit` at least monthly. Fix high-severity issues in
+  production dependencies promptly, in their own PR. Keep all `react-router` /
+  `@react-router/*` packages on the same exact version.
+  - **Release age:** never adopt a brand-new release. Take the newest version
+    published 1–3 months ago (`npm view <pkg> time --json`); if none is newer than
+    ours, leave the package alone. That includes transitive packages a change pulls
+    in: `npm install --before=<date one month ago>` resolves them inside the rule.
+    The one exception is a high/critical advisory in a production dependency whose
+    only fixes are under a month old: take the oldest fixed version and say so in
+    the PR.
+  - **Dependabot** (`.github/dependabot.yml`) opens monthly version-update PRs into
+    `staging` with a 30-day cooldown, minor and patch grouped, react-router and
+    prisma packages each moving together. GitHub sends security-update PRs to
+    `main` with no cooldown; retarget them to `staging` unless the fix is urgent.
 
 ## 9. Performance
 
@@ -490,7 +501,9 @@ own PR, then delete the line here.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
-  - `engines` is `>=22.12`, but tests need ≥22.18, and there is no `.nvmrc`.
   - ESLint skips `*.mjs`.
   - No local dev database since Neon was deleted.
-  - No Dependabot.
+  - Old majors with open advisories, each waiting on its own upgrade PR: Prisma 6
+    (`deepmerge-ts` high via `@prisma/config`, CLI only; fixed in Prisma 7; drop the
+    `effect` override in `package.json` with that move) and
+    ESLint 8 (end of life; `cross-spawn` critical, dev only; needs the flat-config move).

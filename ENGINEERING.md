@@ -411,8 +411,9 @@ written in the PR.
     the PR.
   - **Dependabot** (`.github/dependabot.yml`) opens monthly version-update PRs into
     `staging` with a 30-day cooldown, minor and patch grouped, react-router and
-    prisma packages each moving together. GitHub sends security-update PRs to
-    `main` with no cooldown; retarget them to `staging` unless the fix is urgent.
+    prisma packages each moving together. Dependabot alerts and security updates
+    are off in the repo settings; if turned on, security PRs go to `main` with no
+    cooldown, so retarget them to `staging` unless the fix is urgent.
 
 ## 9. Performance
 

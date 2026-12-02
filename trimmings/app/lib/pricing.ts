@@ -87,19 +87,31 @@ export function toUsdCents(minor: bigint, currencyDigits: number, usdPerUnit: nu
 }
 
 /**
+ * The Free plan's limit is reached and the card must stay off. With pay-as-you-go on,
+ * orders past the limit are charged instead, so the limit never applies.
+ */
+export function overFreeLimit(s: {
+  plan: PlanKey;
+  /** Pay-as-you-go is on: past the limit, orders are charged instead of pausing. */
+  payg: boolean;
+  ordersThisMonth: number;
+}): boolean {
+  return s.plan === "free" && !s.payg && s.ordersThisMonth >= FREE_ORDER_LIMIT;
+}
+
+/**
  * What the Free plan's limit means for the card right now. Only touches a card the
  * limit itself paused (never one the merchant paused), and lifts the pause as soon
  * as the store upgrades, turns on pay-as-you-go, or a new month starts.
  */
 export function limitAction(s: {
   plan: PlanKey;
-  /** Pay-as-you-go is on: past the limit, orders are charged instead of pausing. */
   payg: boolean;
   ordersThisMonth: number;
   enabled: boolean;
   limitPaused: boolean;
 }): "pause" | "resume" | null {
-  const overLimit = s.plan === "free" && !s.payg && s.ordersThisMonth >= FREE_ORDER_LIMIT;
+  const overLimit = overFreeLimit(s);
   if (overLimit && s.enabled && !s.limitPaused) return "pause";
   if (!overLimit && s.limitPaused) return "resume";
   return null;

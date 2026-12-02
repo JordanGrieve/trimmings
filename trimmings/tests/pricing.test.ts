@@ -7,6 +7,7 @@ import {
   isPaygName,
   overageFeeCents,
   limitAction,
+  overFreeLimit,
   monthBounds,
   planForSubscriptionName,
   tierForShopPlan,
@@ -60,6 +61,15 @@ test("a limit pause lifts on a new month or an upgrade", () => {
 test("with pay-as-you-go on, the Free limit never pauses the card, and lifts an earlier pause", () => {
   assert.equal(limitAction({ plan: "free", payg: true, ordersThisMonth: 500, enabled: true, limitPaused: false }), null);
   assert.equal(limitAction({ plan: "free", payg: true, ordersThisMonth: 500, enabled: false, limitPaused: true }), "resume");
+});
+
+test("a Free store past the limit can switch the card back on only with pay-as-you-go", () => {
+  // Regression: the Home page's "Switch on" sent pay-as-you-go stores to the plans page.
+  const free = { plan: "free" as const, payg: false };
+  assert.equal(overFreeLimit({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }), false);
+  assert.equal(overFreeLimit({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }), true);
+  assert.equal(overFreeLimit({ ...free, payg: true, ordersThisMonth: 500 }), false);
+  assert.equal(overFreeLimit({ plan: "grow", payg: false, ordersThisMonth: 500 }), false);
 });
 
 test("pay-as-you-go: 2% of card sales, capped at the store's unlimited price", () => {

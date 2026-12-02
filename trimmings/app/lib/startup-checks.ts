@@ -41,6 +41,8 @@ export interface RoleFacts {
   owns_app_tables: boolean;
   /** Has any privilege on a table in `public` (shop tables, Session tokens…). */
   reaches_app_tables: boolean;
+  /** Can read and write pg-boss's job table (false if it doesn't exist yet). */
+  uses_job_tables: boolean;
 }
 
 /**
@@ -58,7 +60,13 @@ export const ROLE_FACTS_SQL = `
                   where t.schemaname = 'public'
                     and has_table_privilege(
                           format('%I.%I', t.schemaname, t.tablename),
-                          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')) as reaches_app_tables
+                          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')) as reaches_app_tables,
+         -- In this order: naming a table in a schema the role can't use raises an error.
+         case when not exists (select 1 from pg_namespace where nspname = 'pgboss') then false
+              when not has_schema_privilege('pgboss', 'USAGE') then false
+              when to_regclass('pgboss.job') is null then false
+              else has_table_privilege('pgboss.job', 'SELECT, INSERT, UPDATE, DELETE')
+         end as uses_job_tables
   from pg_roles r
   where r.rolname = current_user`;
 
@@ -84,6 +92,11 @@ export function roleProblem(
   }
   if (use === "jobs" && role.reaches_app_tables) {
     return `${variable} connects as "${role.name}", which can reach the app's tables. ${fix} (see README).`;
+  }
+  // A queue that can't use its own tables never starts, but /healthz would still pass:
+  // refuse here so the deploy fails instead of silently running with no jobs.
+  if (use === "jobs" && !role.uses_job_tables) {
+    return `${variable} connects as "${role.name}", which can't use pg-boss's tables. Run 'npm run migrate' as the owner (it creates them and grants access).`;
   }
   return null;
 }

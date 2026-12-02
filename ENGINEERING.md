@@ -65,8 +65,10 @@ card. Package manager: **npm** (`package-lock.json`).
 - **Railway deploys automatically** (`.github/workflows/deploy.yml`): after Trimmings
   CI passes on a push to `staging` or `main`, that exact commit is deployed to its
   environment, migrations run first, and the job fails unless `/healthz` answers.
-  Each environment's Railway token is a GitHub environment secret restricted to its
-  branch.
+  Each Railway token is scoped to one Railway environment and stored as a secret of
+  the matching GitHub environment (`staging`, `production`). Only a push to `staging`
+  or `main` of this repo, after CI passed, can use them: never a pull request or fork.
+  A newer push supersedes an older one (it is never deployed over it).
 - **Railway settings** in `.railway/railway.ts` are applied by hand with
   `railway config apply --environment <env>` after the code that needs them is live
   there (`release-trimmings` skill).
@@ -273,7 +275,9 @@ written in the PR.
 - Use the existing focus rings: a 2px `currentColor` outline with 2px offset in the
   card (`storefront/trimmings.css`), and a `#005bd3` outline in the admin. Never
   remove an outline without an equally visible replacement that also survives
-  `forced-colors` (box-shadow does not).
+  `forced-colors` (box-shadow does not). One exception: a wrapper or heading with
+  `tabIndex={-1}` that only receives focus from code (to move a screen reader to a
+  banner or step) may hide its outline; it is never a Tab stop.
 - Don't lose focus when content changes: busy buttons use `aria-disabled`, not
   `disabled`. After a re-render, focus returns to the same item or the section
   heading (`tabIndex=-1`). See `restoreFocus` in `trimmings.js` and the step-heading
@@ -523,8 +527,9 @@ own PR, then delete the line here.
 - `storefront/trimmings.js:227-231`: a failed add is only announced, with no visible
   message.
 - Best-effort catches that hide every failure from Sentry, real outages included:
-  `app/models/stats.server.ts:51` and `app/routes/app.setup.tsx:60` (these two also
-  swallow Shopify's auth `Response`), `app/models/shop.server.ts:158`. Fallbacks are
+  the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
+  published-theme query in the `app.setup.tsx` loader (these two also swallow
+  Shopify's auth `Response`), and the best-sellers loop in `app/models/shop.server.ts`. Fallbacks are
   fine; report unexpected errors with `reportError` and rethrow `Response`.
 - Railway runs the pre-deploy migrations in the web service, so the owner URL
   (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
@@ -562,7 +567,9 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 
 Rules for new admin forms:
 
-- Keep unsaved edits in browser storage while the form is dirty, through
+- Keep unsaved edits in browser storage while the form is dirty (Setup pauses this
+  while its "restore unsaved changes" offer is open, so it can't overwrite the draft
+  it is offering), through
   `app/lib/setup-draft.ts` (or the same pattern): only form fields, never tokens or
   customer data. Storage may be blocked in the admin iframe: feature-detect and never
   promise "kept on this device" unless the write worked.

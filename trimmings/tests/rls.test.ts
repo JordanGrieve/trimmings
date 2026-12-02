@@ -185,4 +185,9 @@ test("startup's role check accepts app_rw and trimmings_jobs and refuses the res
   // PGlite's default user is a superuser.
   const su = (await db.query<RoleFacts>(ROLE_FACTS_SQL)).rows[0];
   assert.match(roleProblem("jobs", su) ?? "", /bypasses row-level security/);
+  // A restricted role that was never granted pg-boss's tables: the queue would never
+  // start, so startup refuses it rather than letting /healthz pass.
+  await db.exec("create role jobs_without_grant nologin nosuperuser nobypassrls");
+  assert.equal((await facts("jobs_without_grant")).uses_job_tables, false);
+  assert.match(roleProblem("jobs", await facts("jobs_without_grant")) ?? "", /can't use pg-boss's tables/);
 });

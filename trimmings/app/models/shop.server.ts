@@ -20,7 +20,7 @@ export class UserFacingError extends Error {}
  */
 export class StaleConfigError extends UserFacingError {
   constructor() {
-    super("These settings were changed somewhere else just now. Save again to replace them.");
+    super("These settings were changed somewhere else just now, so yours weren't saved. Save again to choose which to keep.");
   }
 }
 

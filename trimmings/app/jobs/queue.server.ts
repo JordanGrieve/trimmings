@@ -72,6 +72,7 @@ async function start(): Promise<PgBoss> {
   }
 
   // Never `partition: true`: a table per queue needs CREATE, which trimmings_jobs lacks.
+  // For the same reason never turn on `persistQueueStats` (it creates daily partitions).
   const retry = { retryLimit: 6, retryDelay: 30, retryBackoff: true };
   await boss.createQueue(Q.order, retry);
   await boss.createQueue(Q.refreshProducts, retry);

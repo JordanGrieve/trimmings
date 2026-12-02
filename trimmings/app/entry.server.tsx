@@ -9,6 +9,7 @@ import { addDocumentResponseHeaders } from "./shopify.server";
 import { getBoss } from "./jobs/queue.server";
 import { sealTokensAtStartup, startupChecks } from "./startup.server";
 import { flushErrors, reportError } from "./lib/monitoring.server";
+import { formatErrorForLog } from "./lib/sentry-scrub";
 
 export const streamTimeout = 5000;
 
@@ -31,7 +32,14 @@ startupChecks()
 
 // Errors thrown by loaders, actions and rendering go to Sentry (and the log). Shopify's
 // auth redirects are Responses, not errors, so they never get here.
-export const handleError: HandleErrorFunction = Sentry.createSentryHandleError({ logErrors: true });
+// Sentry's own logging would console.error the whole error object (Admin API response
+// bodies, Prisma query details), so we log a scrubbed line instead. Aborted requests
+// (the merchant navigated away) aren't errors.
+const sentryHandleError = Sentry.createSentryHandleError({ logErrors: false });
+export const handleError: HandleErrorFunction = (error, args) => {
+  if (!args.request.signal.aborted) console.error(`[trimmings] request failed: ${formatErrorForLog(error)}`);
+  return sentryHandleError(error, args);
+};
 
 export default async function handleRequest(
   request: Request,

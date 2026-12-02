@@ -11,7 +11,8 @@ import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { ensureShop, saveConfig, StaleConfigError, UserFacingError } from "../models/shop.server";
-import { FREE_ORDER_LIMIT, TIERS } from "../lib/pricing";
+import { FREE_ORDER_LIMIT, overFreeLimit, TIERS } from "../lib/pricing";
+import { planSummary } from "../models/billing.server";
 import {
   assessDraft,
   checkBase,
@@ -112,6 +113,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Two tries: Shopify's compare-and-set refuses the write if the config changed
   // after ensureShop read it. If only `enabled` changed (Home's pause/resume, the
   // Free plan limit), the second read passes checkBase and the save goes through.
+  let overLimit = false;
   for (let attempt = 1; ; attempt++) {
     const ctx = await ensureShop(admin);
     if (checkBase(base, ctx.config, config) === "conflict") {
@@ -127,7 +129,11 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     try {
       // Going live needs no approval: every store starts on the Free plan, and paid
       // plans are chosen on the Plan page.
-      const enabled = body.goLive ? true : ctx.config.enabled;
+      // But a store past the Free limit (no pay-as-you-go) can't switch the card back on
+      // here: save the edits, keep it as it is, and send them to the Plan page, as
+      // Home's resume does. Otherwise Go live would run the card free past the limit.
+      overLimit = body.goLive && overFreeLimit(await planSummary(ctx.shopId, ctx.timeZone));
+      const enabled = body.goLive && !overLimit ? true : ctx.config.enabled;
       await saveConfig(admin, ctx, { ...config, enabled }, staff);
       break;
     } catch (e) {
@@ -137,6 +143,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     }
   }
 
+  if (overLimit) throw redirect("/app/plans");
   if (body.goLive) throw redirect("/app?live=1");
   return { ok: true, errors: {} } satisfies SaveResult;
 };
@@ -315,6 +322,14 @@ export default function Setup() {
   const saving = fetcher.state !== "idle";
   const dirty = JSON.stringify(config) !== JSON.stringify(saved);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // Discarding (or a save landing) makes the form clean again: a "not saved yet" banner
+  // must go with it, or the offline retry would re-save unchanged settings. Only on the
+  // dirty → clean change, so a failed Go live on an untouched new shop keeps its banner.
+  const wasDirty = useRef(dirty);
+  useEffect(() => {
+    if (wasDirty.current && !dirty) setProblem(null);
+    wasDirty.current = dirty;
+  }, [dirty]);
   // Hidden polite live region for things that happen without a click (a restored
   // draft on load, an automatic retry when the connection comes back).
   const [announcement, setAnnouncement] = useState("");

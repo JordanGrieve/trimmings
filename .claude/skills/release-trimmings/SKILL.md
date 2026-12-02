@@ -37,17 +37,19 @@ Two separate things get released. Work out which changed:
 
 ## 2. Production (`staging` → `main`)
 
-1. Open **one** PR `staging` → `main`. CI runs on it; `check` is required.
-2. Review it (`/code-review main` on the staging branch, plus `security-review` for
+1. If the release needs a **new Railway variable** or **database role**, set it on
+   production first (the app refuses to start without required variables; set
+   variables with `--skip-deploys`).
+2. Open **one** PR `staging` → `main`. CI runs on it; `check` is required.
+3. Review it (`/code-review main` on the staging branch, plus `security-review` for
    risky areas). Merge with a merge commit.
-3. Before merging, if the release needs a **new Railway variable** or **database role**,
-   set it on production first (the app refuses to start without required variables).
 4. The merge runs CI on `main`, then Deploy to production. Watch it:
    `gh run list --branch main --limit 4`.
 5. Shopify, if extension/toml changed:
    `npx shopify app deploy --config shopify.app.toml --allow-updates`.
+6. If `.railway/railway.ts` changed: apply it now (next section).
 
-## Infrastructure config (`.railway/railway.ts`)
+## 3. Infrastructure config (`.railway/railway.ts`)
 
 The Deploy workflow ships code, not Railway settings. If a release changes
 `.railway/railway.ts` (e.g. `preDeployCommand`, health check, replicas), apply it to
@@ -65,7 +67,7 @@ redeploy fail. Railway keeps the old deployment serving if it does. Variables ar
 unmanaged: set them with `railway variable set KEY --stdin`, before the deploy that
 needs them.
 
-## Migrations
+## 3a. Migrations
 
 Railway runs `preDeployCommand` (`.railway/railway.ts`) as the database owner before
 the new version takes traffic, and the old version keeps serving for
@@ -79,6 +81,7 @@ stops using them. A migration that already ran is not rolled back: write a forwa
 2. Railway logs from the new deployment
    (`railway logs --service trimmings-web --environment <env> --lines 200`) show:
    - `[trimmings] Sentry error reporting on`
+   - `[trimmings] database roles: app as app_rw, job queue as trimmings_jobs`
    - `[trimmings] token sealing: 0 re-encrypted, 0 unreadable` (unreadable > 0 is an
      incident: a key was removed from `TOKEN_KEYS` too early)
    - `[trimmings] job queue started`

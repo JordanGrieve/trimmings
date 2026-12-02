@@ -6,14 +6,15 @@ import { defineRailway, postgres, project, service } from "railway/iac";
 export default defineRailway(() => {
   // The app's database, next to the app (moved from Neon on 2026-11-29: the job queue
   // polls every few seconds, so a scale-to-zero database never sleeps). The app's own
-  // roles (owner for migrations, app_rw at runtime) live in it; see README.
+  // roles (owner for migrations, app_rw and trimmings_jobs at runtime) live in it; see README.
   const db = postgres("trimmings-db", { region: "europe-west4-drams3a" });
 
   const trimmingsWeb = service("trimmings-web", {
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
-    // Migrations run as the database owner before each deploy goes live; the app itself
-    // connects as the restricted app_rw role.
-    preDeployCommand: ["npx prisma migrate deploy"],
+    // Migrations run as the database owner before each deploy goes live: Prisma's, then
+    // pg-boss's schema and the trimmings_jobs grants (scripts/migrate-jobs.mjs). The app
+    // itself connects as app_rw, and its job queue as trimmings_jobs.
+    preDeployCommand: ["npm run migrate"],
     // 200 only when the database answers (app/routes/healthz.tsx), so a broken deploy
     // never takes traffic.
     healthcheckPath: "/healthz",

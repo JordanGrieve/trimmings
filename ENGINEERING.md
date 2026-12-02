@@ -25,8 +25,8 @@ rest of the repo is research and business material.
 | `trimmings/.railway/railway.ts` | Railway infrastructure as code |
 | `docs/`, `reports/`, `research_notes/`, `models/` | Design, research, financial models. Not shipped |
 
-**Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` still says
-≥22.12, see §12), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
+**Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` and
+`trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
 security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
 card. Package manager: **npm** (`package-lock.json`).
@@ -46,6 +46,7 @@ card. Package manager: **npm** (`package-lock.json`).
 | Formatting report | `npm run format:check` (not enforced yet: 58 files unformatted, see §12). Format new files with `npx prettier --write <file>` |
 | Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs a local Postgres in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
+| Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; runs before each Railway deploy and in `npm run dev`) |
 
 **Branches and environments**
 
@@ -147,9 +148,10 @@ written in the PR.
   - Merge with a merge commit (the repo's style so far). Delete the branch afterwards.
 - **After merging:** a merge into `staging` or `main` deploys Railway automatically
   once CI passes (watch the Deploy workflow). Shopify app releases are a separate,
-  explicit step (`release-trimmings` skill). After a release: `/healthz` returns `ok`; the Railway log shows `Sentry
-  error reporting on`, `token sealing: 0 re-encrypted, 0 unreadable` and `job queue
-  started`; no new issues in Sentry project `trimmings`.
+  explicit step (`release-trimmings` skill). After a release: `/healthz` returns
+  `ok`; the Railway log shows `Sentry error reporting on`, `database roles: app as
+  app_rw, job queue as trimmings_jobs`, `token sealing: 0 re-encrypted, 0
+  unreadable` and `job queue started`; no new issues in Sentry project `trimmings`.
 
 ## 4. Code standards
 
@@ -201,6 +203,8 @@ written in the PR.
   Shopify `idempotencyKey`.
 - Merchant-facing messages use `UserFacingError` (`app/models/shop.server.ts`).
   Never show raw errors.
+- Admin forms must survive a dropped connection or a server error without losing
+  the merchant's edits: see §13.
 - Never swallow an error silently (`.catch(() => {})`, bare `catch {}`) without a
   comment saying why it is safe. Best-effort fallbacks still `reportError` anything
   unexpected.
@@ -385,8 +389,9 @@ written in the PR.
   emails, addresses or IPs, and don't request new scopes or protected data without the
   user's decision. Compliance webhooks are in `webhooks.compliance.tsx`.
 - **Logs and Sentry:** never log request bodies, headers, tokens or customer
-  fields. Sentry events pass through `app/lib/sentry-scrub.ts`. If you add a new
-  data source, extend the scrubber and its test.
+  fields. Sentry events pass through `app/lib/sentry-scrub.ts`. Log errors with
+  `reportError` (it prints only the scrubbed stack, `formatErrorForLog`), never
+  `console.error(err)`. If you add a new data source, extend the scrubber and its test.
 - **Input at the boundaries:**
   - Admin form input is parsed with allow-lists (`validateConfig` in
     `app/lib/upsell-config.ts`, `intent` checks).
@@ -402,17 +407,39 @@ written in the PR.
   - Every `app.*` loader and action calls `authenticate.admin(request)`.
   - Every `webhooks.*` route calls `authenticate.webhook(request)`.
   - Public routes (`healthz`, `_index`) return no shop data.
-- **Database roles:** the app runs as `app_rw` (NOBYPASSRLS). `startup.server.ts`
-  refuses roles that bypass RLS; never weaken that check. Production Postgres has no
-  public port. If you open a temporary TCP proxy, delete it right after. Never point
-  local scripts or `npm run dev` at production.
+- **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in `trimmings/README.md`):
+  - `trimmings_owner` (`DATABASE_URL_UNPOOLED`) owns everything and runs only the
+    deploy-time migrations (`npm run migrate`: Prisma, then `scripts/migrate-jobs.mjs`
+    for pg-boss's schema, grants and index rebuilds). The running app never uses it.
+  - `app_rw` (`APP_DATABASE_URL`): the app, held back by RLS.
+  - `trimmings_jobs` (`JOBS_DATABASE_URL`): the pg-boss queue. DML on the `pgboss`
+    schema only, no access to any app table. pg-boss starts with `migrate: false`, so a
+    pg-boss upgrade needs a deploy (which migrates first). Never give a queue
+    `partition: true` (needs CREATE).
+  - `startup.server.ts` refuses an app or queue role that bypasses RLS or owns the
+    tables, and a queue role that can reach app tables; never weaken those checks.
+    `tests/rls.test.ts` runs real pg-boss as `trimmings_jobs`.
+  - Production Postgres has no public port. If you open a temporary TCP proxy, delete
+    it right after. Never point local scripts or `npm run dev` at production.
 - **Stores:** test only on `trimmings-test`. Never install or test on AMORIA
   (byamoria.com), the user's live store. Never approve paid plans or trials on any
   store.
 - **Dependencies:** run `npm audit --omit=dev` when adding or upgrading, and
-  `npm outdated` + `npm audit` at least monthly (no Dependabot yet, §12). Fix
-  high-severity issues in production dependencies promptly, in their own PR. Keep
-  all `react-router` / `@react-router/*` packages on the same exact version.
+  `npm outdated` + `npm audit` at least monthly. Fix high-severity issues in
+  production dependencies promptly, in their own PR. Keep all `react-router` /
+  `@react-router/*` packages on the same exact version.
+  - **Release age:** never adopt a brand-new release. Take the newest version
+    published 1–3 months ago (`npm view <pkg> time --json`); if none is newer than
+    ours, leave the package alone. That includes transitive packages a change pulls
+    in: `npm install --before=<date one month ago>` resolves them inside the rule.
+    The one exception is a high/critical advisory in a production dependency whose
+    only fixes are under a month old: take the oldest fixed version and say so in
+    the PR.
+  - **Dependabot** (`.github/dependabot.yml`) opens monthly version-update PRs into
+    `staging` with a 30-day cooldown, minor and patch grouped, react-router and
+    prisma packages each moving together. Dependabot alerts and security updates
+    are off in the repo settings; if turned on, security PRs go to `main` with no
+    cooldown, so retarget them to `staging` unless the fix is urgent.
 
 ## 9. Performance
 
@@ -456,7 +483,7 @@ the step by hand.
 | Module or interface design | `codebase-design` |
 | GitHub Actions changes | `github-actions-generator`; `agentic-actions-auditor` if a workflow runs an AI agent |
 | Shopify API, Polaris, Liquid, CLI | Shopify AI Toolkit / `shopify-dev-mcp` (`trimmings/.mcp.json`) |
-| Deploy to production | `release-trimmings` (project), only when the user asks |
+| Release: staging → main, Shopify app deploys, a failed Deploy run | `release-trimmings` (project); merging into `main` deploys production, so only when the user asks |
 | New or changed skill | `anthropic-skills:skill-creator` |
 
 **Parallel subagents (2–4)** for wide audits (one each for tooling,
@@ -492,16 +519,52 @@ own PR, then delete the line here.
   (`tabIndex={-1}`) and `aria-live` regions.
 - `storefront/trimmings.js:227-231`: a failed add is only announced, with no visible
   message.
-- `app/lib/monitoring.server.ts:13`: `console.error` prints the whole error object
-  (Admin API and Prisma errors can carry response bodies) to Railway logs, unscrubbed.
 - Best-effort catches that hide every failure from Sentry, real outages included:
   `app/models/stats.server.ts:51` and `app/routes/app.setup.tsx:60` (these two also
   swallow Shopify's auth `Response`), `app/models/shop.server.ts:158`. Fallbacks are
   fine; report unexpected errors with `reportError` and rethrow `Response`.
+- Railway runs the pre-deploy migrations in the web service, so the owner URL
+  (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
+  runtime code connects with it. Fix: run migrations from a separate service or job
+  that alone holds the owner URL.
+- `app/routes/app.setup.tsx`: the preview's `fetcher.load` still lands on the error
+  page if the request fails while the browser thinks it's online (offline, it waits for
+  the connection). The local draft survives it. Fix with a non-throwing preview fetch.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
-  - `engines` is `>=22.12`, but tests need ≥22.18, and there is no `.nvmrc`.
   - ESLint skips `*.mjs`.
   - No local dev database since Neon was deleted.
-  - No Dependabot.
+  - Old majors with open advisories, each waiting on its own upgrade PR: Prisma 6
+    (`deepmerge-ts` high via `@prisma/config`, CLI only; fixed in Prisma 7; drop the
+    `effect` override in `package.json` with that move) and
+    ESLint 8 (end of life; `cross-spawn` critical, dev only; needs the flat-config move).
+
+## 13. Resilience: what survives a failure
+
+The storefront card never calls our server: settings and products come from
+app-owned metafields in Liquid (`snippets/trimmings-data.liquid`), and
+`trimmings.js` only talks to `/cart/*.js`. If Railway or Postgres is down, shoppers
+see no difference; only the daily product-list refresh stops, so the list goes stale.
+
+| Failure | What happens |
+|---|---|
+| Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
+| Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
+| Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
+| Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |
+| Session token expires while editing | App Bridge adds a fresh token to every request and retries 401s that carry `X-Shopify-Retry-Invalid-Session-Request`. If that still fails, the banner asks for a reload and the draft is offered back |
+| Tab closed or reloaded | A browser leave warning while dirty; the draft is offered back on the next visit (7 days) |
+| Database unreachable | `/healthz` returns 503, which only gates deploys (Railway doesn't re-check a running service). Admin pages fail (sessions are in Postgres). Jobs stop and pg-boss reports errors; the nightly reconcile covers the last 48 hours of orders once it's back. Webhooks answer 500 and Shopify retries them |
+
+Rules for new admin forms:
+
+- Keep unsaved edits in browser storage while the form is dirty, through
+  `app/lib/setup-draft.ts` (or the same pattern): only form fields, never tokens or
+  customer data. Storage may be blocked in the admin iframe: feature-detect and never
+  promise "kept on this device" unless the write worked.
+- Wrap the save in a `clientAction` so network errors and 5xx become a result, not
+  the error boundary, and skip revalidation (`shouldRevalidate`) when a save failed.
+- Send what the edit was based on and refuse to overwrite newer settings. Metafield
+  writes that rewrite a whole JSON value use `compareDigest`.
+- Clear the draft only after a confirmed save.

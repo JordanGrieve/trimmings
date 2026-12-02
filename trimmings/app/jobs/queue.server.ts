@@ -10,9 +10,11 @@ import { reportError } from "../lib/monitoring.server";
  * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
  * retried with backoff. No Redis.
  *
- * pg-boss keeps its tables in its own `pgboss` schema, which needs CREATE rights, so
- * it connects with the owner URL. Its jobs carry only shop ids and order ids. Shop
- * data is always read and written through Prisma as `app_rw` inside withShop().
+ * pg-boss connects as its own role, trimmings_jobs (JOBS_DATABASE_URL), which can use
+ * the `pgboss` schema and nothing else (startupChecks refuses anything more). The owner
+ * creates and upgrades that schema before each deploy (scripts/migrate-jobs.mjs), so the
+ * app never migrates it. Jobs carry only shop ids and order ids; shop data is always read
+ * and written through Prisma as `app_rw` inside withShop().
  */
 
 export const Q = {
@@ -45,10 +47,18 @@ export function getBoss(): Promise<PgBoss> {
 }
 
 async function start(): Promise<PgBoss> {
-  const connectionString = process.env.DATABASE_URL_UNPOOLED;
-  if (!connectionString) throw new Error("DATABASE_URL_UNPOOLED is not set");
+  const connectionString = process.env.JOBS_DATABASE_URL;
+  if (!connectionString) throw new Error("JOBS_DATABASE_URL is not set");
 
-  const boss = new PgBoss({ connectionString, schema: "pgboss" });
+  const boss = new PgBoss({
+    connectionString,
+    schema: "pgboss",
+    // trimmings_jobs can't create tables: the schema must already be at this pg-boss
+    // version (start() fails with "requires migrations" otherwise; run migrate-jobs).
+    migrate: false,
+    // REINDEX needs table ownership; migrate-jobs rebuilds bloated indexes on deploy.
+    reindex: false,
+  });
   boss.on("error", (err) => reportError(err, "job queue"));
   await boss.start();
   // On deploy/restart (SIGTERM), let running jobs finish (e.g. a usage charge mid-
@@ -57,10 +67,11 @@ async function start(): Promise<PgBoss> {
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
       console.log(`[trimmings] ${signal}: stopping job queue`);
-      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => console.error(err));
+      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => reportError(err, "job queue stop"));
     });
   }
 
+  // Never `partition: true`: a table per queue needs CREATE, which trimmings_jobs lacks.
   const retry = { retryLimit: 6, retryDelay: 30, retryBackoff: true };
   await boss.createQueue(Q.order, retry);
   await boss.createQueue(Q.refreshProducts, retry);

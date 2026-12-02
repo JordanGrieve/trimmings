@@ -1,47 +1,42 @@
+import { PrismaClient } from "@prisma/client";
 import prisma from "./db.server";
 import { sealStoredTokens } from "./lib/encrypted-session-storage";
 import { tokenKeyring } from "./shopify.server";
 import { reportError } from "./lib/monitoring.server";
+import { checkProductionEnv, ROLE_FACTS_SQL, roleProblem, type RoleFacts } from "./lib/startup-checks";
 
 /**
  * Fail fast on settings that would otherwise fail *open* without anyone noticing:
  *  - a missing variable in production (e.g. BILLING_TEST unset = every merchant on a
  *    free test subscription);
- *  - the app connecting as a role that bypasses row-level security (e.g. the owner
- *    URL pasted into APP_DATABASE_URL), which would silently turn off isolation
- *    between shops.
+ *  - the app or the job queue connecting as a role that bypasses row-level security
+ *    (e.g. the owner URL pasted into APP_DATABASE_URL), which would silently turn off
+ *    isolation between shops, or a queue role that can reach shop data at all.
+ * The rules are in app/lib/startup-checks.ts.
  */
-const REQUIRED_IN_PRODUCTION = [
-  "SHOPIFY_API_KEY",
-  "SHOPIFY_API_SECRET",
-  "SHOPIFY_APP_URL",
-  "SCOPES",
-  "APP_DATABASE_URL",
-  "DATABASE_URL_UNPOOLED",
-  "TOKEN_KEYS",
-  "BILLING_TEST",
-];
-
 export async function startupChecks() {
-  if (process.env.NODE_ENV === "production") {
-    const missing = REQUIRED_IN_PRODUCTION.filter((k) => !process.env[k]);
-    if (missing.length) throw new Error(`missing environment variables: ${missing.join(", ")}`);
-    if (!["true", "false"].includes(process.env.BILLING_TEST!)) {
-      throw new Error('BILLING_TEST must be exactly "true" (test charges) or "false" (real charges)');
+  if (process.env.NODE_ENV === "production") checkProductionEnv(process.env);
+
+  // ROLE_FACTS_SQL is a constant with no parameters, so the unsafe variant is safe here.
+  const [appRole] = await prisma.$queryRawUnsafe<RoleFacts[]>(ROLE_FACTS_SQL);
+  const appProblem = roleProblem("app", appRole);
+  if (appProblem) throw new Error(appProblem);
+
+  // Outside production the variable may be unset; the queue then fails when first used.
+  const jobsUrl = process.env.JOBS_DATABASE_URL;
+  let jobsRoleName = "(not set)";
+  if (jobsUrl) {
+    const jobsDb = new PrismaClient({ datasourceUrl: jobsUrl });
+    try {
+      const [jobsRole] = await jobsDb.$queryRawUnsafe<RoleFacts[]>(ROLE_FACTS_SQL);
+      const jobsProblem = roleProblem("jobs", jobsRole);
+      if (jobsProblem) throw new Error(jobsProblem);
+      jobsRoleName = jobsRole.name;
+    } finally {
+      await jobsDb.$disconnect();
     }
   }
-
-  const [role] = await prisma.$queryRaw<{ name: string; bypass: boolean; superuser: boolean; owns: bigint }[]>`
-    select r.rolname as name, r.rolbypassrls as bypass, r.rolsuper as superuser,
-           (select count(*) from pg_tables
-             where schemaname = 'public' and tablename = 'shops' and tableowner = current_user) as owns
-    from pg_roles r where r.rolname = current_user`;
-  if (!role || role.bypass || role.superuser || role.owns > 0n) {
-    throw new Error(
-      `APP_DATABASE_URL connects as "${role?.name}", which bypasses row-level security. ` +
-        "Use the restricted app_rw role (see README).",
-    );
-  }
+  console.log(`[trimmings] database roles: app as ${appRole.name}, job queue as ${jobsRoleName}`);
 }
 
 /**

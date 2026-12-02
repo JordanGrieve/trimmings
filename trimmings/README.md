@@ -29,24 +29,25 @@ You need Node 22+, a Shopify Partner account and a development store, and a Post
 
 ```bash
 npm install
-# .env: DATABASE_URL_UNPOOLED (owner role) and APP_DATABASE_URL (app_rw); see Database roles below
+# .env: DATABASE_URL_UNPOOLED (owner), APP_DATABASE_URL (app_rw), JOBS_DATABASE_URL (trimmings_jobs); see Database roles below
 npm run config:link               # creates/links the app in your Partner account
 npm run dev                       # runs migrations, starts the tunnel, installs on your dev store
 ```
 
-**Database roles:** create the roles once, as an admin, **using SQL** (some hosts' console-created roles can bypass RLS). Production uses a non-superuser owner for migrations and the job queue, and `app_rw` at runtime:
+**Database roles:** create the roles once, as an admin, **using SQL** (some hosts' console-created roles can bypass RLS). Production uses a non-superuser owner for migrations only, `app_rw` for the app, and `trimmings_jobs` for the job queue (pg-boss):
 
 ```sql
 create role trimmings_owner login password '…' nosuperuser nobypassrls;
 create role app_rw login password '…' nosuperuser nobypassrls;
+create role trimmings_jobs login password '…' nosuperuser nobypassrls;
 create database trimmings owner trimmings_owner template template0 locale 'C.UTF-8';
 revoke all on database trimmings from public;
-grant connect on database trimmings to app_rw;
+grant connect on database trimmings to app_rw, trimmings_jobs;
 ```
 
-`DATABASE_URL_UNPOOLED` is the owner, `APP_DATABASE_URL` is `app_rw`. On Railway both point at `trimmings-db.railway.internal`; the database has no public port.
+`DATABASE_URL_UNPOOLED` is the owner, `APP_DATABASE_URL` is `app_rw`, `JOBS_DATABASE_URL` is `trimmings_jobs`. On Railway all three point at `trimmings-db.railway.internal`; the database has no public port.
 
-Then run `npx prisma migrate deploy`. The migration grants `app_rw` access when that role exists.
+Then run `npm run migrate` (as the owner): `prisma migrate deploy` grants `app_rw` its tables, then `scripts/migrate-jobs.mjs` creates or upgrades pg-boss's `pgboss` schema and grants `trimmings_jobs` use of it (and nothing else) via `grant_jobs_role()`. It runs again before every deploy, so grants follow pg-boss upgrades. The app refuses to start if `trimmings_jobs` can bypass RLS or reach the app's tables, and pg-boss never migrates itself at runtime.
 
 ## Checks
 
@@ -61,7 +62,7 @@ CI runs the same command on every pull request. How we plan, test, review and re
 - **Production** on Railway: the app (`trimmings-web`) and its Postgres (`trimmings-db`, private network only), declared in `.railway/railway.ts`. Migrations run before each deploy.
 - **Durable job queue** in Postgres (pg-boss), with retries, a nightly reconcile of the last 48 hours of orders, and a daily best-seller refresh.
 - **Encrypted store tokens:** access and refresh tokens are AES-256-GCM ciphertext, bound to their shop and field (`app/lib/token-crypto.ts`, keys in `TOKEN_KEYS`). At startup, any plaintext token is encrypted and any token on a retired key is re-encrypted (`sealStoredTokens`), so rotating a key is: add the new key, deploy, check the log line, remove the old key.
-- **Row-level security tested** against the real migrations, using non-superuser roles (PGlite). The app refuses to start if its database role can bypass RLS.
+- **Row-level security tested** against the real migrations, using non-superuser roles (PGlite). The app refuses to start if its database role, or the job queue's, can bypass RLS; the queue's role (`trimmings_jobs`) cannot read any shop table, which the tests check by running pg-boss as that role.
 - **Admin preview** runs the storefront's own JS/CSS with the merchant's real products.
 - **Go live step:**
   - live status of the drawer embed and cart-page block (`shopify.app.extensions()`);

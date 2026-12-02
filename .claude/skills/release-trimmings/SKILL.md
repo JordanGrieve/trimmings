@@ -47,6 +47,24 @@ Two separate things get released. Work out which changed:
 5. Shopify, if extension/toml changed:
    `npx shopify app deploy --config shopify.app.toml --allow-updates`.
 
+## Infrastructure config (`.railway/railway.ts`)
+
+The Deploy workflow ships code, not Railway settings. If a release changes
+`.railway/railway.ts` (e.g. `preDeployCommand`, health check, replicas), apply it to
+each environment **after** that code is live there:
+
+```bash
+cd trimmings
+railway config plan --environment staging      # read it: only the expected changes
+railway config apply --environment staging --yes
+```
+
+Applying triggers a redeploy of the current code with the new settings, so applying
+before the code that needs it (e.g. a new npm script in `preDeployCommand`) makes that
+redeploy fail. Railway keeps the old deployment serving if it does. Variables are
+unmanaged: set them with `railway variable set KEY --stdin`, before the deploy that
+needs them.
+
 ## Migrations
 
 Railway runs `preDeployCommand` (`.railway/railway.ts`) as the database owner before

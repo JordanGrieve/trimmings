@@ -67,6 +67,9 @@ card. Package manager: **npm** (`package-lock.json`).
   environment, migrations run first, and the job fails unless `/healthz` answers.
   Each environment's Railway token is a GitHub environment secret restricted to its
   branch.
+- **Railway settings** in `.railway/railway.ts` are applied by hand with
+  `railway config apply --environment <env>` after the code that needs them is live
+  there (`release-trimmings` skill).
 - **Shopify releases stay manual** (`release-trimmings` skill):
   `shopify app deploy --config staging` for staging, `--config shopify.app.toml` for
   production, which releases the theme extension, scopes and webhooks to **every

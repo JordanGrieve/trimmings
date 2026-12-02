@@ -1,0 +1,69 @@
+name: Deploy
+
+# Deploys a branch to its Railway environment only after "Trimmings CI" passed on a push
+# to it: staging → Railway `staging`, main → Railway `production`. Never runs for pull
+# requests (so forks can't reach the secrets). Railway runs migrations before the new
+# version takes traffic (.railway/railway.ts preDeployCommand) and only switches over
+# once /healthz passes. Shopify app/extension releases stay manual (release-trimmings skill).
+on:
+  workflow_run:
+    workflows: ["Trimmings CI"]
+    types: [completed]
+    branches: [main, staging]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.head_branch == 'staging')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # GitHub environments hold the Railway token for each and restrict which branch may use it.
+    environment: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+    env:
+      RAILWAY_ENV: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
+      APP_URL: ${{ github.event.workflow_run.head_branch == 'main' && 'https://trimmings-web-production.up.railway.app' || 'https://trimmings-web-staging.up.railway.app' }}
+      # Project token scoped to this one Railway environment.
+      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
+    defaults:
+      run:
+        working-directory: trimmings
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Deploy exactly the commit CI checked, not whatever the branch points at now.
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Upload and build on Railway
+        env:
+          # Passed through env, never interpolated into the script (commit titles are text).
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY_TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          npx -y @railway/cli@5.71.0 up --ci --service trimmings-web --environment "$RAILWAY_ENV" \
+            --message "${DEPLOY_SHA:0:7} ${DEPLOY_TITLE:0:80}"
+      - name: Wait for the new deployment to go live
+        run: |
+          for i in $(seq 1 60); do
+            status=$(npx -y @railway/cli@5.71.0 deployment list --service trimmings-web --environment "$RAILWAY_ENV" --json \
+              | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const a=Array.isArray(j)?j:(j.deployments||[]);console.log(a[0]?.status||"UNKNOWN")})')
+            echo "deployment: $status"
+            case "$status" in
+              SUCCESS) break ;;
+              FAILED|CRASHED|REMOVED) echo "::error::Railway deployment $status"; exit 1 ;;
+            esac
+            sleep 10
+          done
+          [ "$status" = SUCCESS ] || { echo "::error::deployment did not finish in 10 minutes"; exit 1; }
+      - name: Health check
+        run: curl -fsS --retry 5 --retry-delay 5 "$APP_URL/healthz"

@@ -55,14 +55,24 @@ card. Package manager: **npm** (`package-lock.json`).
   branch and is protected: PR only, the `check` CI job must pass, no force-push.
 - Feature PRs into `staging` don't run CI (run `npm run check` locally first); CI runs
   once per push to `staging`, on the `staging` → `main` PR, and on `main`.
-- **Nothing deploys automatically.** CI (`.github/workflows/trimmings-ci.yml`) only
-  checks. Production is released by hand with the `release-trimmings` skill:
-  - Railway: `railway up --service trimmings-web` from a clean `main` deploys the
-    app, admin, jobs and migrations to https://trimmings-web-production.up.railway.app.
-  - Shopify: `shopify app deploy --config shopify.app.toml` releases the theme
-    extension, scopes and webhooks to **every installed store**.
-- `railway up` uploads the **local folder**, so a release from a dirty tree or a
-  branch ships unreviewed code. Never do it.
+- **Environments:**
+
+  | Branch | Railway environment | URL | Shopify app (config) | Store |
+  |---|---|---|---|---|
+  | `staging` | `staging` (own Postgres) | https://trimmings-web-staging.up.railway.app | "Trimmings Staging" (`shopify.app.staging.toml`) | `trimmings-test` |
+  | `main` | `production` | https://trimmings-web-production.up.railway.app | "Trimmings" (`shopify.app.toml`) | merchants |
+
+- **Railway deploys automatically** (`.github/workflows/deploy.yml`): after Trimmings
+  CI passes on a push to `staging` or `main`, that exact commit is deployed to its
+  environment, migrations run first, and the job fails unless `/healthz` answers.
+  Each environment's Railway token is a GitHub environment secret restricted to its
+  branch.
+- **Shopify releases stay manual** (`release-trimmings` skill):
+  `shopify app deploy --config staging` for staging, `--config shopify.app.toml` for
+  production, which releases the theme extension, scopes and webhooks to **every
+  installed store**.
+- Never `railway up` by hand from a laptop except to recover from a broken pipeline:
+  it uploads the local folder, so a dirty tree or a branch ships unreviewed code.
 
 ## 2. Workflow for every change
 
@@ -136,11 +146,12 @@ written in the PR.
   - The PR says what wasn't tested.
   - The **user** decides to merge. Agents never merge unless asked in this conversation.
   - Merge with a merge commit (the repo's style so far). Delete the branch afterwards.
-- **After merging:** releasing is a separate, explicit step (`release-trimmings`
-  skill). After a release: `/healthz` returns `ok`; the Railway log shows `Sentry
-  error reporting on`, `database roles: app as app_rw, job queue as trimmings_jobs`,
-  `token sealing: 0 re-encrypted, 0 unreadable` and `job queue started`; no new
-  issues in Sentry project `trimmings`.
+- **After merging:** a merge into `staging` or `main` deploys Railway automatically
+  once CI passes (watch the Deploy workflow). Shopify app releases are a separate,
+  explicit step (`release-trimmings` skill). After a release: `/healthz` returns
+  `ok`; the Railway log shows `Sentry error reporting on`, `database roles: app as
+  app_rw, job queue as trimmings_jobs`, `token sealing: 0 re-encrypted, 0
+  unreadable` and `job queue started`; no new issues in Sentry project `trimmings`.
 
 ## 4. Code standards
 
@@ -472,7 +483,7 @@ the step by hand.
 | Module or interface design | `codebase-design` |
 | GitHub Actions changes | `github-actions-generator`; `agentic-actions-auditor` if a workflow runs an AI agent |
 | Shopify API, Polaris, Liquid, CLI | Shopify AI Toolkit / `shopify-dev-mcp` (`trimmings/.mcp.json`) |
-| Deploy to production | `release-trimmings` (project), only when the user asks |
+| Release: staging → main, Shopify app deploys, a failed Deploy run | `release-trimmings` (project); merging into `main` deploys production, so only when the user asks |
 | New or changed skill | `anthropic-skills:skill-creator` |
 
 **Parallel subagents (2–4)** for wide audits (one each for tooling,

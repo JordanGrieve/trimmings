@@ -2,8 +2,8 @@
 
 How we change this repo, and what the code must look like. Every agent and person
 reads this before any change, review, PR or merge. If a request conflicts with it,
-say so before going ahead. When this file and the code disagree, the code shows what
-we *do*; fix whichever is wrong in the same PR.
+say so before going ahead. Where code breaks a rule here, it is either listed in §12
+(known gaps: don't copy it) or this file is out of date: fix the file in your PR.
 
 ## 1. Project at a glance
 
@@ -25,8 +25,8 @@ rest of the repo is research and business material.
 | `trimmings/.railway/railway.ts` | Railway infrastructure as code |
 | `docs/`, `reports/`, `research_notes/`, `models/` | Design, research, financial models. Not shipped |
 
-**Stack:** Node 22 (≥22.18 for built-in TypeScript in tests), TypeScript strict,
-React 18, React Router 7.18 (Shopify app template), Polaris web components
+**Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` still says
+≥22.12, see §12), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
 security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
 card. Package manager: **npm** (`package-lock.json`).
@@ -36,14 +36,14 @@ card. Package manager: **npm** (`package-lock.json`).
 | Do | Command |
 |---|---|
 | Install | `npm ci` |
-| Everything CI checks | `npm run check` (typecheck → lint → tests incl. axe → build, ~25 s) |
+| Everything | `npm run check` (typecheck → lint → tests incl. axe → build, ~25 s). CI also runs `prisma validate` and fails if `extensions/trimmings-cart/assets` differs from a fresh build. Without Chrome the axe tests **skip** locally: check the output says `# skipped 0` |
 | Types / lint | `npm run typecheck` / `npm run lint` |
 | All tests | `npm test` |
 | One test file | `node --test tests/pricing.test.ts` |
 | One test by name | `node --test --test-name-pattern="sealing moves tokens" tests/token-crypto.test.ts` (`npm test -- --test-name-pattern` does **not** filter) |
 | Storefront axe check | `npm run test:a11y` (needs Chrome; set `CHROME=/path` if not found) |
 | Coverage (ad hoc) | `node --test --experimental-test-coverage "tests/**/*.test.ts"` |
-| Formatting report | `npm run format:check` (not enforced yet: 60 files unformatted; see gaps in the PR that added this file) |
+| Formatting report | `npm run format:check` (not enforced yet: 58 files unformatted, see §12). Format new files with `npx prettier --write <file>` |
 | Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs a local Postgres in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
 
@@ -96,7 +96,7 @@ Re-read your own diff as a hostile reviewer and fix what you find, then look aga
 
 **Verify**
 
-1. `cd trimmings && npm run check`: must pass.
+1. `cd trimmings && npm run check`: must pass, with `# skipped 0`.
 2. Use the change for real: the admin page in the dev store, the storefront card on
    the dev store (`verify-storefront-card` skill), or the job/webhook with its log
    output. Tests passing is not the same as working.
@@ -111,7 +111,8 @@ written in the PR.
 
 - **Branch:** `feat/<thing>`, `fix/<thing>`, `chore/<thing>` (kebab-case). Never
   commit to `master` directly.
-- **Commits:** match `git log`: plain-English, sentence case, imperative, no prefix,
+- **Commits:** match `git log`: plain-English, sentence case, imperative, no
+  conventional-commit prefix (an area label like `Card:` or `README:` is fine),
   saying what changed and why it matters, e.g. *"Fail order sync jobs loudly on Admin
   API errors"*, *"Fewer drawer suggestions on short screens so checkout stays
   visible"*. Body for the why when it isn't obvious.
@@ -124,7 +125,9 @@ written in the PR.
   parsing. Fix the real findings; say which you rejected and why.
 - **Before merging:**
   - Trimmings CI is green on the PR's last commit.
-  - Every review comment is resolved or answered.
+  - Every review comment is resolved or answered. If the branch changed since the
+    review, run `/code-review master` again; for large or risky PRs (billing, tokens,
+    migrations) also `pr-review-toolkit:review-pr`.
   - The PR says what wasn't tested.
   - The **user** decides to merge. Agents never merge unless asked in this conversation.
   - Merge with a merge commit (the repo's style so far). Delete the branch afterwards.
@@ -183,14 +186,15 @@ written in the PR.
   Shopify `idempotencyKey`.
 - Merchant-facing messages use `UserFacingError` (`app/models/shop.server.ts`).
   Never show raw errors.
-- Never swallow an error silently (`.catch(() => {})`) without a comment saying why
-  it is safe.
+- Never swallow an error silently (`.catch(() => {})`, bare `catch {}`) without a
+  comment saying why it is safe. Best-effort fallbacks still `reportError` anything
+  unexpected.
 
 **Types**
 
 - `strict` TypeScript. No `any` in `app/` (tests only, with an eslint-disable). No
   `@ts-ignore`.
-- Prefer narrowing to `!` and `as`. When casting an Admin API response, type only
+- Narrow types with checks rather than `!` or `as`. When casting an Admin API response, type only
   the fields you selected.
 
 **Comments and dead code**
@@ -208,7 +212,8 @@ written in the PR.
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
-  of that theme. Say which in a comment.
+  of that theme, with a comment saying when. Unverified entries stay marked
+  `UNVERIFIED` (today only Horizon is verified).
 - After changing it, run `npm run build:storefront` and commit the regenerated
   `extensions/trimmings-cart/assets/*`. CI fails if they differ.
 
@@ -220,16 +225,17 @@ written in the PR.
   Sections use `<s-section heading="…">` (h2). Hand-written headings below that go
   in order (h3 next), with a comment naming the level, as in
   `app/routes/app._index.tsx`. Never skip a level.
-- **Public pages** we own (`routes/_index`, `auth.login`): one `<main>`, one h1,
-  `lang="en"` (set in `app/root.tsx`).
+- **Public pages** we own: one `<main>`, one h1, `lang="en"` (set in `app/root.tsx`).
+  `routes/_index` does this; `auth.login` doesn't yet (§12).
 - **Storefront card:** a `<section>` labelled by its own heading (`aria-labelledby`).
   The heading is h3 in drawers (under the theme's h2 title) and h2 on the cart page.
   Products are a `<ul>` of `<li>`.
 - Actions are `<button type="button">` (or `<s-button onClick>`). Navigation is
   `<a href>` / `<s-link>` / `<s-button href>`. **Never** put click handlers on a `div`,
   `span` or `s-box`.
-- Lists are `<ul>/<ol>`; tabular data is a real `<table>` with `<th scope>` (the
-  `SalesChart` table view does this).
+- Lists are `<ul>/<ol>`. Tabular data is a real table: `<s-table>` with
+  `<s-table-header>` in the admin (the `SalesChart` table view), `<table>` with
+  `<th scope>` in plain HTML.
 - Every input has a visible label: `<label htmlFor>` or Polaris `label=`. Hints use
   `aria-describedby` or Polaris `details`. Related radios/checkboxes are grouped
   (`<s-choice-list label>` or `<fieldset><legend>`).
@@ -250,8 +256,9 @@ written in the PR.
   `disabled`. After a re-render, focus returns to the same item or the section
   heading (`tabIndex=-1`). See `restoreFocus` in `trimmings.js` and the step-heading
   focus in `app.setup.tsx`.
-- Dialogs (`<s-modal>`, App Bridge) trap focus and restore it on close. The cart
-  drawer is the theme's: never break its Escape or focus trap.
+- Dialogs (none in the admin yet; use Polaris `<s-modal>` / App Bridge if needed)
+  trap focus and restore it on close. The cart drawer is the theme's: never break its
+  Escape or focus trap.
 - A skip link is needed on any page we own with repeated navigation before `<main>`.
   Today's public pages have none, so none is needed.
 
@@ -267,8 +274,8 @@ written in the PR.
   - Storefront: the polite `role="status"` region placed **inside** the drawer's
     `aria-modal` dialog (`liveRegion()` in `trimmings.js`).
   - Admin: a hidden `aria-live` paragraph.
-  - Form errors: an error summary that takes focus and links to each field
-    (`app.setup.tsx`).
+  - Form errors: an error summary that takes focus, with a "Go to step" button for
+    errors on other steps (`app.setup.tsx`), and Polaris `error=` on the field.
 - ARIA only when native HTML can't do it, and never `aria-hidden` on anything
   focusable. Don't make an element both take focus and be a live region.
 
@@ -325,7 +332,8 @@ written in the PR.
 
 - **What must be tested:**
   - Anything in `app/lib/` (money, pricing, overage, stats, config validation,
-    crypto, scrubbing): unit tests in `tests/<lib-name>.test.ts`.
+    crypto, scrubbing): unit tests in `tests/<area>.test.ts`
+    (money and config validation share `tests/lib.test.ts`).
   - RLS for every tenant table (`tests/rls.test.ts`, which runs the real migrations
     in PGlite with non-superuser roles).
   - Billing and charge paths: idempotency and caps (`tests/overage.test.ts`).
@@ -333,11 +341,14 @@ written in the PR.
   - Every bug fix: a regression test.
 - **How tests are written:** `node:test` + `node:assert/strict`, importing
   `../app/lib/*.ts` directly. No network and no real database; inject fakes like
-  `OverageDeps`. Tests must pass offline in CI with no env vars.
+  `OverageDeps`. Tests must pass offline with no secrets or env vars (the axe test
+  needs only a local Chrome).
 - **Not covered by automated tests yet:** routes, `app/models/*`, jobs, webhooks,
   and the card's behaviour on real themes. These need the real app: run `npm run dev`
-  against `trimmings-test` and exercise them, and say in the PR what you did. When
-  you change one of them, move its logic into `app/lib` and test it there.
+  against `trimmings-test` and exercise them, and say in the PR what you did. (That
+  needs a local Postgres; none is set up right now, see §12. If you can't run it,
+  say so in the PR.) When you change one of them, move its logic into `app/lib` and
+  test it there.
 - **UI in a browser:**
   - Admin: the dev store's admin with the `run` or `agent-browser` skill.
   - Storefront: the `verify-storefront-card` skill (Horizon preview theme
@@ -383,9 +394,10 @@ written in the PR.
 - **Stores:** test only on `trimmings-test`. Never install or test on AMORIA
   (byamoria.com), the user's live store. Never approve paid plans or trials on any
   store.
-- **Dependencies:** check `npm audit --omit=dev` when adding or upgrading. Fix
-  high-severity issues in production dependencies promptly. Pin React Router
-  packages to the same version.
+- **Dependencies:** run `npm audit --omit=dev` when adding or upgrading, and
+  `npm outdated` + `npm audit` at least monthly (no Dependabot yet, §12). Fix
+  high-severity issues in production dependencies promptly, in their own PR. Keep
+  all `react-router` / `@react-router/*` packages on the same exact version.
 
 ## 9. Performance
 
@@ -432,23 +444,12 @@ the step by hand.
 | Deploy to production | `release-trimmings` (project), only when the user asks |
 | New or changed skill | `anthropic-skills:skill-creator` |
 
-**Parallel subagents (2–4)** for:
-
-- wide audits (tooling, UI/accessibility, security, each a separate agent);
-- changes that span independent areas (e.g. storefront card + admin page +
-  migration);
-- independent reviews, where the reviewer should not see your reasoning.
-
-Brief each one like a new colleague:
-
-- the goal, and the exact paths;
-- what is already ruled out;
-- read-only or not;
-- "never open `.env`";
-- the shape of the answer you want (findings with `file:line`).
-
-Merge the results yourself and spot-check any claim before you act on it. Don't use
-subagents for a lookup you can do in a couple of commands.
+**Parallel subagents (2–4)** for wide audits (one each for tooling,
+UI/accessibility, security), changes across independent areas (card + admin page +
+migration), and independent reviews that shouldn't see your reasoning. Brief each like
+a new colleague: the goal and exact paths, what's ruled out, read-only or not, "never
+open `.env`", and the answer shape (findings with `file:line`). Merge the results
+yourself and spot-check claims before acting. Don't spawn one for a two-command lookup.
 
 ## 11. Definition of done
 
@@ -463,3 +464,29 @@ The same list is in `.github/pull_request_template.md`.
 - [ ] Review run (`/code-review`; plus `/security-review` for auth, billing, tokens,
       webhooks or input handling) and real findings fixed
 - [ ] Anything not done is listed in the PR
+
+## 12. Known gaps: don't copy these
+
+Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
+own PR, then delete the line here.
+
+- `app/routes/auth.login/route.tsx`: `<s-page>` has no `heading`, so there is no h1.
+- `app/components/SalesChart.tsx:20-21`: `outline:none` with a box-shadow focus ring,
+  which disappears in forced-colors mode.
+- `app/routes/app._index.tsx:330`, `:536`: elements that are both focus targets
+  (`tabIndex={-1}`) and `aria-live` regions.
+- `storefront/trimmings.js:227-231`: a failed add is only announced, with no visible
+  message.
+- `app/lib/monitoring.server.ts:13`: `console.error` prints the whole error object
+  (Admin API and Prisma errors can carry response bodies) to Railway logs, unscrubbed.
+- Best-effort catches that hide every failure from Sentry, real outages included:
+  `app/models/stats.server.ts:51` and `app/routes/app.setup.tsx:60` (these two also
+  swallow Shopify's auth `Response`), `app/models/shop.server.ts:158`. Fallbacks are
+  fine; report unexpected errors with `reportError` and rethrow `Response`.
+- Tooling:
+  - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
+    `format:check` to `npm run check`.
+  - `engines` is `>=22.12`, but tests need ≥22.18, and there is no `.nvmrc`.
+  - ESLint skips `*.mjs`.
+  - No local dev database since Neon was deleted.
+  - No Dependabot.

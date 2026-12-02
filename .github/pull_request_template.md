@@ -9,7 +9,7 @@
 <!-- Commands run, and what you did in the running app or on the dev store (trimmings-test).
      Say plainly what you did NOT test and why. -->
 
-- [ ] `cd trimmings && npm run check` passes locally
+- [ ] `cd trimmings && npm run check` passes locally, with `# skipped 0` (the axe tests ran)
 - [ ] Used the change for real: <!-- admin page / storefront theme / job / webhook, and what you saw -->
 - [ ] Bug fix: a regression test that fails without the fix
 

@@ -116,24 +116,49 @@ function page(style: string, buttonStyle: string, dark: boolean): string {
 }
 
 const chromePath = findChrome();
+const STEP_TIMEOUT_MS = 15_000;
+
+/** A DevTools protocol reply. Exceptions thrown by page code come back in exceptionDetails. */
+interface CdpReply {
+  result?: {
+    result?: { value?: unknown };
+    exceptionDetails?: { text?: string; exception?: { description?: string } };
+  };
+  error?: { message?: string };
+}
+
 let chrome: ChildProcess | undefined;
 let ws: WebSocket | undefined;
 let dir = "";
 let nextId = 0;
 const pending = new Map<
   number,
-  (m: { result?: { result?: { value?: unknown } }; error?: unknown }) => void
+  { resolve: (m: CdpReply) => void; reject: (e: Error) => void }
 >();
 
-function send(method: string, params: object = {}) {
-  return new Promise<{
-    result?: { result?: { value?: unknown } };
-    error?: unknown;
-  }>((resolve) => {
-    const id = ++nextId;
-    pending.set(id, resolve);
-    ws!.send(JSON.stringify({ id, method, params }));
+function withTimeout<T>(p: Promise<T>, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(
+      () => reject(new Error(`timed out: ${what}`)),
+      STEP_TIMEOUT_MS,
+    );
   });
+  return Promise.race([p, timeout]).finally(() => clearTimeout(timer));
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+function send(method: string, params: object = {}): Promise<CdpReply> {
+  const socket = ws;
+  if (!socket || socket.readyState !== WebSocket.OPEN)
+    return Promise.reject(new Error("Chrome connection is closed"));
+  const id = ++nextId;
+  const reply = new Promise<CdpReply>((resolve, reject) =>
+    pending.set(id, { resolve, reject }),
+  );
+  socket.send(JSON.stringify({ id, method, params }));
+  return withTimeout(reply, method).finally(() => pending.delete(id));
 }
 
 async function evaluate<T>(expression: string): Promise<T> {
@@ -142,7 +167,10 @@ async function evaluate<T>(expression: string): Promise<T> {
     awaitPromise: true,
     returnByValue: true,
   });
-  if (m.error) throw new Error(JSON.stringify(m.error));
+  if (m.error) throw new Error(`Runtime.evaluate: ${m.error.message}`);
+  const ex = m.result?.exceptionDetails;
+  if (ex)
+    throw new Error(`page threw: ${ex.exception?.description ?? ex.text}`);
   return m.result?.result?.value as T;
 }
 
@@ -151,6 +179,31 @@ const waitFor = <T>(expr: string) =>
   evaluate<T>(
     `new Promise(r=>{let n=0;(function t(){const v=(${expr});if(v||n++>60)r(v);else setTimeout(t,100)})()})`,
   );
+
+/** Chrome writes its port to DevToolsActivePort once its DevTools server is listening. */
+async function devToolsPort(): Promise<string> {
+  const file = join(dir, "DevToolsActivePort");
+  for (let i = 0; i < 150; i++) {
+    const port = existsSync(file)
+      ? readFileSync(file, "utf8").split(/\r?\n/)[0].trim()
+      : "";
+    if (/^\d+$/.test(port)) return port;
+    await sleep(100);
+  }
+  throw new Error("Chrome did not start its DevTools server within 15 s");
+}
+
+async function pageSocketUrl(port: string): Promise<string> {
+  for (let i = 0; i < 50; i++) {
+    const targets = (await (
+      await fetch(`http://127.0.0.1:${port}/json/list`)
+    ).json()) as { type: string; webSocketDebuggerUrl?: string }[];
+    const url = targets.find((t) => t.type === "page")?.webSocketDebuggerUrl;
+    if (url) return url;
+    await sleep(100);
+  }
+  throw new Error("Chrome has no page target");
+}
 
 before(async () => {
   if (!chromePath) return;
@@ -165,34 +218,58 @@ before(async () => {
   ];
   // GitHub's Ubuntu runners restrict Chrome's sandbox; the page is our own local file.
   if (process.env.CI) args.unshift("--no-sandbox");
-  chrome = spawn(chromePath, args, { stdio: "ignore" });
-  const portFile = join(dir, "DevToolsActivePort");
-  for (let i = 0; i < 150 && !existsSync(portFile); i++)
-    await new Promise((r) => setTimeout(r, 100));
-  const port = readFileSync(portFile, "utf8").split("\n")[0];
-  const targets = (await (
-    await fetch(`http://127.0.0.1:${port}/json/list`)
-  ).json()) as { type: string; webSocketDebuggerUrl: string }[];
-  ws = new WebSocket(
-    targets.find((t) => t.type === "page")!.webSocketDebuggerUrl,
+  const proc = spawn(chromePath, args, { stdio: "ignore" });
+  chrome = proc;
+  const exited = new Promise<never>((_, reject) => {
+    proc.once("error", (e) =>
+      reject(new Error(`could not start Chrome (${chromePath}): ${e.message}`)),
+    );
+    proc.once("exit", (code) =>
+      reject(new Error(`Chrome exited early (code ${code})`)),
+    );
+  });
+  exited.catch(() => undefined); // only matters while we wait below
+  const url = await Promise.race([devToolsPort().then(pageSocketUrl), exited]);
+
+  const socket = new WebSocket(url);
+  ws = socket;
+  await withTimeout(
+    new Promise<void>((resolve, reject) => {
+      socket.addEventListener("open", () => resolve(), { once: true });
+      socket.addEventListener(
+        "error",
+        () => reject(new Error("could not connect to Chrome")),
+        { once: true },
+      );
+    }),
+    "connect to Chrome",
   );
-  await new Promise((r) => ws!.addEventListener("open", r, { once: true }));
-  ws.addEventListener("message", (e) => {
-    const m = JSON.parse(String(e.data));
-    pending.get(m.id)?.(m);
-    pending.delete(m.id);
+  socket.addEventListener("message", (e) => {
+    const m = JSON.parse(String(e.data)) as CdpReply & { id?: number };
+    if (m.id !== undefined) pending.get(m.id)?.resolve(m);
+  });
+  socket.addEventListener("close", () => {
+    for (const p of pending.values())
+      p.reject(new Error("Chrome connection closed"));
   });
 });
 
-after(() => {
+after(async () => {
   ws?.close();
-  chrome?.kill();
-  // Chrome can hold its profile files for a moment after exit; a leftover temp dir is harmless.
+  const proc = chrome;
+  if (proc && proc.exitCode === null && proc.signalCode === null) {
+    const gone = new Promise((r) => proc.once("exit", r));
+    proc.kill();
+    await Promise.race([gone, sleep(3000)]);
+  }
+  // Chrome can hold profile files briefly after exit on Windows; retry, and never fail the run over it.
   if (dir)
-    setTimeout(
-      () => rmSync(dir, { recursive: true, force: true, maxRetries: 5 }),
-      500,
-    ).unref();
+    rmSync(dir, {
+      recursive: true,
+      force: true,
+      maxRetries: 10,
+      retryDelay: 200,
+    });
 });
 
 const CASES = [
@@ -205,7 +282,7 @@ const CASES = [
 
 for (const c of CASES) {
   const name = `card ${c.style}/${c.buttonStyle}/${c.dark ? "dark" : "light"} at ${c.width}px`;
-  test(name, async (t) => {
+  test(name, { timeout: 60_000 }, async (t) => {
     if (!chromePath) {
       assert.ok(
         !process.env.CI,
@@ -227,11 +304,14 @@ for (const c of CASES) {
       deviceScaleFactor: 1,
       mobile: false,
     });
-    await send("Page.navigate", { url: pathToFileURL(file).href });
+    const href = pathToFileURL(file).href;
+    const nav = await send("Page.navigate", { url: href });
+    assert.ok(!nav.error, `navigate: ${nav.error?.message}`);
 
     assert.ok(
       await waitFor<boolean>(
-        "!!document.querySelector('[data-trimmings] .trimmings__add')",
+        // The URL check makes sure we're not still looking at the previous case's page.
+        `location.href === ${JSON.stringify(href)} && !!document.querySelector('[data-trimmings] .trimmings__add')`,
       ),
       "card rendered",
     );

@@ -16,7 +16,8 @@ people's themes, so "works in the admin preview" is not enough.
 - Dev store only: `trimmings-test.myshopify.com`. **Never** AMORIA (byamoria.com),
   the user's live store, and never the claude.ai Shopify connector's store
   (`isav7f-d5`, a real shop).
-- The storefront password is `DEV_STORE_PASSWORD` in `trimmings/.env`. Read it into a
+- The storefront password is `DEV_STORE_PASSWORD` in `trimmings/.env` (local only; not in
+  `.env.example`; ask the user if it is missing). Read it into a
   variable; never print it or paste it into a command line that gets logged.
 - Never edit the generated `extensions/trimmings-cart/assets/trimmings.{js,css}` by
   hand. Change `storefront/` and rebuild.

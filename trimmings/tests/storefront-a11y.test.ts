@@ -262,14 +262,23 @@ after(async () => {
     proc.kill();
     await Promise.race([gone, sleep(3000)]);
   }
-  // Chrome can hold profile files briefly after exit on Windows; retry, and never fail the run over it.
-  if (dir)
-    rmSync(dir, {
-      recursive: true,
-      force: true,
-      maxRetries: 10,
-      retryDelay: 200,
-    });
+  // Chrome's helper processes can still be writing its profile for a moment after the
+  // main process exits (ENOTEMPTY on Linux, EBUSY on Windows). Retry, then give up
+  // quietly: a leftover temp folder must never fail the test run.
+  if (dir) {
+    try {
+      rmSync(dir, {
+        recursive: true,
+        force: true,
+        maxRetries: 10,
+        retryDelay: 200,
+      });
+    } catch (e) {
+      console.warn(
+        `[a11y test] couldn't remove ${dir}: ${(e as Error).message}`,
+      );
+    }
+  }
 });
 
 const CASES = [

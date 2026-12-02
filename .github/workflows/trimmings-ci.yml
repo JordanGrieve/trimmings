@@ -1,17 +1,28 @@
 name: Trimmings CI
 
+# Checks only: nothing here deploys. Branch flow (ENGINEERING.md §3): feature branches
+# merge into `staging` (run `npm run check` locally first); `staging` is merged into
+# `main` in one PR. So full CI runs on that PR, on every push to `staging` (one run per
+# merge, not per feature PR) and on `main`. `check` is a required status on `main`.
 on:
-  push:
-    paths: ["trimmings/**", ".github/workflows/trimmings-ci.yml"]
   pull_request:
-    paths: ["trimmings/**", ".github/workflows/trimmings-ci.yml"]
+    branches: [main]
+  push:
+    branches: [main, staging]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  # Superseded PR runs are cancelled; every push to main/staging keeps its own result.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     defaults:
       run:
         working-directory: trimmings
@@ -27,7 +38,9 @@ jobs:
         env:
           APP_DATABASE_URL: postgresql://ci:ci@localhost/ci
           DATABASE_URL_UNPOOLED: postgresql://ci:ci@localhost/ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+      # typecheck, lint, tests (incl. axe on the storefront card in headless Chrome), build
+      - run: npm run check
+        env:
+          CHROME: /usr/bin/google-chrome
+      - name: Generated storefront assets match storefront/ source
+        run: git diff --exit-code -- extensions/trimmings-cart/assets

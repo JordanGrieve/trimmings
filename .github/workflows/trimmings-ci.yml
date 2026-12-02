@@ -1,13 +1,18 @@
 name: Trimmings CI
 
+# Runs the same `npm run check` as ENGINEERING.md asks of every change, on every pull
+# request and on pushes to master. Checks only: nothing here deploys.
 on:
   push:
-    paths: ["trimmings/**", ".github/workflows/trimmings-ci.yml"]
+    branches: [master]
   pull_request:
-    paths: ["trimmings/**", ".github/workflows/trimmings-ci.yml"]
 
 permissions:
   contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
@@ -27,7 +32,9 @@ jobs:
         env:
           APP_DATABASE_URL: postgresql://ci:ci@localhost/ci
           DATABASE_URL_UNPOOLED: postgresql://ci:ci@localhost/ci
-      - run: npm run typecheck
-      - run: npm run lint
-      - run: npm test
-      - run: npm run build
+      # typecheck, lint, tests (incl. axe on the storefront card in headless Chrome), build
+      - run: npm run check
+        env:
+          CHROME: /usr/bin/google-chrome
+      - name: Generated storefront assets match storefront/ source
+        run: git diff --exit-code -- extensions/trimmings-cart/assets

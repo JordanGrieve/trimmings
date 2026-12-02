@@ -40,13 +40,14 @@ try {
   const [{ id }] = await prisma.$queryRaw`select resolve_shop(${`smoke-${B}.myshopify.com`}) as id`;
   ok(id === B, "domain → shop lookup works without context");
 
-  const boss = new PgBoss({ connectionString: process.env.DATABASE_URL_UNPOOLED, schema: "pgboss" });
+  // As the app runs it: the restricted queue role, schema already migrated (npm run migrate).
+  const boss = new PgBoss({ connectionString: process.env.JOBS_DATABASE_URL, schema: "pgboss", migrate: false, reindex: false });
   await boss.start();
   await boss.createQueue("smoke-test");
   const done = new Promise((res) => boss.work("smoke-test", async ([job]) => res(job.data.ping)));
   await boss.send("smoke-test", { ping: "pong" });
   const got = await Promise.race([done, new Promise((r) => setTimeout(() => r("timeout"), 20000))]);
-  ok(got === "pong", "job queue round trip on the direct connection");
+  ok(got === "pong", "job queue round trip as the queue role");
   await boss.deleteQueue("smoke-test");
   await boss.stop({ graceful: false });
 } finally {

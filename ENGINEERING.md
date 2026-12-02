@@ -46,6 +46,7 @@ card. Package manager: **npm** (`package-lock.json`).
 | Formatting report | `npm run format:check` (not enforced yet: 58 files unformatted, see §12). Format new files with `npx prettier --write <file>` |
 | Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs a local Postgres in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
+| Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; runs before each Railway deploy and in `npm run dev`) |
 
 **Branches and environments**
 
@@ -137,8 +138,9 @@ written in the PR.
   - Merge with a merge commit (the repo's style so far). Delete the branch afterwards.
 - **After merging:** releasing is a separate, explicit step (`release-trimmings`
   skill). After a release: `/healthz` returns `ok`; the Railway log shows `Sentry
-  error reporting on`, `token sealing: 0 re-encrypted, 0 unreadable` and `job queue
-  started`; no new issues in Sentry project `trimmings`.
+  error reporting on`, `database roles: app as app_rw, job queue as trimmings_jobs`,
+  `token sealing: 0 re-encrypted, 0 unreadable` and `job queue started`; no new
+  issues in Sentry project `trimmings`.
 
 ## 4. Code standards
 
@@ -392,10 +394,20 @@ written in the PR.
   - Every `app.*` loader and action calls `authenticate.admin(request)`.
   - Every `webhooks.*` route calls `authenticate.webhook(request)`.
   - Public routes (`healthz`, `_index`) return no shop data.
-- **Database roles:** the app runs as `app_rw` (NOBYPASSRLS). `startup.server.ts`
-  refuses roles that bypass RLS; never weaken that check. Production Postgres has no
-  public port. If you open a temporary TCP proxy, delete it right after. Never point
-  local scripts or `npm run dev` at production.
+- **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in `trimmings/README.md`):
+  - `trimmings_owner` (`DATABASE_URL_UNPOOLED`) owns everything and runs only the
+    deploy-time migrations (`npm run migrate`: Prisma, then `scripts/migrate-jobs.mjs`
+    for pg-boss's schema, grants and index rebuilds). The running app never uses it.
+  - `app_rw` (`APP_DATABASE_URL`): the app, held back by RLS.
+  - `trimmings_jobs` (`JOBS_DATABASE_URL`): the pg-boss queue. DML on the `pgboss`
+    schema only, no access to any app table. pg-boss starts with `migrate: false`, so a
+    pg-boss upgrade needs a deploy (which migrates first). Never give a queue
+    `partition: true` (needs CREATE).
+  - `startup.server.ts` refuses an app or queue role that bypasses RLS or owns the
+    tables, and a queue role that can reach app tables; never weaken those checks.
+    `tests/rls.test.ts` runs real pg-boss as `trimmings_jobs`.
+  - Production Postgres has no public port. If you open a temporary TCP proxy, delete
+    it right after. Never point local scripts or `npm run dev` at production.
 - **Stores:** test only on `trimmings-test`. Never install or test on AMORIA
   (byamoria.com), the user's live store. Never approve paid plans or trials on any
   store.
@@ -498,6 +510,10 @@ own PR, then delete the line here.
   `app/models/stats.server.ts:51` and `app/routes/app.setup.tsx:60` (these two also
   swallow Shopify's auth `Response`), `app/models/shop.server.ts:158`. Fallbacks are
   fine; report unexpected errors with `reportError` and rethrow `Response`.
+- Railway runs the pre-deploy migrations in the web service, so the owner URL
+  (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
+  runtime code connects with it. Fix: run migrations from a separate service or job
+  that alone holds the owner URL.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.

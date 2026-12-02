@@ -190,6 +190,8 @@ written in the PR.
   Shopify `idempotencyKey`.
 - Merchant-facing messages use `UserFacingError` (`app/models/shop.server.ts`).
   Never show raw errors.
+- Admin forms must survive a dropped connection or a server error without losing
+  the merchant's edits: see §13.
 - Never swallow an error silently (`.catch(() => {})`, bare `catch {}`) without a
   comment saying why it is safe. Best-effort fallbacks still `reportError` anything
   unexpected.
@@ -487,6 +489,9 @@ own PR, then delete the line here.
   `app/models/stats.server.ts:51` and `app/routes/app.setup.tsx:60` (these two also
   swallow Shopify's auth `Response`), `app/models/shop.server.ts:158`. Fallbacks are
   fine; report unexpected errors with `reportError` and rethrow `Response`.
+- `app/routes/app.setup.tsx`: the preview's `fetcher.load` still lands on the error
+  page if the request fails while the browser thinks it's online (offline, it waits for
+  the connection). The local draft survives it. Fix with a non-throwing preview fetch.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
@@ -494,3 +499,32 @@ own PR, then delete the line here.
   - ESLint skips `*.mjs`.
   - No local dev database since Neon was deleted.
   - No Dependabot.
+
+## 13. Resilience: what survives a failure
+
+The storefront card never calls our server: settings and products come from
+app-owned metafields in Liquid (`snippets/trimmings-data.liquid`), and
+`trimmings.js` only talks to `/cart/*.js`. If Railway or Postgres is down, shoppers
+see no difference; only the daily product-list refresh stops, so the list goes stale.
+
+| Failure | What happens |
+|---|---|
+| Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
+| Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
+| Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
+| Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |
+| Session token expires while editing | App Bridge adds a fresh token to every request and retries 401s that carry `X-Shopify-Retry-Invalid-Session-Request`. If that still fails, the banner asks for a reload and the draft is offered back |
+| Tab closed or reloaded | A browser leave warning while dirty; the draft is offered back on the next visit (7 days) |
+| Database unreachable | `/healthz` returns 503, which only gates deploys (Railway doesn't re-check a running service). Admin pages fail (sessions are in Postgres). Jobs stop and pg-boss reports errors; the nightly reconcile covers the last 48 hours of orders once it's back. Webhooks answer 500 and Shopify retries them |
+
+Rules for new admin forms:
+
+- Keep unsaved edits in browser storage while the form is dirty, through
+  `app/lib/setup-draft.ts` (or the same pattern): only form fields, never tokens or
+  customer data. Storage may be blocked in the admin iframe: feature-detect and never
+  promise "kept on this device" unless the write worked.
+- Wrap the save in a `clientAction` so network errors and 5xx become a result, not
+  the error boundary, and skip revalidation (`shouldRevalidate`) when a save failed.
+- Send what the edit was based on and refuse to overwrite newer settings. Metafield
+  writes that rewrite a whole JSON value use `compareDigest`.
+- Clear the draft only after a confirmed save.

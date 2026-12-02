@@ -37,5 +37,4 @@ api_version = "2026-10" # match ApiVersion.October26 in app/shopify.server.ts
 redirect_urls = [ "https://trimmings-web-staging.up.railway.app/auth/callback", "https://trimmings-web-staging.up.railway.app/api/auth" ]
 
 [build]
-include_config_on_deploy = true
 automatically_update_urls_on_dev = false

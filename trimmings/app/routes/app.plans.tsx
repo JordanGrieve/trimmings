@@ -26,9 +26,12 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
 
-  // Always mirror Shopify's view of the subscription (e.g. just back from approving it).
-  const plan = await syncSubscription(admin, ctx.shopId);
-  if (plan !== "free") await enforceFreeLimit(admin, ctx.shopId, ctx.timeZone, ctx.config.enabled);
+  // Always mirror Shopify's view of the subscription (e.g. just back from approving it),
+  // then apply the Free limit straight away. Not only for paid plans: turning on
+  // pay-as-you-go keeps the plan "free", and must lift a limit pause now, not at the
+  // next order sync. limitAction() decides; it's a no-op when nothing needs changing.
+  await syncSubscription(admin, ctx.shopId);
+  await enforceFreeLimit(admin, ctx.shopId, ctx.timeZone, ctx.config.enabled);
 
   const res = await admin.graphql(
     `#graphql

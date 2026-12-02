@@ -51,8 +51,10 @@ Then run `npx prisma migrate deploy`. The migration grants `app_rw` access when 
 ## Checks
 
 ```bash
-npm run typecheck && npm run lint && npm test && npm run build
+npm run check   # typecheck, lint, tests (incl. axe on the storefront card), build
 ```
+
+CI runs the same command on every pull request. How we plan, test, review and release changes: [`../ENGINEERING.md`](../ENGINEERING.md).
 
 ## Done so far
 

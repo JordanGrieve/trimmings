@@ -315,6 +315,14 @@ export default function Setup() {
   const saving = fetcher.state !== "idle";
   const dirty = JSON.stringify(config) !== JSON.stringify(saved);
   const [problem, setProblem] = useState<Problem | null>(null);
+  // Discarding (or a save landing) makes the form clean again: a "not saved yet" banner
+  // must go with it, or the offline retry would re-save unchanged settings. Only on the
+  // dirty → clean change, so a failed Go live on an untouched new shop keeps its banner.
+  const wasDirty = useRef(dirty);
+  useEffect(() => {
+    if (wasDirty.current && !dirty) setProblem(null);
+    wasDirty.current = dirty;
+  }, [dirty]);
   // Hidden polite live region for things that happen without a click (a restored
   // draft on load, an automatic retry when the connection comes back).
   const [announcement, setAnnouncement] = useState("");

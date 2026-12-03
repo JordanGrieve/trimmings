@@ -13,7 +13,7 @@
     "docker-start": "npm run setup && npm run start",
     "setup": "prisma generate && npm run migrate",
     "migrate": "prisma migrate deploy && node --env-file-if-exists=.env scripts/migrate-jobs.mjs",
-    "lint": "eslint --ignore-path .gitignore --cache --cache-location ./node_modules/.cache/eslint . --ignore-pattern extensions/trimmings-cart/assets/trimmings.js",
+    "lint": "eslint --cache --cache-location ./node_modules/.cache/eslint .",
     "shopify": "shopify",
     "prisma": "prisma",
     "graphql-codegen": "graphql-codegen",
@@ -52,21 +52,23 @@
   },
   "devDependencies": {
     "@electric-sql/pglite": "^0.6.0",
+    "@eslint/compat": "^2.1.1",
+    "@eslint/js": "^10.0.1",
     "@shopify/api-codegen-preset": "^2.0.0",
     "@shopify/polaris-types": "^2.0.0",
-    "@types/eslint": "^9.6.1",
     "@types/node": "^25.5.2",
     "@types/react": "^18.3.25",
     "@types/react-dom": "^18.3.7",
     "@typescript-eslint/eslint-plugin": "^8.72.1",
     "@typescript-eslint/parser": "^8.72.1",
     "axe-core": "^4.14.1",
-    "eslint": "^8.57.1",
+    "eslint": "^10.14.0",
     "eslint-import-resolver-typescript": "^4.4.4",
     "eslint-plugin-import": "^2.32.0",
     "eslint-plugin-jsx-a11y": "^6.10.2",
     "eslint-plugin-react": "^7.37.5",
     "eslint-plugin-react-hooks": "^7.0.1",
+    "globals": "^17.14.0",
     "graphql-config": "^5.1.1",
     "prettier": "^3.6.2",
     "railway": "^3.19.1",
@@ -84,7 +86,16 @@
   "overrides": {
     "p-map": "^4.0.0",
     "qs": "^6.16.0",
-    "effect": "3.22.4"
+    "effect": "3.22.4",
+    "eslint-plugin-import": {
+      "eslint": "$eslint"
+    },
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
+    },
+    "eslint-plugin-react": {
+      "eslint": "$eslint"
+    }
   },
   "resolutions": {
     "qs": "^6.16.0"

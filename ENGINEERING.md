@@ -309,6 +309,8 @@ written in the PR.
     region's content with a new node in one step, once the page has stopped changing
     (`sayWhenStill()`). NVDA on Horizon ignored a `role="status"` paragraph that was
     emptied and refilled a moment later, and it drops speech whenever focus moves.
+    On Add the region first gets a silent change: in Dawn's drawer NVDA dropped the
+    first update a region got after the drawer opened.
     Afterwards the region is emptied, or NVDA re-reads the old message when the
     shopper comes back into the drawer.
   - Storefront failures are also shown in words under the product (`showAddError()`), so
@@ -349,7 +351,8 @@ written in the PR.
 - **Agents on Windows, for storefront card changes:** `node scripts/sr-nvda-card.mjs`
   runs a real NVDA through the card (H, Tab, arrows, Enter, a failed add, D, Escape)
   in local Horizon- and Dawn-style drawers and checks what NVDA says; add `store` to
-  run it on the Horizon preview theme on `trimmings-test`. Setup is a scratch install
+  run it on the Horizon preview theme on `trimmings-test`, and `store-dawn` for the
+  store's live Dawn-based theme (its app embed decides which app's card loads). Setup is a scratch install
   described in the script's header (no repo dependencies). It needs a Windows desktop,
   so it is not in `npm run check` or CI. Put its output in the PR; it covers the NVDA
   storefront steps below.

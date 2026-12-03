@@ -202,7 +202,7 @@ async function refreshProducts({ shop, shopId }: ShopJob) {
   const id = BigInt(shopId);
   await syncSubscription(admin, id);
   await applyLimit(admin, id);
-  await refreshProductList(admin);
+  await refreshProductList(admin, shop);
 }
 
 /**

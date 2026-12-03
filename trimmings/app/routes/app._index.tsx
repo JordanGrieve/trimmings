@@ -26,7 +26,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   const days = parseRange(url.searchParams.get("range"));
   const salesPage = parsePage(url.searchParams.get("sales"));
   const [stats, plan] = await Promise.all([
-    homeStats(admin, ctx.shopId, ctx.currency, ctx.timeZone, days, salesPage),
+    homeStats(admin, ctx.shop, ctx.shopId, ctx.currency, ctx.timeZone, days, salesPage),
     planSummary(ctx.shopId, ctx.timeZone),
   ]);
   return {

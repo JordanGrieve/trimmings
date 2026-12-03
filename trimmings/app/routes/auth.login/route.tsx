@@ -5,6 +5,8 @@ import { Form, useActionData, useLoaderData } from "react-router";
 import { login } from "../../shopify.server";
 import { loginErrorMessage } from "./error.server";
 
+export const meta = () => [{ title: "Log in · Trimmings" }];
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const errors = loginErrorMessage(await login(request));
 
@@ -28,9 +30,11 @@ export default function Auth() {
   return (
     <>
       <script src="https://cdn.shopify.com/shopifycloud/polaris.js" />
-      <s-page>
+      {/* Outside the admin, polaris.js renders s-page as the page's <main> and its
+          heading as the h1, so the section needs no heading of its own. */}
+      <s-page heading="Log in to Trimmings">
         <Form method="post">
-        <s-section heading="Log in">
+        <s-section>
           <s-text-field
             name="shop"
             label="Shop domain"

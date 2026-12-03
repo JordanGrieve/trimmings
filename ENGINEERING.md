@@ -251,7 +251,8 @@ written in the PR.
   in order (h3 next), with a comment naming the level, as in
   `app/routes/app._index.tsx`. Never skip a level.
 - **Public pages** we own: one `<main>`, one h1, `lang="en"` (set in `app/root.tsx`).
-  `routes/_index` does this; `auth.login` doesn't yet (§12).
+  `routes/_index` and `auth.login` do this (outside the admin, polaris.js renders
+  `<s-page>` as the `<main>` and its `heading` as the h1).
 - **Storefront card:** a `<section>` labelled by its own heading (`aria-labelledby`).
   The heading is h3 in drawers (under the theme's h2 title) and h2 on the cart page.
   Products are a `<ul>` of `<li>`.
@@ -534,11 +535,6 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
-- `app/routes/auth.login/route.tsx`: `<s-page>` has no `heading`, so there is no h1.
-- `app/components/SalesChart.tsx:20-21`: `outline:none` with a box-shadow focus ring,
-  which disappears in forced-colors mode.
-- `app/routes/app._index.tsx:330`, `:536`: elements that are both focus targets
-  (`tabIndex={-1}`) and `aria-live` regions.
 - `storefront/trimmings.js` `add()` (its `fail`): a failed add is only announced,
   with no visible message.
 - Best-effort catches that hide every failure from Sentry, real outages included:

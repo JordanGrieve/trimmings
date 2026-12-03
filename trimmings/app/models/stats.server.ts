@@ -2,6 +2,8 @@ import { withShop } from "../db.server";
 import type { Admin } from "./shop.server";
 import type { UpsellLine } from "../lib/order-summary";
 import { buildStats, type RangeDays, type Stats } from "../lib/stats";
+import { reportable, triageBestEffortError } from "../lib/best-effort";
+import { reportError } from "../lib/monitoring.server";
 
 export interface HomeStats extends Stats {
   currency: string;
@@ -12,6 +14,7 @@ export interface HomeStats extends Stats {
 /** Dashboard numbers for the last `days` days (see app/lib/stats.ts for the rules). */
 export async function homeStats(
   admin: Admin,
+  shop: string,
   shopId: bigint,
   currency: string,
   timeZone: string,
@@ -37,8 +40,8 @@ export async function homeStats(
     salesPage,
   );
 
-  // Denominator for "share of all orders". Best-effort: null if Shopify won't say
-  // (e.g. before order access is granted).
+  // Denominator for "share of all orders". Best-effort: null if Shopify won't say.
+  // Expected until the app has protected customer data access; anything else is reported.
   let totalOrders: number | null = null;
   try {
     const res = await admin.graphql(
@@ -48,8 +51,10 @@ export async function homeStats(
     );
     const json = (await res.json()) as { data?: { ordersCount?: { count: number } | null } };
     totalOrders = json.data?.ordersCount?.count ?? null;
-  } catch {
-    totalOrders = null;
+  } catch (e) {
+    const outcome = triageBestEffortError(e, { ordersAccessExpected: true });
+    if (outcome === "rethrow") throw e;
+    if (outcome === "report") reportError(reportable(e), "home stats: orders count", { shop });
   }
 
   return { ...stats, currency, totalOrders };

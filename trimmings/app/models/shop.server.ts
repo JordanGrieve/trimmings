@@ -6,6 +6,8 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { BEST_SELLER_DAYS, rankBestSellers, type RecentOrder } from "../lib/best-sellers";
+import { reportable, triageBestEffortError } from "../lib/best-effort";
+import { reportError } from "../lib/monitoring.server";
 
 export type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
@@ -37,6 +39,8 @@ async function gql<T>(admin: Admin, query: string, variables?: Record<string, un
 
 export interface ShopContext {
   shopId: bigint;
+  /** The myshopify domain, for error reports. */
+  shop: string;
   installationId: string;
   currency: string;
   timeZone: string;
@@ -97,6 +101,7 @@ export async function ensureShop(admin: Admin): Promise<ShopContext> {
 
   return {
     shopId,
+    shop: data.shop.myshopifyDomain,
     installationId: data.currentAppInstallation.id,
     currency: data.shop.currencyCode,
     timeZone: data.shop.ianaTimezone || "UTC",
@@ -123,16 +128,21 @@ export interface ResolvedSource {
 }
 
 /** Top products for the upsell, best sellers first, active and in stock. */
-export async function resolveUpsellProducts(admin: Admin, config: UpsellConfig): Promise<string[]> {
-  return (await resolveUpsellSource(admin, config)).ids;
+export async function resolveUpsellProducts(
+  admin: Admin,
+  shop: string,
+  config: UpsellConfig,
+): Promise<string[]> {
+  return (await resolveUpsellSource(admin, shop, config)).ids;
 }
 
 export async function resolveUpsellSource(
   admin: Admin,
+  shop: string,
   config: UpsellConfig,
 ): Promise<ResolvedSource> {
   if (config.source.mode === "products") return { ids: config.source.productIds, fallback: null };
-  if (config.source.mode === "bestsellers") return bestSellers(admin);
+  if (config.source.mode === "bestsellers") return bestSellers(admin, shop);
   if (!config.source.collectionId) return { ids: [], fallback: null };
   const data = await gql<{ collection: { products: { nodes: StockNode[] } } | null }>(
     admin,
@@ -154,7 +164,7 @@ const MIN_BEST_SELLERS = 3;
  * the last 60 days), active and in stock. Until there are enough sales (a new
  * store, or before order access is granted), the newest products fill the list.
  */
-async function bestSellers(admin: Admin): Promise<ResolvedSource> {
+async function bestSellers(admin: Admin, shop: string): Promise<ResolvedSource> {
   const since = new Date(Date.now() - BEST_SELLER_DAYS * 24 * 3600 * 1000).toISOString();
   const orders: RecentOrder[] = [];
   let after: string | null = null;
@@ -172,9 +182,11 @@ async function bestSellers(admin: Admin): Promise<ResolvedSource> {
         { variables: { q: `created_at:>='${since}'`, after } },
       );
     } catch (e) {
-      // Auth responses must propagate; anything else (e.g. no order access yet, before
-      // protected customer data is approved) means "rank what we have".
-      if (e instanceof Response) throw e;
+      // Rank what we have. No order access yet (before protected customer data is
+      // approved) is expected; anything else is reported. Auth responses propagate.
+      const outcome = triageBestEffortError(e, { ordersAccessExpected: true });
+      if (outcome === "rethrow") throw e;
+      if (outcome === "report") reportError(reportable(e), "best sellers: recent orders", { shop });
       break;
     }
     const json = (await res.json()) as {
@@ -231,7 +243,7 @@ export async function saveConfig(
   config: UpsellConfig,
   staffUserId: bigint | null,
 ): Promise<void> {
-  const productIds = await resolveUpsellProducts(admin, config);
+  const productIds = await resolveUpsellProducts(admin, ctx.shop, config);
   if (productIds.length === 0) {
     throw new UserFacingError(
       "None of those products are active and in stock. Pick another collection or products.",
@@ -292,7 +304,7 @@ export async function saveConfig(
  * Daily job: re-rank the product list (best sellers change, items sell out) without
  * touching the merchant's settings. Skips shops that haven't finished setup.
  */
-export async function refreshProductList(admin: Admin): Promise<"updated" | "skipped"> {
+export async function refreshProductList(admin: Admin, shop: string): Promise<"updated" | "skipped"> {
   const data = await gql<{
     currentAppInstallation: { id: string; config: { jsonValue: UpsellConfig } | null };
   }>(
@@ -308,7 +320,7 @@ export async function refreshProductList(admin: Admin): Promise<"updated" | "ski
   const config = data.currentAppInstallation.config?.jsonValue;
   if (!config) return "skipped";
 
-  const productIds = await resolveUpsellProducts(admin, config);
+  const productIds = await resolveUpsellProducts(admin, shop, config);
   if (productIds.length === 0) return "skipped"; // keep the last good list rather than blanking it
 
   const res = await gql<{

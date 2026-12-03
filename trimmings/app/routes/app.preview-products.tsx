@@ -1,9 +1,10 @@
-import type { LoaderFunctionArgs } from "react-router";
+import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { reportError } from "../lib/monitoring.server";
 import { resolveUpsellSource } from "../models/shop.server";
 import { defaultConfig } from "../lib/upsell-config";
 import { requestLocale } from "../lib/money";
+import { loadOrFallback } from "../lib/setup-draft";
 
 // Resource route for the admin preview: the merchant's real products, shaped exactly
 // like the storefront's `trimmings-data` JSON so the same trimmings.js renders them.
@@ -44,21 +45,37 @@ const PRODUCTS_BY_ID = `#graphql
     nodes(ids: $ids) { ... on Product { ${PRODUCT_FIELDS} } }
   }`;
 
+/** What Setup gets when the preview can't load: it shows sample products and says so. */
+const UNAVAILABLE = { products: [] as PreviewProduct[], fallback: null, failed: true };
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   // The preview is a nice-to-have: if Shopify errors, show sample products rather
   // than taking the whole setup page down with it.
   try {
-    return await loadPreview(admin, request);
+    return await loadPreview(admin, session.shop, request);
   } catch (e) {
     if (e instanceof Response) throw e;
     reportError(e, "preview products", { shop: session.shop });
-    return { products: [] as PreviewProduct[], fallback: null, failed: true };
+    return UNAVAILABLE;
   }
 };
 
+/**
+ * Runs in the browser around the loader (Setup's `fetcher.load`). Without it, a
+ * request that fails before the loader can answer (connection dropped, Railway down
+ * or mid-deploy, a 5xx) throws into the error boundary and replaces the Setup form.
+ */
+export const clientLoader = ({ serverLoader }: ClientLoaderFunctionArgs) =>
+  loadOrFallback(() => serverLoader<typeof loader>(), UNAVAILABLE);
+
+// The preview depends only on its own URL, not on the saved settings, so a save
+// never needs it reloaded (and offline, the reload would only fail).
+export const shouldRevalidate = () => false;
+
 async function loadPreview(
   admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+  shop: string,
   request: Request,
 ) {
   const url = new URL(request.url);
@@ -72,7 +89,7 @@ async function loadPreview(
 
   if (url.searchParams.get("source") === "bestsellers") {
     // Exactly what the storefront will get (same resolver as saving).
-    const resolved = await resolveUpsellSource(admin, {
+    const resolved = await resolveUpsellSource(admin, shop, {
       ...defaultConfig(""),
       source: { mode: "bestsellers", collectionId: null, productIds: [] },
     });

@@ -312,3 +312,21 @@ export function saveFailureMessage(
       return `Couldn't save because of a problem on our side. ${where} Try again in a minute.`;
   }
 }
+
+// ── Preview ─────────────────────────────────────────────────────────────────
+
+/**
+ * Runs a load from the browser and turns any failure into `fallback`, so the
+ * caller shows a message instead of the error boundary, which would replace the
+ * whole Setup form. Responses (redirects, Shopify's auth) are rethrown for React
+ * Router. Nothing is reported here: server errors were already reported by the
+ * server, and a request that never got an answer is the merchant's connection.
+ */
+export async function loadOrFallback<T>(load: () => Promise<T>, fallback: T): Promise<T> {
+  try {
+    return await load();
+  } catch (e) {
+    if (e instanceof Response) throw e;
+    return fallback;
+  }
+}

@@ -39,8 +39,10 @@ import {
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
 import { isKnownDrawerTheme } from "../lib/theme-support";
+import { reportable, triageBestEffortError } from "../lib/best-effort";
+import { reportError } from "../lib/monitoring.server";
 import { themeEditorLinks, usePlacement, type Placement } from "../lib/use-placement";
-import type { loader as previewLoader } from "./app.preview-products";
+import type { clientLoader as previewLoader } from "./app.preview-products";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -66,7 +68,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     );
   }
 
-  // Published theme, for the placement step.
+  // Published theme, for the placement step. Best-effort: without it the step says
+  // it couldn't check the theme.
   let theme: { name: string; supported: boolean } | null = null;
   try {
     const res = await admin.graphql(
@@ -76,8 +79,9 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const json = (await res.json()) as { data?: { themes: { nodes: { name: string }[] } } };
     const name = json.data?.themes.nodes[0]?.name;
     if (name) theme = { name, supported: isKnownDrawerTheme(name) };
-  } catch {
-    theme = null;
+  } catch (e) {
+    if (triageBestEffortError(e) === "rethrow") throw e;
+    reportError(reportable(e), "setup: published theme", { shop: session.shop });
   }
 
   return {
@@ -411,7 +415,7 @@ export default function Setup() {
   }, [dirty]);
 
   // Load the merchant's real products into the preview whenever the source changes.
-  // Offline, wait for the connection: a failed fetcher load lands on the error page.
+  // Offline, wait for the connection rather than go straight to sample products.
   const sourceKey = JSON.stringify(config.source);
   useEffect(() => {
     const q = new URLSearchParams();
@@ -706,7 +710,7 @@ export default function Setup() {
                   {preview.data?.failed && (
                     <s-banner tone="warning">
                       We couldn&apos;t load your products for the preview just now, so it
-                      shows samples. Your settings still save as normal.
+                      shows samples. This doesn&apos;t change what your store shows.
                     </s-banner>
                   )}
                   {config.source.mode === "bestsellers" && preview.data?.fallback === "newest" && (

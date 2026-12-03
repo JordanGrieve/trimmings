@@ -201,8 +201,10 @@ written in the PR.
 - Always rethrow Shopify's auth/redirect `Response`s:
   `if (e instanceof Response) throw e;`.
 - `admin.graphql` **throws** on top-level GraphQL errors (e.g. `ACCESS_DENIED`).
-  Optional data goes in try/catch with a fallback. Mutations must check
-  `userErrors`.
+  Optional data goes in try/catch with a fallback, and the catch asks
+  `triageBestEffortError` (`app/lib/best-effort.ts`) what to do: rethrow
+  Shopify's auth `Response` (401 or redirect), stay quiet only for an expected
+  error (no order access yet), and `reportError(reportable(e), …)` the rest. Mutations must check `userErrors`.
 - Jobs: let errors throw so pg-boss retries (`eachJob` in `queue.server.ts` reports
   and rethrows). Charges and order writes must be idempotent: keyed by order, with
   Shopify `idempotencyKey`.
@@ -541,18 +543,10 @@ own PR, then delete the line here.
   (`tabIndex={-1}`) and `aria-live` regions.
 - `storefront/trimmings.js` `add()` (its `fail`): a failed add is only announced,
   with no visible message.
-- Best-effort catches that hide every failure from Sentry, real outages included:
-  the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
-  published-theme query in the `app.setup.tsx` loader (these two also swallow
-  Shopify's auth `Response`), and the best-sellers loop in `app/models/shop.server.ts`. Fallbacks are
-  fine; report unexpected errors with `reportError` and rethrow `Response`.
 - Railway runs the pre-deploy migrations in the web service, so the owner URL
   (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
   runtime code connects with it. Fix: run migrations from a separate service or job
   that alone holds the owner URL.
-- `app/routes/app.setup.tsx`: the preview's `fetcher.load` still lands on the error
-  page if the request fails while the browser thinks it's online (offline, it waits for
-  the connection). The local draft survives it. Fix with a non-throwing preview fetch.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
@@ -573,6 +567,7 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 | Failure | What happens |
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
+| Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
 | Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |

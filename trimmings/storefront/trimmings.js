@@ -210,7 +210,8 @@
     btn.type = "button";
     btn.append(vh(" " + p.title));
     btn.addEventListener("click", function () {
-      if (btn.getAttribute("aria-disabled") === "true") return;
+      // A press on a busy Add isn't the shopper moving on: keep putting focus back.
+      if (btn.getAttribute("aria-disabled") === "true") return inputAt = 0;
       add(select ? select.value : v.id, btn, p.title);
     });
     li.append(btn);

@@ -719,11 +719,11 @@ async function run(kind) {
       expect(
         kind,
         "Failure shown visibly, not only announced",
-        // The words under the product (oops() in trimmings.js), outside the hidden text.
+        // The words under the product (showAddError() in trimmings.js), outside the hidden text.
         await evaluate(
           `[...document.querySelectorAll('[data-trimmings] .trimmings__error')].some(n=>!n.closest('.trimmings-vh')&&n.getClientRects().length&&/Couldn't add/.test(n.textContent))`,
         ),
-        "trimmings.js oops()",
+        "trimmings.js showAddError()",
       );
     } else {
       expect(

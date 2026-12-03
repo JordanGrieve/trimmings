@@ -43,7 +43,9 @@
 
   var inCart = {};
   var BUSY = "aria-disabled"; // not `disabled`, which would drop keyboard focus
-  var failed = 0; // product whose last add failed: its card says so, even redrawn, until the next add
+  // The product whose last add failed (its card says so, even redrawn, until the next
+  // add) and the words now shown for it.
+  var failedId = 0, failMsg;
   var status = "not checked";
   var cartStatus = "not checked";
 
@@ -210,7 +212,7 @@
       info.append(lab);
       info.append(select);
     }
-    if (failed === p.id) oops(info);
+    if (failedId === p.id) showAddError(info);
     li.append(info);
 
     // Visible text first, product name added for screen readers. Voice control
@@ -256,12 +258,12 @@
 
   // Shown as well as said: not everyone uses a screen reader. Not a live region (the
   // failure is already spoken), so it is read once, in place.
-  function oops(info) { info.append(el("p", "trimmings__error", "Couldn't add. Try again.")); }
+  function showAddError(info) { info.append(failMsg = el("p", "trimmings__error", "Couldn't add. Try again.")); }
 
   function add(variantId, btn, p, info) {
-    var title = p.title, err = info.querySelector(".trimmings__error");
-    failed = 0;
-    if (err) err.remove();
+    var title = p.title;
+    failedId = 0;
+    if (failMsg) failMsg.remove();
     btn.setAttribute(BUSY, "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
@@ -284,8 +286,9 @@
     var fail = function () {
       sayWhenStill("Sorry, " + title + " could not be added. Please try again.", where, host);
       idle();
-      failed = p.id;
-      oops(info);
+      failedId = p.id;
+      // The theme may have rebuilt the card while the add was pending: then rebuild ours.
+      if (info.isConnected) showAddError(info); else renderAll();
     };
     var A = window.Shopify && Shopify.actions;
     if (A && typeof A.updateCart === "function") {

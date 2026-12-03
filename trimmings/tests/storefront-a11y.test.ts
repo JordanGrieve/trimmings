@@ -413,6 +413,11 @@ const THEMES: {
     theme: { redrawAt: [150, 300], fail: true },
     says: /Canvas tote could not be added/,
   },
+  {
+    name: "redraws before the add fails",
+    theme: { redrawAt: [150, 300], fail: true, addTakes: 400 },
+    says: /Canvas tote could not be added/,
+  },
 ];
 for (const { name, theme, says, empties } of THEMES) {
   test(

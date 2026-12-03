@@ -233,7 +233,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,991 bytes).
+  (9,977 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
@@ -305,7 +305,7 @@ written in the PR.
     emptied and refilled a moment later, and it drops speech whenever focus moves.
     Afterwards the region is emptied, or NVDA re-reads the old message when the
     shopper comes back into the drawer.
-  - Storefront failures are also shown in words under the product (`oops()`), so
+  - Storefront failures are also shown in words under the product (`showAddError()`), so
     they don't rely on a screen reader.
   - Admin: a hidden `aria-live` paragraph.
   - Form errors: an error summary that takes focus, with a "Go to step" button for

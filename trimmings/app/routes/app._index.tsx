@@ -327,8 +327,12 @@ export default function Home() {
             {stats.recentPages > 1 && (
               <s-box paddingBlockStart="small-200">
                 <s-text color="subdued">
-                  <span aria-live="polite" ref={salesStatus} tabIndex={-1} style={{ outline: "none" }}>
-                    {`Showing ${count(firstSale)}–${count(lastSale)} of ${count(stats.recentTotal)} sales`}
+                  {/* The outer span takes focus, the inner one announces the new
+                      range: never both on one element (ENGINEERING.md §6). */}
+                  <span ref={salesStatus} tabIndex={-1} style={{ outline: "none" }}>
+                    <span aria-live="polite">
+                      {`Showing ${count(firstSale)}–${count(lastSale)} of ${count(stats.recentTotal)} sales`}
+                    </span>
                   </span>
                 </s-text>
               </s-box>
@@ -531,10 +535,11 @@ function StoreStatus({
   };
 
   return (
-    // Live so the new state is read out when it changes (checked, paused, resumed);
-    // focusable so keyboard users land next to the new banner's button.
-    <div ref={wrapper} tabIndex={-1} aria-live="polite" style={{ outline: "none" }}>
-      {body()}
+    // Focusable so keyboard users land next to the new banner's button; the inner
+    // div is live so the new state is read out when it changes (checked, paused,
+    // resumed). Never both on one element (ENGINEERING.md §6).
+    <div ref={wrapper} tabIndex={-1} style={{ outline: "none" }}>
+      <div aria-live="polite">{body()}</div>
     </div>
   );
 }

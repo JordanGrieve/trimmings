@@ -52,7 +52,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, billing, session } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
   const intent = (await request.formData()).get("intent");
-  const isTest = billingIsTest();
 
   try {
     if (intent === "upgrade" || intent === "payg") {
@@ -62,18 +61,24 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         query TrimmingsShopPlanForUpgrade { shop { plan { publicDisplayName shopifyPlus partnerDevelopment } } }`,
       );
       const json = (await res.json()) as { data?: { shop: { plan: ShopifyPlan } } };
-      const tier = tierForShopPlan(json.data?.shop.plan);
+      const shopPlan = json.data?.shop.plan;
+      const tier = tierForShopPlan(shopPlan);
       // Throws a redirect to Shopify's approval page; the merchant comes back here.
+      // Pay-as-you-go usage charges go on this subscription's line item, so they are
+      // test charges exactly when it is (appUsageRecordCreate has no test flag).
       await billing.request({
         plan: intent === "upgrade" ? TIERS[tier].name : PAYG[tier].name,
-        isTest,
+        isTest: billingIsTest(shopPlan),
         returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/plans?upgraded=1`,
       });
     }
     if (intent === "downgrade") {
-      const { appSubscriptions } = await billing.check({ plans: ALL_PLAN_NAMES, isTest });
+      // isTest: true finds test subscriptions as well as real ones (false skips test
+      // ones), so Free cancels everything syncSubscription counts, whichever way it
+      // was charged. Cancelling doesn't depend on the flag.
+      const { appSubscriptions } = await billing.check({ plans: ALL_PLAN_NAMES, isTest: true });
       for (const sub of appSubscriptions) {
-        await billing.cancel({ subscriptionId: sub.id, isTest, prorate: true });
+        await billing.cancel({ subscriptionId: sub.id, prorate: true });
       }
       await syncSubscription(admin, ctx.shopId);
       await enforceFreeLimit(admin, ctx.shopId, ctx.timeZone, ctx.config.enabled);

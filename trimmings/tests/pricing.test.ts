@@ -5,6 +5,7 @@ import {
   PAYG,
   TIERS,
   isPaygName,
+  isTestCharge,
   overageFeeCents,
   limitAction,
   overFreeLimit,
@@ -35,6 +36,26 @@ test("the paid tier follows the store's Shopify plan", () => {
   assert.equal(tierForShopPlan(plan("Development", false, true)), "basic");
   assert.equal(tierForShopPlan(plan("Something new")), "basic");
   assert.equal(tierForShopPlan(null), "basic");
+});
+
+test("development stores always get test charges, even when production says real ones", () => {
+  const prodReal = { NODE_ENV: "production", BILLING_TEST: "false" };
+  assert.equal(isTestCharge(prodReal, plan("Development", false, true)), true);
+  assert.equal(isTestCharge({ NODE_ENV: "production", BILLING_TEST: "true" }, plan("Development", false, true)), true);
+});
+
+test("other stores follow BILLING_TEST: a real store in production with false gets a real charge", () => {
+  const prodReal = { NODE_ENV: "production", BILLING_TEST: "false" };
+  assert.equal(isTestCharge(prodReal, plan("Basic")), false);
+  assert.equal(isTestCharge(prodReal, plan("Shopify Plus", true)), false);
+  // The plan couldn't be read: the environment decides.
+  assert.equal(isTestCharge(prodReal, null), false);
+  assert.equal(isTestCharge(prodReal, undefined), false);
+  assert.equal(isTestCharge({ NODE_ENV: "production", BILLING_TEST: "true" }, plan("Basic")), true);
+  // Outside production, test unless told otherwise.
+  assert.equal(isTestCharge({ NODE_ENV: "development" }, plan("Basic")), true);
+  assert.equal(isTestCharge({}, plan("Basic")), true);
+  assert.equal(isTestCharge({ NODE_ENV: "development", BILLING_TEST: "false" }, plan("Basic")), false);
 });
 
 test("subscription names map back to plans; anything else is Free", () => {

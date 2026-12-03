@@ -1,17 +1,20 @@
 import * as Sentry from "@sentry/react-router";
-import { formatErrorForLog } from "./sentry-scrub";
-import { reportable, triageBestEffortError } from "./best-effort";
+import { formatErrorForLog } from "./sentry-scrub.ts";
+import { reportable, triageBestEffortError } from "./best-effort.ts";
 
 /**
  * Log an error and report it to Sentry (a no-op when Sentry is off). `where` names
  * the code path; `shop` (a myshopify domain, never customer data) helps find the
  * merchant. The log line and the event are scrubbed in app/lib/sentry-scrub.ts.
+ * Shopify's HTTP errors arrive as a Response, which would read "[object Response]"
+ * (Sentry TRIMMINGS-2, from a job): they are reported as their status instead.
  */
 export function reportError(
   err: unknown,
   where: string,
   context: { shop?: string; tags?: Record<string, string> } = {},
 ) {
+  err = reportable(err);
   console.error(`[trimmings] ${where}: ${formatErrorForLog(err)}`);
   Sentry.withScope((scope) => {
     scope.setTag("where", where);
@@ -35,7 +38,7 @@ export function handleBestEffortError(
 ) {
   const outcome = triageBestEffortError(err, opts);
   if (outcome === "rethrow") throw err;
-  if (outcome === "report") reportError(reportable(err), where, { shop });
+  if (outcome === "report") reportError(err, where, { shop });
 }
 
 /** Wait (briefly) for queued events to send, e.g. before process.exit. */

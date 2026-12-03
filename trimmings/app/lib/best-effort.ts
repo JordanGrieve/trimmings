@@ -41,7 +41,7 @@ export function isAccessDenied(err: unknown): boolean {
  *   Shopify approves protected customer data access.
  * - "report": anything else, including Shopify's other HTTP errors (5xx, 429
  *   throttling, 402 frozen shop), which the library also throws as a Response.
- *   Fall back, and reportError `reportable(err)`.
+ *   Fall back and report it (reportError names a Response by its status).
  */
 export function triageBestEffortError(
   err: unknown,

@@ -1,6 +1,6 @@
 import type { ClientLoaderFunctionArgs, LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
-import { reportError } from "../lib/monitoring.server";
+import { handleBestEffortError } from "../lib/monitoring.server";
 import { resolveUpsellSource } from "../models/shop.server";
 import { defaultConfig } from "../lib/upsell-config";
 import { requestLocale } from "../lib/money";
@@ -55,8 +55,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   try {
     return await loadPreview(admin, session.shop, request);
   } catch (e) {
-    if (e instanceof Response) throw e;
-    reportError(e, "preview products", { shop: session.shop });
+    // Shopify's other HTTP errors (5xx, throttling) too: reported, then samples.
+    handleBestEffortError(e, "preview products", session.shop);
     return UNAVAILABLE;
   }
 };

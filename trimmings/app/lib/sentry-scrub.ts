@@ -51,7 +51,7 @@ export function scrubEvent<E extends ErrorEvent>(event: E): E {
   }
   // The SDK names transactions by route or by path without the query (checked in
   // @sentry/core and @sentry/react-router, 2026-12-03); this keeps it so if that changes.
-  event.transaction = stripQuery(event.transaction);
+  event.transaction = scrubText(stripQuery(event.transaction));
   delete event.user;
   delete event.extra;
   event.message = scrubText(event.message);

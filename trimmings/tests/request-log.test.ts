@@ -43,6 +43,10 @@ test("requestLogLine drops OAuth code and state, fragments and absolute-form tar
     "GET / 302 - - 3.1 ms",
   );
   assert.equal(
+    requestLogLine({ ...entry, url: "?token=abc" }),
+    "GET / 302 - - 3.1 ms",
+  );
+  assert.equal(
     requestLogLine({ ...entry, url: "/app#id_token=x" }),
     "GET /app 302 - - 3.1 ms",
   );

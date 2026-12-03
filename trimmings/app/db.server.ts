@@ -7,24 +7,34 @@ import { Prisma, PrismaClient } from "@prisma/client";
  * what Prisma 6 used, so a database outage fails requests and /healthz instead of
  * hanging them.
  */
-export function createPrismaClient(connectionString: string | undefined): PrismaClient {
+export function createPrismaClient(connectionString: string): PrismaClient {
   return new PrismaClient({
     adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 5_000 }),
   });
+}
+
+/**
+ * The app's own role, app_rw (startup.server.ts refuses one that bypasses RLS). Unset,
+ * node-postgres would quietly fall back to the PG* variables or localhost, where
+ * Prisma 6 refused to connect, so fail loudly instead.
+ */
+function appDatabaseUrl(): string {
+  const url = process.env.APP_DATABASE_URL;
+  if (!url) throw new Error("APP_DATABASE_URL is not set");
+  return url;
 }
 
 declare global {
   var prismaGlobal: PrismaClient;
 }
 
-// The app's own role, app_rw (NOBYPASSRLS); startup.server.ts refuses anything else.
 if (process.env.NODE_ENV !== "production") {
   if (!global.prismaGlobal) {
-    global.prismaGlobal = createPrismaClient(process.env.APP_DATABASE_URL);
+    global.prismaGlobal = createPrismaClient(appDatabaseUrl());
   }
 }
 
-const prisma = global.prismaGlobal ?? createPrismaClient(process.env.APP_DATABASE_URL);
+const prisma = global.prismaGlobal ?? createPrismaClient(appDatabaseUrl());
 
 export default prisma;
 

@@ -4,7 +4,10 @@ import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { PgBoss } from "pg-boss";
 
-const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.APP_DATABASE_URL }) });
+if (!process.env.APP_DATABASE_URL) throw new Error("APP_DATABASE_URL is not set");
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.APP_DATABASE_URL, connectionTimeoutMillis: 5_000 }),
+});
 const A = 990000000001n, B = 990000000002n;
 const ok = (cond, msg) => { if (!cond) throw new Error("FAIL: " + msg); console.log("  ✓", msg); };
 

@@ -70,7 +70,7 @@ CI runs the same command on pull requests into `main` and on every push to `stag
 - **Billing**: fixed monthly plans (`app/lib/pricing.ts`). Free for up to 20 orders a month with a card item; after that the card pauses until next month. With Free pay-as-you-go (a capped usage subscription), each further order is charged 2% of its card sales instead, capped at the store's unlimited price. Unlimited plans are $9.99 / $19.99 / $39.99, set by the store's Shopify plan (Basic / Grow / Advanced & Plus), billed by Shopify every 30 days.
   - Pay-as-you-go charges are one per order, keyed by order, so retries can't double-charge (`app/lib/overage.ts`).
   - Charges aren't refunded when an order is refunded (the Billing API can't); the plan terms say so.
-  - `BILLING_TEST=true` makes every charge a test charge. The app refuses to start in production unless it is exactly `true` or `false`.
+  - Development stores always get test charges (they can't take real ones, and Shopify's reviewers use them). On other stores, `BILLING_TEST=true` makes every charge a test charge. The app refuses to start in production unless it is exactly `true` or `false`.
   - The code is in `app/lib/pricing.ts`, `app/lib/overage.ts` and `app/models/billing.server.ts`.
 - **Accessibility:** the storefront card meets WCAG 2.2 AA in Horizon's cart drawer on desktop and phones (320 to 430 px wide), including the option picker, 44 px targets and announcements inside the drawer's dialog.
 - **Error monitoring** with Sentry (project `trimmings`, EU region), on when `SENTRY_DSN` is set:
@@ -112,5 +112,5 @@ The order checks (S3, #1001, #1002) ran on 25 Nov 2026 under the app's earlier P
    - Test Go live: approving a test subscription, then a pay-as-you-go charge.
 4. **Still to test on the dev store:** the setup screen's resource pickers; the drawer selectors in `storefront/trimmings.js` on the top paid themes.
 5. **Monitoring leftovers:** turn on "Prevent storing of IP addresses" in the Sentry project's security settings; enable the `/healthz` uptime monitor (created but off: the plan's one uptime monitor is in use); optionally upload source maps (needs a `SENTRY_AUTH_TOKEN` at build time) for readable admin stack traces.
-6. **Launch switch:** set `BILLING_TEST=false` on Railway.
+6. **Launch switch:** set `BILLING_TEST=false` on Railway. Development stores (Shopify's reviewers included) still get test charges.
 7. **Submission:** App Store listing (icon, screenshots, description, demo video, privacy policy), then work through `../docs/app-review-checklist.md`.

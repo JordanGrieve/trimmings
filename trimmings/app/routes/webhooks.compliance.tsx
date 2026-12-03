@@ -1,6 +1,7 @@
 import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import db, { withShop, withShopDomain } from "../db.server";
+import { reportError } from "../lib/monitoring.server";
 
 // Mandatory GDPR topics. authenticate.webhook returns 401 on a bad HMAC.
 // We store no customer data (no names, emails, addresses or customer IDs), so
@@ -28,9 +29,12 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     });
   }
 
+  // The request itself is handled above; this only records when. If the stamp fails,
+  // report it and still answer 200: after shop/redact a retry would stop at the
+  // shopId check (the shop is gone), so failing the webhook wouldn't fix the stamp.
   await withShop(shopId, (tx) =>
     tx.gdprRequest.update({ where: { webhookId }, data: { completedAt: new Date() } }),
-  ).catch(() => {});
+  ).catch((err) => reportError(err, "compliance webhook: mark completed", { shop }));
 
   return new Response();
 };

@@ -89,6 +89,10 @@ interface Theme {
   fail?: boolean;
   /** A theme without Shopify.actions, just back from the card's reload after an add. */
   afterReload?: boolean;
+  /** The shopper presses Enter again on the busy Add button at this time. */
+  enterAgainAt?: number;
+  /** How long Shopify.actions.updateCart takes to answer (ms). */
+  addTakes?: number;
 }
 
 function page(
@@ -128,7 +132,7 @@ function page(
 <cart-drawer><div role="dialog" aria-modal="true" aria-labelledby="dh"><h2 id="dh">Your cart</h2><div class="drawer__footer"><button type="button">Check out</button></div></div></cart-drawer>
 <script type="application/json" id="trimmings-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
 ${theme.afterReload ? `<script>sessionStorage.setItem("trimmings:after-add",JSON.stringify({msg:"Canvas tote added to your cart.",focus:null}))</script>` : ""}
-<script>window.Shopify=${theme.afterReload ? "{}" : "{actions:"}{updateCart:function(){${JSON.stringify(theme.redrawAt)}.forEach(function(ms){setTimeout(function(){var s=document.querySelector('[data-trimmings]');if(s)s.remove();window.__redrawAt=performance.now()},ms)});${theme.focusAt ? `setTimeout(function(){document.querySelector('.drawer__footer button').focus()},${theme.focusAt});` : ""}return Promise.resolve(${theme.fail ? "{userErrors:[{message:'Sold out'}]}" : "{}"})}}${theme.afterReload ? "" : "}"};window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[]})}})};</script>
+<script>window.Shopify=${theme.afterReload ? "{}" : `{actions:{updateCart:function(){${JSON.stringify(theme.redrawAt)}.forEach(function(ms){setTimeout(function(){var s=document.querySelector('[data-trimmings]');if(s)s.remove();window.__redrawAt=performance.now()},ms)});${theme.focusAt ? `setTimeout(function(){document.querySelector('.drawer__footer button').focus()},${theme.focusAt});` : ""}return new Promise(function(r){setTimeout(function(){r(${theme.fail ? "{userErrors:[{message:'Sold out'}]}" : "{}"})},${theme.addTakes ?? 0})})}}}`};window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[]})}})};</script>
 <script>${script(read("storefront/trimmings.js"))}</script>
 <script>${script(read("node_modules/axe-core/axe.min.js"))}</script></body></html>`;
 }
@@ -392,6 +396,11 @@ const THEMES: { name: string; theme: Theme; says: RegExp }[] = [
     says: /Canvas tote added to your cart/,
   },
   {
+    name: "redraws after a second Enter on the busy Add",
+    theme: { redrawAt: [150, 300], enterAgainAt: 50, addTakes: 100 },
+    says: /Canvas tote added to your cart/,
+  },
+  {
     name: "redraws and the add fails",
     theme: { redrawAt: [150, 300], fail: true },
     says: /Canvas tote could not be added/,
@@ -429,6 +438,7 @@ for (const { name, theme, says } of THEMES) {
       document.addEventListener('focusin',()=>{window.__focusAt=performance.now()},true);
       new MutationObserver(ms=>{for(const m of ms)if(m.target.matches&&m.target.matches('[aria-modal=true] [aria-live=polite]')&&m.addedNodes.length)__said.push(performance.now())}).observe(document.body,{childList:true,subtree:true});
       const b=document.querySelector('[data-trimmings] .trimmings__add');b.focus();b.click();
+      ${theme.enterAgainAt ? `setTimeout(()=>{b.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));b.click()},${theme.enterAgainAt});` : ""}
     })()`);
       await sleep(Math.max(...theme.redrawAt, theme.focusAt ?? 0) + 2500);
       const r = await evaluate<{

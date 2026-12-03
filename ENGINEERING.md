@@ -201,10 +201,11 @@ written in the PR.
 - Always rethrow Shopify's auth/redirect `Response`s:
   `if (e instanceof Response) throw e;`.
 - `admin.graphql` **throws** on top-level GraphQL errors (e.g. `ACCESS_DENIED`).
-  Optional data goes in try/catch with a fallback, and the catch asks
-  `triageBestEffortError` (`app/lib/best-effort.ts`) what to do: rethrow
-  Shopify's auth `Response` (401 or redirect), stay quiet only for an expected
-  error (no order access yet), and `reportError(reportable(e), …)` the rest. Mutations must check `userErrors`.
+  Optional data goes in try/catch with a fallback, and the catch calls
+  `handleBestEffortError(e, "<where>", shop)` (`app/lib/monitoring.server.ts`). It
+  rethrows Shopify's auth `Response` (401 or redirect), stays quiet only for an
+  expected error (no order access yet, with `ordersAccessExpected`), and reports
+  the rest, other HTTP errors included. Mutations must check `userErrors`.
 - Jobs: let errors throw so pg-boss retries (`eachJob` in `queue.server.ts` reports
   and rethrows). Charges and order writes must be idempotent: keyed by order, with
   Shopify `idempotencyKey`.

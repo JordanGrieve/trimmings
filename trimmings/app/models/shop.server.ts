@@ -6,8 +6,7 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { BEST_SELLER_DAYS, rankBestSellers, type RecentOrder } from "../lib/best-sellers";
-import { reportable, triageBestEffortError } from "../lib/best-effort";
-import { reportError } from "../lib/monitoring.server";
+import { handleBestEffortError } from "../lib/monitoring.server";
 
 export type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
@@ -184,9 +183,7 @@ async function bestSellers(admin: Admin, shop: string): Promise<ResolvedSource> 
     } catch (e) {
       // Rank what we have. No order access yet (before protected customer data is
       // approved) is expected; anything else is reported. Auth responses propagate.
-      const outcome = triageBestEffortError(e, { ordersAccessExpected: true });
-      if (outcome === "rethrow") throw e;
-      if (outcome === "report") reportError(reportable(e), "best sellers: recent orders", { shop });
+      handleBestEffortError(e, "best sellers: recent orders", shop, { ordersAccessExpected: true });
       break;
     }
     const json = (await res.json()) as {

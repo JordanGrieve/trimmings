@@ -39,8 +39,7 @@ import {
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
 import { isKnownDrawerTheme } from "../lib/theme-support";
-import { reportable, triageBestEffortError } from "../lib/best-effort";
-import { reportError } from "../lib/monitoring.server";
+import { handleBestEffortError } from "../lib/monitoring.server";
 import { themeEditorLinks, usePlacement, type Placement } from "../lib/use-placement";
 import type { clientLoader as previewLoader } from "./app.preview-products";
 
@@ -80,8 +79,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const name = json.data?.themes.nodes[0]?.name;
     if (name) theme = { name, supported: isKnownDrawerTheme(name) };
   } catch (e) {
-    if (triageBestEffortError(e) === "rethrow") throw e;
-    reportError(reportable(e), "setup: published theme", { shop: session.shop });
+    handleBestEffortError(e, "setup: published theme", session.shop);
   }
 
   return {

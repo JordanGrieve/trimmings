@@ -2,8 +2,7 @@ import { withShop } from "../db.server";
 import type { Admin } from "./shop.server";
 import type { UpsellLine } from "../lib/order-summary";
 import { buildStats, type RangeDays, type Stats } from "../lib/stats";
-import { reportable, triageBestEffortError } from "../lib/best-effort";
-import { reportError } from "../lib/monitoring.server";
+import { handleBestEffortError } from "../lib/monitoring.server";
 
 export interface HomeStats extends Stats {
   currency: string;
@@ -52,9 +51,7 @@ export async function homeStats(
     const json = (await res.json()) as { data?: { ordersCount?: { count: number } | null } };
     totalOrders = json.data?.ordersCount?.count ?? null;
   } catch (e) {
-    const outcome = triageBestEffortError(e, { ordersAccessExpected: true });
-    if (outcome === "rethrow") throw e;
-    if (outcome === "report") reportError(reportable(e), "home stats: orders count", { shop });
+    handleBestEffortError(e, "home stats: orders count", shop, { ordersAccessExpected: true });
   }
 
   return { ...stats, currency, totalOrders };

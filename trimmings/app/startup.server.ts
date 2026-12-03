@@ -1,5 +1,4 @@
-import { PrismaClient } from "@prisma/client";
-import prisma from "./db.server";
+import prisma, { createPrismaClient } from "./db.server";
 import { sealStoredTokens } from "./lib/encrypted-session-storage";
 import { tokenKeyring } from "./shopify.server";
 import { reportError } from "./lib/monitoring.server";
@@ -26,7 +25,7 @@ export async function startupChecks() {
   const jobsUrl = process.env.JOBS_DATABASE_URL;
   let jobsRoleName = "(not set)";
   if (jobsUrl) {
-    const jobsDb = new PrismaClient({ datasourceUrl: jobsUrl });
+    const jobsDb = createPrismaClient(jobsUrl);
     try {
       const [jobsRole] = await jobsDb.$queryRawUnsafe<RoleFacts[]>(ROLE_FACTS_SQL);
       const jobsProblem = roleProblem("jobs", jobsRole);

@@ -3,14 +3,18 @@
 // Every tenant table is keyed by shopId and protected by Postgres row-level security
 // (see prisma/migrations/*_rls). Runtime must connect as a role that cannot bypass RLS.
 
+// prisma-client-js (deprecated in Prisma 7, not removed) rather than the new
+// prisma-client generator: Shopify's PrismaSessionStorage imports `Prisma` from
+// @prisma/client, which only resolves to a client generated into node_modules.
 generator client {
   provider = "prisma-client-js"
 }
 
+// Prisma 7 takes no URLs here. Migrations connect as the owner (DATABASE_URL_UNPOOLED,
+// prisma.config.ts); the app connects as app_rw through the pg driver adapter
+// (APP_DATABASE_URL, app/db.server.ts).
 datasource db {
-  provider  = "postgresql"
-  url       = env("APP_DATABASE_URL") // runtime role app_rw (NOBYPASSRLS), pooled
-  directUrl = env("DATABASE_URL_UNPOOLED") // owner role (trimmings_owner on Railway): deploy-time migrations only (npm run migrate)
+  provider = "postgresql"
 }
 
 // Shopify sessions (offline, expiring tokens). accessToken and refreshToken are

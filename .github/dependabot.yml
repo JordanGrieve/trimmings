@@ -22,11 +22,11 @@ updates:
         patterns:
           - react-router
           - "@react-router/*"
-      # prisma and @prisma/client must match.
+      # prisma, @prisma/client and @prisma/adapter-pg must match.
       prisma:
         patterns:
           - prisma
-          - "@prisma/client"
+          - "@prisma/*"
       minor-and-patch:
         patterns:
           - "*"

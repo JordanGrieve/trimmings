@@ -1,4 +1,28 @@
+import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@prisma/client";
+
+/**
+ * A Prisma client for one database URL, through node-postgres (Prisma 7 has no
+ * built-in engine). node-postgres waits forever for a connection by default; 5 s is
+ * what Prisma 6 used, so a database outage fails requests and /healthz instead of
+ * hanging them.
+ */
+export function createPrismaClient(connectionString: string): PrismaClient {
+  return new PrismaClient({
+    adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 5_000 }),
+  });
+}
+
+/**
+ * The app's own role, app_rw (startup.server.ts refuses one that bypasses RLS). Unset,
+ * node-postgres would quietly fall back to the PG* variables or localhost, where
+ * Prisma 6 refused to connect, so fail loudly instead.
+ */
+function appDatabaseUrl(): string {
+  const url = process.env.APP_DATABASE_URL;
+  if (!url) throw new Error("APP_DATABASE_URL is not set");
+  return url;
+}
 
 declare global {
   var prismaGlobal: PrismaClient;
@@ -6,11 +30,11 @@ declare global {
 
 if (process.env.NODE_ENV !== "production") {
   if (!global.prismaGlobal) {
-    global.prismaGlobal = new PrismaClient();
+    global.prismaGlobal = createPrismaClient(appDatabaseUrl());
   }
 }
 
-const prisma = global.prismaGlobal ?? new PrismaClient();
+const prisma = global.prismaGlobal ?? createPrismaClient(appDatabaseUrl());
 
 export default prisma;
 

@@ -3,16 +3,19 @@ import type { Admin } from "./shop.server";
 import { setEnabled } from "./shop.server";
 import {
   FREE_ORDER_LIMIT,
-  LEGACY_PLAN_NAMES,
   TIERS,
   isPaygName,
+  isTestCharge,
   limitAction,
   monthBounds,
   planForSubscriptionName,
   type PlanKey,
+  type ShopifyPlan,
 } from "../lib/pricing";
 import { localDateKey } from "../lib/stats";
 import { chargeOverage, type OverageResult } from "../lib/overage";
+import { cancelLegacySubscriptions } from "../lib/legacy-subscriptions";
+import { reportError } from "../lib/monitoring.server";
 
 /**
  * Billing API plans (see app/lib/pricing.ts). Shopify does the charging; we mirror
@@ -20,12 +23,9 @@ import { chargeOverage, type OverageResult } from "../lib/overage";
  * charges for Free orders past the limit.
  */
 
-/** Test charges in development; production must say so explicitly (startup check). */
-export function billingIsTest(): boolean {
-  return (
-    process.env.BILLING_TEST === "true" ||
-    (process.env.NODE_ENV !== "production" && process.env.BILLING_TEST !== "false")
-  );
+/** Whether a new subscription for this store is a test charge (see isTestCharge). */
+export function billingIsTest(shopPlan: ShopifyPlan | null | undefined): boolean {
+  return isTestCharge(process.env, shopPlan);
 }
 
 // ── Currency (pay-as-you-go fees are in USD; card sales are in the shop's currency) ──
@@ -99,13 +99,14 @@ export async function syncSubscription(admin: Admin, shopId: bigint): Promise<Pl
   const { data } = (await res.json()) as { data?: ActiveSubs };
   const subs = (data?.currentAppInstallation.activeSubscriptions ?? []).filter((s) => s.status === "ACTIVE");
 
-  for (const legacy of subs.filter((s) => LEGACY_PLAN_NAMES.includes(s.name))) {
-    await admin.graphql(
-      `#graphql
-      mutation TrimmingsCancelLegacy($id: ID!) {
-        appSubscriptionCancel(id: $id) { userErrors { message } }
-      }`,
-      { variables: { id: legacy.id } },
+  const notCancelled = await cancelLegacySubscriptions((query, opts) => admin.graphql(query, opts), subs);
+  // Report and carry on: the plan below must still be mirrored, and the next sync
+  // (the plans page or the daily job) tries the cancel again.
+  if (notCancelled.length) {
+    reportError(
+      new Error(`legacy subscription not cancelled: ${notCancelled.join(" | ")}`),
+      "cancel legacy subscription",
+      { tags: { shopId: shopId.toString() } },
     );
   }
 

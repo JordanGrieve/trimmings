@@ -66,6 +66,34 @@ export function tierForShopPlan(plan: ShopifyPlan | null | undefined): TierKey {
   return "basic";
 }
 
+/**
+ * Whether a new subscription is a Billing API test charge. Development stores always
+ * get one: they can't process real transactions, and apps with manual pricing test
+ * on them with test charges (https://shopify.dev/docs/apps/build/stores/development-stores,
+ * "Limitations"; ShopPlan.partnerDevelopment identifies them, per
+ * https://shopify.dev/docs/apps/launch/billing/manual-pricing/subscription-billing/offer-free-trials).
+ * App Store reviewers install on development stores (requirement 1.2.2). Other stores
+ * follow BILLING_TEST, which production must set (startup check); outside production
+ * an unset BILLING_TEST means test charges.
+ */
+export function isTestCharge(
+  env: { BILLING_TEST?: string; NODE_ENV?: string },
+  shopPlan: Pick<ShopifyPlan, "partnerDevelopment"> | null | undefined,
+): boolean {
+  if (shopPlan?.partnerDevelopment) return true;
+  return env.BILLING_TEST === "true" || (env.NODE_ENV !== "production" && env.BILLING_TEST !== "false");
+}
+
+/**
+ * The verb on the button that moves a store to its tier. A store's tier follows its
+ * Shopify plan, so it can be cheaper than the plan it pays for now (after moving to a
+ * smaller Shopify plan): that is a switch, not an upgrade (requirement 1.2.3).
+ */
+export function planChangeVerb(current: PlanKey, target: TierKey): "Upgrade" | "Switch" {
+  const price = (k: PlanKey) => (k === "free" ? 0 : TIERS[k].priceCents);
+  return price(target) > price(current) ? "Upgrade" : "Switch";
+}
+
 export function planForSubscriptionName(name: string | null | undefined): PlanKey {
   return TIER_KEYS.find((k) => TIERS[k].name === name) ?? "free";
 }

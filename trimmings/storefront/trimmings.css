@@ -12,6 +12,7 @@
 .trimmings__title:hover{text-decoration:underline}
 .trimmings__price{font-size:.9em;margin:0}
 .trimmings__was{margin-right:2px}
+.trimmings__error{font-size:.85em;font-weight:700;margin:2px 0 0}
 .trimmings__label{display:block;font-size:.8em;margin-top:2px}
 .trimmings__variant{font:inherit;font-size:.85em;max-width:100%;min-height:32px;padding:2px 6px;color:inherit;background:transparent;border:1px solid currentColor;border-radius:4px}
 .trimmings__add{font:inherit;font-size:.9em;cursor:pointer;min-height:44px;min-width:44px;padding:8px 14px;border-radius:6px;border:1px solid currentColor;background:transparent;color:inherit;white-space:nowrap}

@@ -233,7 +233,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,963 bytes).
+  (9,991 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
@@ -303,6 +303,10 @@ written in the PR.
     region's content with a new node in one step, once the page has stopped changing
     (`sayWhenStill()`). NVDA on Horizon ignored a `role="status"` paragraph that was
     emptied and refilled a moment later, and it drops speech whenever focus moves.
+    Afterwards the region is emptied, or NVDA re-reads the old message when the
+    shopper comes back into the drawer.
+  - Storefront failures are also shown in words under the product (`oops()`), so
+    they don't rely on a screen reader.
   - Admin: a hidden `aria-live` paragraph.
   - Form errors: an error summary that takes focus, with a "Go to step" button for
     errors on other steps (`app.setup.tsx`), and Polaris `error=` on the field.
@@ -466,7 +470,7 @@ written in the PR.
 ## 9. Performance
 
 - **Storefront card:**
-  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.1 KB CSS
+  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.2 KB CSS
     minified (`extensions/trimmings-cart/assets/`), so any addition must pay for itself
     or remove something.
   - No network calls to us, no dependencies, no layout thrash on open.
@@ -539,8 +543,6 @@ own PR, then delete the line here.
   which disappears in forced-colors mode.
 - `app/routes/app._index.tsx:330`, `:536`: elements that are both focus targets
   (`tabIndex={-1}`) and `aria-live` regions.
-- `storefront/trimmings.js` `add()` (its `fail`): a failed add is only announced,
-  with no visible message.
 - Best-effort catches that hide every failure from Sentry, real outages included:
   the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
   published-theme query in the `app.setup.tsx` loader (these two also swallow

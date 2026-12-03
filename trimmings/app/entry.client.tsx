@@ -10,7 +10,9 @@ import { sharedOptions } from "./lib/sentry-scrub";
 type SentryModule = typeof import("./lib/sentry.client");
 let sentry: SentryModule | undefined;
 
-const dsn = document.querySelector<HTMLMetaElement>('meta[name="sentry-dsn"]')?.content;
+const dsn = document.querySelector<HTMLMetaElement>(
+  'meta[name="sentry-dsn"]',
+)?.content;
 if (dsn) {
   import("./lib/sentry.client")
     .then((S) => {
@@ -20,7 +22,8 @@ if (dsn) {
     .catch(() => undefined); // e.g. blocked by an ad blocker: run without it
 }
 
-const onError: ClientOnErrorFunction = (error, info) => sentry?.sentryOnError(error, info);
+const onError: ClientOnErrorFunction = (error, info) =>
+  sentry?.sentryOnError(error, info);
 
 startTransition(() => {
   hydrateRoot(

@@ -1,4 +1,11 @@
-import { Links, Meta, Outlet, Scripts, ScrollRestoration, useLoaderData } from "react-router";
+import {
+  Links,
+  Meta,
+  Outlet,
+  Scripts,
+  ScrollRestoration,
+  useLoaderData,
+} from "react-router";
 
 // The Sentry DSN is public by design (it can only send events); app/entry.client.tsx
 // reads it from the meta tag below. Unset locally, so dev sends nothing.

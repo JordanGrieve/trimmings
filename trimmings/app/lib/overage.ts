@@ -8,12 +8,22 @@
 //   3. mark it sent. A lost response leaves it pending and the job retries.
 // Refunds after a charge don't refund it (the Billing API can't); the terms say so.
 import type { Tx } from "../db.server";
-import { FREE_ORDER_LIMIT, PAYG, TIER_KEYS, monthBounds, overageFeeCents, toUsdCents } from "./pricing.ts";
+import {
+  FREE_ORDER_LIMIT,
+  PAYG,
+  TIER_KEYS,
+  monthBounds,
+  overageFeeCents,
+  toUsdCents,
+} from "./pricing.ts";
 import { localDateKey } from "./stats.ts";
 
 export interface OverageDeps {
   run: <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
-  graphql: (query: string, opts?: { variables?: Record<string, unknown> }) => Promise<Response>;
+  graphql: (
+    query: string,
+    opts?: { variables?: Record<string, unknown> },
+  ) => Promise<Response>;
   usdPerUnit: (currency: string) => Promise<number>;
 }
 
@@ -30,7 +40,8 @@ export type OverageResult =
 const key = (shopId: bigint, orderId: bigint) => `trm:${shopId}:o:${orderId}`;
 
 const digitsOf = (currency: string) =>
-  new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits ?? 2;
+  new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions()
+    .maximumFractionDigits ?? 2;
 
 /**
  * What's left to charge this 30-day billing period, in cents: under the smaller of
@@ -39,27 +50,49 @@ const digitsOf = (currency: string) =>
  * balanceUsed is what's been charged this period; it resets with the period.
  * Throws if Shopify won't say, so the job retries rather than charging blind.
  */
-async function capLeftCents(graphql: OverageDeps["graphql"], lineItemId: string): Promise<bigint> {
-  const res = await graphql(
-    `#graphql
+async function capLeftCents(
+  graphql: OverageDeps["graphql"],
+  lineItemId: string,
+): Promise<bigint> {
+  const res = await graphql(`
+    #graphql
     query TrimmingsCapLeft {
       currentAppInstallation {
         activeSubscriptions {
           name
           lineItems {
             id
-            plan { pricingDetails { ... on AppUsagePricing { balanceUsed { amount } cappedAmount { amount } } } }
+            plan {
+              pricingDetails {
+                ... on AppUsagePricing {
+                  balanceUsed {
+                    amount
+                  }
+                  cappedAmount {
+                    amount
+                  }
+                }
+              }
+            }
           }
         }
       }
-    }`,
-  );
+    }
+  `);
   const json = (await res.json()) as {
     data?: {
       currentAppInstallation: {
         activeSubscriptions: {
           name: string;
-          lineItems: { id: string; plan: { pricingDetails: { balanceUsed?: { amount: string }; cappedAmount?: { amount: string } } } }[];
+          lineItems: {
+            id: string;
+            plan: {
+              pricingDetails: {
+                balanceUsed?: { amount: string };
+                cappedAmount?: { amount: string };
+              };
+            };
+          }[];
         }[];
       };
     };
@@ -67,9 +100,12 @@ async function capLeftCents(graphql: OverageDeps["graphql"], lineItemId: string)
   const sub = json.data?.currentAppInstallation.activeSubscriptions.find((s) =>
     s.lineItems.some((l) => l.id === lineItemId),
   );
-  const d = sub?.lineItems.find((l) => l.id === lineItemId)?.plan.pricingDetails;
+  const d = sub?.lineItems.find((l) => l.id === lineItemId)?.plan
+    .pricingDetails;
   if (!sub || !d?.cappedAmount || !d.balanceUsed) {
-    throw new Error(`pay-as-you-go: can't read the spending limit for ${lineItemId}`);
+    throw new Error(
+      `pay-as-you-go: can't read the spending limit for ${lineItemId}`,
+    );
   }
   const cents = (a: string) => BigInt(Math.round(Number(a) * 100));
   // Unknown name (shouldn't happen): the lowest cap, so we never overcharge.
@@ -93,11 +129,16 @@ export async function chargeOverage(
       where: { shopId },
       select: { plan: true, subscriptionLineItemId: true },
     });
-    const order = await tx.upsellOrder.findUnique({ where: { shopId_orderId: { shopId, orderId } } });
-    const existing = await tx.usageCharge.findUnique({ where: { idempotencyKey: key(shopId, orderId) } });
+    const order = await tx.upsellOrder.findUnique({
+      where: { shopId_orderId: { shopId, orderId } },
+    });
+    const existing = await tx.usageCharge.findUnique({
+      where: { idempotencyKey: key(shopId, orderId) },
+    });
     return { shop, order, existing };
   });
-  if (!ctx.shop || ctx.shop.plan !== "free" || !ctx.shop.subscriptionLineItemId) return "not-payg";
+  if (!ctx.shop || ctx.shop.plan !== "free" || !ctx.shop.subscriptionLineItemId)
+    return "not-payg";
   const lineId = ctx.shop.subscriptionLineItemId;
   if (ctx.existing && ctx.existing.status !== "pending") return "already";
   const order = ctx.order;
@@ -112,7 +153,10 @@ export async function chargeOverage(
         shopId,
         paidAt: { not: null },
         cancelledAt: null,
-        createdAt: { gte: new Date(order.createdAt.getTime() - 32 * 86_400_000), lte: order.createdAt },
+        createdAt: {
+          gte: new Date(order.createdAt.getTime() - 32 * 86_400_000),
+          lte: order.createdAt,
+        },
         NOT: { orderId },
       },
       select: { createdAt: true, orderId: true },
@@ -130,7 +174,11 @@ export async function chargeOverage(
     feeCents = ctx.existing.feeCents; // resend exactly what we decided before
   } else {
     const net = order.grossMinor - order.refundedMinor;
-    const usd = toUsdCents(net, digitsOf(order.currency), await deps.usdPerUnit(order.currency));
+    const usd = toUsdCents(
+      net,
+      digitsOf(order.currency),
+      await deps.usdPerUnit(order.currency),
+    );
     feeCents = overageFeeCents(usd);
     if (feeCents <= 0n) return "zero";
     const left = await capLeftCents(graphql, lineId);
@@ -152,34 +200,67 @@ export async function chargeOverage(
   }
 
   const res = await graphql(
-    `#graphql
-    mutation TrimmingsOverage($line: ID!, $price: MoneyInput!, $desc: String!, $key: String!) {
-      appUsageRecordCreate(subscriptionLineItemId: $line, price: $price, description: $desc, idempotencyKey: $key) {
-        appUsageRecord { id }
-        userErrors { message }
+    `
+      #graphql
+      mutation TrimmingsOverage(
+        $line: ID!
+        $price: MoneyInput!
+        $desc: String!
+        $key: String!
+      ) {
+        appUsageRecordCreate(
+          subscriptionLineItemId: $line
+          price: $price
+          description: $desc
+          idempotencyKey: $key
+        ) {
+          appUsageRecord {
+            id
+          }
+          userErrors {
+            message
+          }
+        }
       }
-    }`,
+    `,
     {
       variables: {
         line: lineId,
-        price: { amount: (Number(feeCents) / 100).toFixed(2), currencyCode: "USD" },
+        price: {
+          amount: (Number(feeCents) / 100).toFixed(2),
+          currencyCode: "USD",
+        },
         desc: `Trimmings: 2% of card sales on order ${order.orderName}`,
         key: key(shopId, orderId),
       },
     },
   );
   const json = (await res.json()) as {
-    data?: { appUsageRecordCreate: { appUsageRecord: { id: string } | null; userErrors: { message: string }[] } | null };
+    data?: {
+      appUsageRecordCreate: {
+        appUsageRecord: { id: string } | null;
+        userErrors: { message: string }[];
+      } | null;
+    };
   };
   const result = json.data?.appUsageRecordCreate;
   // No answer: leave it pending so the job retries with the same key.
-  if (!result) throw new Error(`overage charge for order ${orderId}: no response from Shopify`);
+  if (!result)
+    throw new Error(
+      `overage charge for order ${orderId}: no response from Shopify`,
+    );
 
   if (result.userErrors.length || !result.appUsageRecord) {
     await run((tx) =>
       tx.usageCharge.update({
         where: { idempotencyKey: key(shopId, orderId) },
-        data: { status: "failed", error: result.userErrors.map((e) => e.message).join("; ").slice(0, 500) },
+        data: {
+          status: "failed",
+          error: result.userErrors
+            .map((e) => e.message)
+            .join("; ")
+            .slice(0, 500),
+        },
       }),
     );
     return "failed";

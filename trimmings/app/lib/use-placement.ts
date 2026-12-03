@@ -15,7 +15,10 @@ export type Placement =
  * store's published theme? Read from App Bridge (no extra scopes). Checked again
  * whenever the merchant comes back to this tab, e.g. from the theme editor.
  */
-export function usePlacement(enabled = true): { placement: Placement; recheck: () => void } {
+export function usePlacement(enabled = true): {
+  placement: Placement;
+  recheck: () => void;
+} {
   const shopify = useAppBridge();
   const [placement, setPlacement] = useState<Placement>({ state: "checking" });
 
@@ -24,9 +27,17 @@ export function usePlacement(enabled = true): { placement: Placement; recheck: (
       const exts = await shopify.app.extensions();
       const acts = exts
         .filter((e) => e.type === "theme_app_extension")
-        .flatMap((e) => (e.activations ?? []) as { handle?: string; status?: string }[]);
-      const on = (h: string) => acts.some((a) => a.handle === h && a.status === "active");
-      setPlacement({ state: "ready", embed: on(EMBED_HANDLE), block: on(CART_BLOCK_HANDLE) });
+        .flatMap(
+          (e) =>
+            (e.activations ?? []) as { handle?: string; status?: string }[],
+        );
+      const on = (h: string) =>
+        acts.some((a) => a.handle === h && a.status === "active");
+      setPlacement({
+        state: "ready",
+        embed: on(EMBED_HANDLE),
+        block: on(CART_BLOCK_HANDLE),
+      });
     } catch {
       // Don't leave the merchant looking at "Checking…" forever.
       setPlacement({ state: "error" });

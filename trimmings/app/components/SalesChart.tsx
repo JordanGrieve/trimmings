@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { SeriesPoint } from "../lib/stats";
 
 // One series (sales from the card), so one colour and no legend: the heading names it.
@@ -43,7 +49,8 @@ function niceTicks(max: number): number[] {
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
   const ticks = [0];
-  while (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  while (ticks[ticks.length - 1] < max)
+    ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
 }
 
@@ -74,7 +81,10 @@ export function SalesChart({
   const slots = useRef<(HTMLButtonElement | null)[]>([]);
 
   const f = useMemo(() => {
-    const money = new Intl.NumberFormat(locale, { style: "currency", currency });
+    const money = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+    });
     const digits = money.resolvedOptions().maximumFractionDigits ?? 2;
     const compact = new Intl.NumberFormat(locale, {
       style: "currency",
@@ -95,9 +105,12 @@ export function SalesChart({
       money: (minor: string) => money.format(Number(minor) / 10 ** digits),
       tick: (major: number) => compact.format(major),
       label: (p: SeriesPoint) =>
-        bucket === "day" ? day.format(date(p.start)) : day.formatRange(date(p.start), date(p.end)),
+        bucket === "day"
+          ? day.format(date(p.start))
+          : day.formatRange(date(p.start), date(p.end)),
       short: (p: SeriesPoint) => day.format(date(p.start)),
-      orders: (n: number) => `${n.toLocaleString(locale)} ${orders.select(n) === "one" ? "order" : "orders"}`,
+      orders: (n: number) =>
+        `${n.toLocaleString(locale)} ${orders.select(n) === "one" ? "order" : "orders"}`,
     };
   }, [locale, currency, bucket, series.length]);
 
@@ -110,7 +123,12 @@ export function SalesChart({
   const labelled = (i: number) => (n - 1 - i) % every === 0;
 
   const move = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const keys: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n };
+    const keys: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      Home: -n,
+      End: n,
+    };
     if (!(e.key in keys)) return;
     e.preventDefault();
     const next = Math.min(n - 1, Math.max(0, focusIndex + keys[e.key]));
@@ -125,7 +143,11 @@ export function SalesChart({
     <div className="trm-chart">
       {/* Raw: React would HTML-escape quotes in style text on the server (hydration mismatch). */}
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <s-stack direction="inline" justifyContent="space-between" alignItems="center">
+      <s-stack
+        direction="inline"
+        justifyContent="space-between"
+        alignItems="center"
+      >
         <h3 className="trm-chart__title">{`Sales from the card, per ${unit}`}</h3>
         <s-button variant="tertiary" onClick={() => setAsTable((v) => !v)}>
           {asTable ? "Show as chart" : "Show as table"}
@@ -135,7 +157,9 @@ export function SalesChart({
       {asTable ? (
         <s-table>
           <s-table-header-row>
-            <s-table-header listSlot="primary">{bucket === "day" ? "Day" : "Week"}</s-table-header>
+            <s-table-header listSlot="primary">
+              {bucket === "day" ? "Day" : "Week"}
+            </s-table-header>
             <s-table-header format="currency">Sales</s-table-header>
             <s-table-header format="numeric">Orders</s-table-header>
           </s-table-header-row>
@@ -201,16 +225,22 @@ export function SalesChart({
                     onBlur={() => setActive(null)}
                   >
                     {values[i] > 0 && (
-                      <span className="trm-chart__bar" style={{ height: `max(${pct}%, 2px)` }} />
+                      <span
+                        className="trm-chart__bar"
+                        style={{ height: `max(${pct}%, 2px)` }}
+                      />
                     )}
                     {active === i && (
                       <span
                         className="trm-chart__tip"
                         aria-hidden="true"
                         // Just above the bar, but never above the plot (it would cover the heading).
-                        style={{ bottom: `min(calc(${pct}% + 8px), calc(100% - 48px))` }}
+                        style={{
+                          bottom: `min(calc(${pct}% + 8px), calc(100% - 48px))`,
+                        }}
                       >
-                        <strong>{f.money(p.salesMinor)}</strong> {f.label(p)} · {f.orders(p.orders)}
+                        <strong>{f.money(p.salesMinor)}</strong> {f.label(p)} ·{" "}
+                        {f.orders(p.orders)}
                       </span>
                     )}
                   </button>

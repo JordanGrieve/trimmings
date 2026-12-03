@@ -1,6 +1,10 @@
 import { withShop, type Tx } from "../db.server";
 import type { Admin } from "./shop.server";
-import { summariseOrder, type OrderSummary, type ShopifyOrder } from "../lib/order-summary";
+import {
+  summariseOrder,
+  type OrderSummary,
+  type ShopifyOrder,
+} from "../lib/order-summary";
 
 export { UPSELL_PROPERTY } from "../lib/order-summary";
 
@@ -66,13 +70,19 @@ export async function fetchOrderSummary(
   // An API error (e.g. ACCESS_DENIED without protected customer data access) must
   // fail the job, not look like "order not found", or the sale silently goes uncounted.
   if (!data?.order && errors) {
-    throw new Error(`fetchOrderSummary ${orderGid}: ${JSON.stringify(errors).slice(0, 500)}`);
+    throw new Error(
+      `fetchOrderSummary ${orderGid}: ${JSON.stringify(errors).slice(0, 500)}`,
+    );
   }
   return data?.order ? summariseOrder(data.order, offerId) : null;
 }
 
 /** Database part of a sync: upsert our record of the order's upsell lines. */
-export async function persistOrder(tx: Tx, shopId: bigint, summary: OrderSummary): Promise<void> {
+export async function persistOrder(
+  tx: Tx,
+  shopId: bigint,
+  summary: OrderSummary,
+): Promise<void> {
   const { orderId, isPaid, ...rest } = summary;
   const existing = await tx.upsellOrder.findUnique({
     where: { shopId_orderId: { shopId, orderId } },

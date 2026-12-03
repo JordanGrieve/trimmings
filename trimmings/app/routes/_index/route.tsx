@@ -44,14 +44,15 @@ export default function App() {
             colours, inside the cart drawer shoppers already use.
           </li>
           <li>
-            <strong>Numbers you can check.</strong> Counts only paid orders with a
-            product added from the card, takes refunds off, and links every sale
-            to its order.
+            <strong>Numbers you can check.</strong> Counts only paid orders with
+            a product added from the card, takes refunds off, and links every
+            sale to its order.
           </li>
           <li>
-            <strong>Simple pricing.</strong> Free for up to 20 orders a month with
-            a product from the card, then 2% of card sales if you choose to keep
-            going. Or unlimited from $9.99 a month, set by your Shopify plan.
+            <strong>Simple pricing.</strong> Free for up to 20 orders a month
+            with a product from the card, then 2% of card sales if you choose to
+            keep going. Or unlimited from $9.99 a month, set by your Shopify
+            plan.
           </li>
         </ul>
       </div>

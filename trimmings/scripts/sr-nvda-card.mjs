@@ -66,7 +66,8 @@ const STORE = "https://trimmings-test.myshopify.com";
 const STORE_PAGE = `${STORE}/?preview_theme_id=203783143798`;
 const STORE_DAWN_PAGE = `${STORE}/`; // the live theme, Dawn-based "test-data"
 const isStore = (kind) => kind === "store" || kind === "store-dawn";
-const storePage = (kind) => (kind === "store-dawn" ? STORE_DAWN_PAGE : STORE_PAGE);
+const storePage = (kind) =>
+  kind === "store-dawn" ? STORE_DAWN_PAGE : STORE_PAGE;
 
 if (process.platform !== "win32") {
   console.error("NVDA runs on Windows only.");
@@ -477,13 +478,13 @@ async function run(kind) {
     harnessFile = join(tmpdir(), `trimmings-sr-${kind}.html`);
     writeFileSync(harnessFile, page(kind));
   }
-  const first =
-    isStore(kind) ? `${STORE}/password` : pathToFileURL(harnessFile).href;
+  const first = isStore(kind)
+    ? `${STORE}/password`
+    : pathToFileURL(harnessFile).href;
   await startChrome(first);
   try {
     await loaded(first);
-    if (isStore(kind) && process.env.SR_CARD === "local")
-      await useLocalCard();
+    if (isStore(kind) && process.env.SR_CARD === "local") await useLocalCard();
     if (isStore(kind)) await openStore(kind);
     if (
       isStore(kind) &&
@@ -510,12 +511,12 @@ async function run(kind) {
         ? // Dawn's cart-drawer.js turns the header cart icon into the drawer's opener.
           "Promise.race([customElements.whenDefined('cart-drawer'),new Promise((_,j)=>setTimeout(()=>j(new Error('cart-drawer never defined')),15000))]).then(()=>{const b=document.querySelector('#cart-icon-bubble');if(!b)throw new Error('no #cart-icon-bubble on this theme');b.click();return true})"
         : kind === "store"
-        ? // Horizon opens the drawer from the header's Cart button (on:click="#cart-drawer/toggle"),
-          // and wires it up after load, so wait for its components first.
-          "Promise.race([customElements.whenDefined('cart-drawer-component'),new Promise((_,j)=>setTimeout(()=>j(new Error('cart-drawer-component never defined')),15000))]).then(()=>{const b=document.querySelector('[aria-controls=cart-drawer]');if(!b)throw new Error('no Cart button with aria-controls=cart-drawer on this theme');if(b.getAttribute('aria-expanded')!=='true')b.click();return true})"
-        : kind === "dialog"
-          ? "document.querySelector('dialog').open || document.querySelector('dialog').showModal(), document.querySelector('.close').focus(), true"
-          : "document.querySelector('.close').focus(), true";
+          ? // Horizon opens the drawer from the header's Cart button (on:click="#cart-drawer/toggle"),
+            // and wires it up after load, so wait for its components first.
+            "Promise.race([customElements.whenDefined('cart-drawer-component'),new Promise((_,j)=>setTimeout(()=>j(new Error('cart-drawer-component never defined')),15000))]).then(()=>{const b=document.querySelector('[aria-controls=cart-drawer]');if(!b)throw new Error('no Cart button with aria-controls=cart-drawer on this theme');if(b.getAttribute('aria-expanded')!=='true')b.click();return true})"
+          : kind === "dialog"
+            ? "document.querySelector('dialog').open || document.querySelector('dialog').showModal(), document.querySelector('.close').focus(), true"
+            : "document.querySelector('.close').focus(), true";
     let open;
     for (let i = 0; i < 3 && !(open && has(open, "dialog")); i++) {
       if (i) {
@@ -585,7 +586,10 @@ async function run(kind) {
           ))
         ) {
           extra++;
-          link = await step("Tab again (focus was outside the card)", key("Tab"));
+          link = await step(
+            "Tab again (focus was outside the card)",
+            key("Tab"),
+          );
         }
         expect(
           kind,

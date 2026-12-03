@@ -2,7 +2,12 @@ import prisma, { createPrismaClient } from "./db.server";
 import { sealStoredTokens } from "./lib/encrypted-session-storage";
 import { tokenKeyring } from "./shopify.server";
 import { reportError } from "./lib/monitoring.server";
-import { checkProductionEnv, ROLE_FACTS_SQL, roleProblem, type RoleFacts } from "./lib/startup-checks";
+import {
+  checkProductionEnv,
+  ROLE_FACTS_SQL,
+  roleProblem,
+  type RoleFacts,
+} from "./lib/startup-checks";
 
 /**
  * Fail fast on settings that would otherwise fail *open* without anyone noticing:
@@ -27,7 +32,8 @@ export async function startupChecks() {
   if (jobsUrl) {
     const jobsDb = createPrismaClient(jobsUrl);
     try {
-      const [jobsRole] = await jobsDb.$queryRawUnsafe<RoleFacts[]>(ROLE_FACTS_SQL);
+      const [jobsRole] =
+        await jobsDb.$queryRawUnsafe<RoleFacts[]>(ROLE_FACTS_SQL);
       const jobsProblem = roleProblem("jobs", jobsRole);
       if (jobsProblem) throw new Error(jobsProblem);
       jobsRoleName = jobsRole.name;
@@ -35,7 +41,9 @@ export async function startupChecks() {
       await jobsDb.$disconnect();
     }
   }
-  console.log(`[trimmings] database roles: app as ${appRole.name}, job queue as ${jobsRoleName}`);
+  console.log(
+    `[trimmings] database roles: app as ${appRole.name}, job queue as ${jobsRoleName}`,
+  );
 }
 
 /**

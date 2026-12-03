@@ -22,8 +22,9 @@ export default function Auth() {
       <s-page heading="Log in to Trimmings">
         <s-section>
           <s-paragraph>
-            Open Trimmings from your Shopify admin: go to Apps and choose Trimmings.
-            If it isn&apos;t installed yet, install it from the Shopify App Store.
+            Open Trimmings from your Shopify admin: go to Apps and choose
+            Trimmings. If it isn&apos;t installed yet, install it from the
+            Shopify App Store.
           </s-paragraph>
         </s-section>
       </s-page>

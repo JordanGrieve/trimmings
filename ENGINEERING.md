@@ -39,14 +39,14 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
 | Do | Command |
 |---|---|
 | Install | `npm ci` |
-| Everything | `npm run check` (typecheck → lint → tests incl. axe → build, ~25 s). CI also runs `prisma validate` and fails if `extensions/trimmings-cart/assets` differs from a fresh build. Without Chrome the axe tests **skip** locally: check the output says `# skipped 0` |
+| Everything | `npm run check` (format → typecheck → lint → tests incl. axe → build, ~25 s). CI also runs `prisma validate` and fails if `extensions/trimmings-cart/assets` differs from a fresh build. Without Chrome the axe tests **skip** locally: check the output says `# skipped 0` |
 | Types / lint | `npm run typecheck` / `npm run lint` |
 | All tests | `npm test` |
 | One test file | `node --test tests/pricing.test.ts` |
 | One test by name | `node --test --test-name-pattern="sealing moves tokens" tests/token-crypto.test.ts` (`npm test -- --test-name-pattern` does **not** filter) |
 | Storefront axe check | `npm run test:a11y` (needs Chrome; set `CHROME=/path` if not found) |
 | Coverage (ad hoc) | `node --test --experimental-test-coverage "tests/**/*.test.ts"` |
-| Formatting report | `npm run format:check` (not enforced yet: 58 files unformatted, see §12). Format new files with `npx prettier --write <file>` |
+| Formatting | `npm run format:check` (part of `npm run check`). Fix with `npx prettier --write .` |
 | Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs the local Postgres: `docker compose up -d --wait` (`compose.yaml`, `127.0.0.1:15432`) and its URLs from `.env.example` in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
 | Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; runs before each Railway deploy and in `npm run dev`) |
@@ -562,8 +562,6 @@ own PR, then delete the line here.
   runtime code connects with it. Fix: run migrations from a separate service or job
   that alone holds the owner URL.
 - Tooling:
-  - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
-    `format:check` to `npm run check`.
   - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
     once nothing asks for a vulnerable version:
     - `effect` 3.22.4: `@prisma/config` 7.10.1 still pins 3.20.0 (GHSA-7589-6fvf-x4pw,

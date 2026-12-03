@@ -27,8 +27,9 @@ rest of the repo is research and business material.
 
 **Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` and
 `trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
-(`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
-security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
+(`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 7 on Postgres with row-level
+security (RLS) (the app connects through `@prisma/adapter-pg`; the CLI reads
+`trimmings/prisma.config.ts`), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
 card. Production is served by `trimmings/server.mjs` (Express, as `react-router-serve`
 but with a path-only access log). Package manager: **npm** (`package-lock.json`).
 
@@ -553,15 +554,22 @@ own PR, then delete the line here.
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
   - No local dev database since Neon was deleted.
-  - Old major with open advisories, waiting on its own upgrade PR: Prisma 6
-    (`deepmerge-ts` high via `@prisma/config`, CLI only; fixed in Prisma 7; drop the
-    `effect` override in `package.json` with that move).
-  - Dev-only advisories under ESLint 10.14, waiting on the release-age rule (§8):
-    `cross-spawn` critical (ESLint still asks for `^7.0.6`; the only fixed versions,
-    7.1.x, came out on 2026-11-28, so from 2026-12-28 add a `cross-spawn` override or
-    take an ESLint release that requires the fix) and `minimatch` moderate (fixed in
-    11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so take ESLint ≥ 10.16 from
-    2026-12-27).
+  - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
+    once nothing asks for a vulnerable version:
+    - `effect` 3.22.4: `@prisma/config` 7.10.1 still pins 3.20.0 (GHSA-7589-6fvf-x4pw,
+      high, fixed in 3.22.1).
+    - `cross-spawn` 7.1.0: `@prisma/dev` → `foreground-child` brought the critical
+      GHSA-ghv9-86vm-4v8m (Windows only) into the production tree, so the oldest fix
+      (2026-11-28) was taken under the §8 exception on 2026-12-03. It covers ESLint's
+      copy too.
+  - Shopify's `@shopify/shopify-app-session-storage-prisma` (11.0.x) still declares
+    Prisma `^6.19` peers: `package.json` `overrides` let it accept Prisma 7, and
+    `schema.prisma` keeps the deprecated `prisma-client-js` generator, because the
+    package imports `Prisma` from `@prisma/client`. Move to the `prisma-client`
+    generator and drop the override once it supports Prisma 7.
+  - Dev-only advisory under ESLint 10.14, waiting on the release-age rule (§8):
+    `minimatch` moderate (fixed in 11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so
+    take ESLint ≥ 10.16 from 2026-12-27).
   - `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` don't
     support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
     (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop

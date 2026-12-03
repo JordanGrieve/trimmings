@@ -1,16 +1,30 @@
+import { PrismaPg } from "@prisma/adapter-pg";
 import { Prisma, PrismaClient } from "@prisma/client";
+
+/**
+ * A Prisma client for one database URL, through node-postgres (Prisma 7 has no
+ * built-in engine). node-postgres waits forever for a connection by default; 5 s is
+ * what Prisma 6 used, so a database outage fails requests and /healthz instead of
+ * hanging them.
+ */
+export function createPrismaClient(connectionString: string | undefined): PrismaClient {
+  return new PrismaClient({
+    adapter: new PrismaPg({ connectionString, connectionTimeoutMillis: 5_000 }),
+  });
+}
 
 declare global {
   var prismaGlobal: PrismaClient;
 }
 
+// The app's own role, app_rw (NOBYPASSRLS); startup.server.ts refuses anything else.
 if (process.env.NODE_ENV !== "production") {
   if (!global.prismaGlobal) {
-    global.prismaGlobal = new PrismaClient();
+    global.prismaGlobal = createPrismaClient(process.env.APP_DATABASE_URL);
   }
 }
 
-const prisma = global.prismaGlobal ?? new PrismaClient();
+const prisma = global.prismaGlobal ?? createPrismaClient(process.env.APP_DATABASE_URL);
 
 export default prisma;
 

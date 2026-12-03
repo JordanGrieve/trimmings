@@ -1,9 +1,10 @@
 // Live check against the configured database. Runs as the app's restricted
 // role (APP_DATABASE_URL), then cleans up. Usage: node --env-file=.env scripts/db-smoke.mjs
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import { PgBoss } from "pg-boss";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: process.env.APP_DATABASE_URL }) });
 const A = 990000000001n, B = 990000000002n;
 const ok = (cond, msg) => { if (!cond) throw new Error("FAIL: " + msg); console.log("  ✓", msg); };
 

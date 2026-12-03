@@ -20,7 +20,7 @@ Built on Shopify's React Router app template. Design and research live in the pa
 | Counting | `app/routes/webhooks.orders.tsx` | `orders/create`, `orders/paid` and `orders/cancelled`, filtered to `_upsell` orders, re-fetch the order and record net upsell sales. **Switched off in `shopify.app.toml` until Shopify grants protected customer data access**; until then the nightly reconcile job is the only counter. |
 | | `app/routes/webhooks.refunds.create.tsx` | Subtracts refunds. |
 | Dashboard | `app/routes/app._index.tsx` | Sales, % of orders, average, and recent orders linked into Shopify admin. |
-| Data | `prisma/` | Small Postgres database. Every tenant row has `shop_id`, protected by **row-level security**. `app/db.server.ts` → `withShop()` sets the shop per transaction. |
+| Data | `prisma/` | Small Postgres database. Every tenant row has `shop_id`, protected by **row-level security**. `app/db.server.ts` → `withShop()` sets the shop per transaction. Prisma 7: the app connects through `@prisma/adapter-pg` (`APP_DATABASE_URL`); the CLI reads its settings and the owner URL from `prisma.config.ts`. |
 | GDPR | `app/routes/webhooks.compliance.tsx` | We store no customer data. `shop/redact` deletes everything for the shop. |
 
 ## Run it locally
@@ -47,7 +47,7 @@ grant connect on database trimmings to app_rw, trimmings_jobs;
 
 `DATABASE_URL_UNPOOLED` is the owner, `APP_DATABASE_URL` is `app_rw`, `JOBS_DATABASE_URL` is `trimmings_jobs`. On Railway all three point at `trimmings-db.railway.internal`; the database has no public port.
 
-Then run `npm run migrate` (as the owner): `prisma migrate deploy` grants `app_rw` its tables, then `scripts/migrate-jobs.mjs` creates or upgrades pg-boss's `pgboss` schema and grants `trimmings_jobs` use of it (and nothing else) via `grant_jobs_role()`. It runs again before every deploy, so grants follow pg-boss upgrades. The app refuses to start if `trimmings_jobs` can bypass RLS or reach the app's tables, and pg-boss never migrates itself at runtime.
+Then run `npm run migrate` (as the owner): `prisma migrate deploy` (which takes `DATABASE_URL_UNPOOLED` from the environment, or from `.env` through `prisma.config.ts`, since Prisma 7 no longer reads `.env` itself) grants `app_rw` its tables, then `scripts/migrate-jobs.mjs` creates or upgrades pg-boss's `pgboss` schema and grants `trimmings_jobs` use of it (and nothing else) via `grant_jobs_role()`. It runs again before every deploy, so grants follow pg-boss upgrades. The app refuses to start if `trimmings_jobs` can bypass RLS or reach the app's tables, and pg-boss never migrates itself at runtime.
 
 ## Checks
 

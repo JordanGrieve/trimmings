@@ -7,6 +7,7 @@
 // Usage: node --env-file-if-exists=.env scripts/migrate-jobs.mjs
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 
 const owner = process.env.DATABASE_URL_UNPOOLED;
@@ -39,7 +40,9 @@ try {
 }
 
 // Again on every deploy, so tables added by a newer pg-boss are covered.
-const db = new PrismaClient({ datasourceUrl: owner });
+const db = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: owner, connectionTimeoutMillis: 5_000 }),
+});
 try {
   const [{ granted }] = await db.$queryRaw`select grant_jobs_role() as granted`;
   // GRANT on tables the owner doesn't own only warns, so check the result: a jobs role

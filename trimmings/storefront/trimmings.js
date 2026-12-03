@@ -92,6 +92,27 @@
     setTimeout(function () { r.textContent = msg; }, 50);
   }
 
+  /* Say it once the page is still. After an add, themes redraw the drawer and focus
+   * moves while they do, and screen readers drop pending speech on a focus change
+   * (Horizon redraws twice and NVDA never said "added", 2026-12-03). Themes differ,
+   * so rather than wait for one theme's event: wait until nothing in the page has
+   * changed and focus hasn't moved for 400 ms (at most 3 s). If focus is lost and we
+   * put it back after that (a late redraw), say it once more. */
+  var changedAt = 0, refocusedAt = 0; // set by the page watcher in start() and restoreFocus
+  function sayWhenStill(msg, where, host) {
+    var t0 = Date.now(), saidAt = 0, says = 0;
+    (function tick() {
+      var now = Date.now();
+      if ((!saidAt || refocusedAt > saidAt) && (now - Math.max(changedAt, t0) >= 400 || now - t0 >= 3000) && says++ < 2) {
+        // The card may have been rebuilt, or moved into another dialog: speak from where it is now.
+        var s = document.querySelector("[data-trimmings='" + where + "']");
+        announce(msg, (s && s.closest(MODAL)) || host);
+        saidAt = now + 60; // after announce's own 50 ms
+      }
+      if (now - t0 < 6000) setTimeout(tick, 100);
+    })();
+  }
+
   function vh(text) { return el("span", "trimmings-vh", text); }
 
   function drawerLimit() {
@@ -206,26 +227,27 @@
         getComputedStyle(section).visibility === "hidden") return;
     var btns = section.querySelectorAll(".trimmings__add");
     var target = btns[Math.min(Math.max(f.index, 0), btns.length - 1)] || section.querySelector(".trimmings__heading");
-    if (target) target.focus();
+    if (target) { target.focus(); refocusedAt = Date.now(); }
   }
 
   function add(variantId, btn, title) {
     btn.setAttribute("aria-disabled", "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
-    var host = btn.closest(MODAL); // captured now: the theme may re-render around the button
-    // Decide now, while the button is still in the page: the theme may re-render the
+    // Captured now, while the button is still in the page: the theme may re-render the
     // drawer (removing it) before the add resolves.
+    var host = btn.closest(MODAL);
+    var where = btn.closest("[data-trimmings]").getAttribute("data-trimmings");
     if (document.activeElement === btn || btn.contains(document.activeElement)) rememberFocus(btn);
     var ok = function () {
-      announce(title + " added to your cart.", host);
+      sayWhenStill(title + " added to your cart.", where, host);
       if (pendingFocus) pendingFocus.until = Date.now() + 2000;
       btn.removeAttribute("aria-disabled");
       btn.classList.remove("is-busy");
       refreshCart();
     };
     var fail = function () {
-      announce("Sorry, " + title + " could not be added. Please try again.", host);
+      sayWhenStill("Sorry, " + title + " could not be added. Please try again.", where, host);
       btn.removeAttribute("aria-disabled");
       btn.classList.remove("is-busy");
     };
@@ -425,12 +447,14 @@
       var after = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) || "null");
       sessionStorage.removeItem(AFTER_RELOAD);
       if (after) {
-        announce(after.msg);
+        sayWhenStill(after.msg, ""); // the drawer is closed after a reload: speak from the page
         if (after.focus) pendingFocus = { where: after.focus.where, index: after.focus.index, until: Date.now() + 8000 };
       }
     } catch (e) { /* ignore */ }
     refreshCart();
-    new MutationObserver(ensure).observe(document.body, { childList: true, subtree: true });
+    var touch = function () { changedAt = Date.now(); };
+    new MutationObserver(function () { touch(); ensure(); }).observe(document.body, { childList: true, subtree: true });
+    document.addEventListener("focusin", touch, true);
   }
   if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2000 });
   else setTimeout(start, 200);

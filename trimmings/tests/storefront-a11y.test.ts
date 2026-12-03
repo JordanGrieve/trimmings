@@ -79,7 +79,16 @@ const product = (
   })),
 });
 
-function page(style: string, buttonStyle: string, dark: boolean): string {
+/**
+ * `redrawAt`: like Horizon, the "theme" removes the card from its drawer at these
+ * times (ms) after an add, which drops keyboard focus until the card puts it back.
+ */
+function page(
+  style: string,
+  buttonStyle: string,
+  dark: boolean,
+  redrawAt: number[] = [],
+): string {
   const data = {
     config: {
       enabled: true,
@@ -110,7 +119,7 @@ function page(style: string, buttonStyle: string, dark: boolean): string {
 <main><h1>Shop</h1></main>
 <cart-drawer><div role="dialog" aria-modal="true" aria-labelledby="dh"><h2 id="dh">Your cart</h2><div class="drawer__footer"><button type="button">Check out</button></div></div></cart-drawer>
 <script type="application/json" id="trimmings-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
-<script>window.Shopify={actions:{updateCart:function(){return Promise.resolve({})}}};window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[]})}})};</script>
+<script>window.Shopify={actions:{updateCart:function(){${JSON.stringify(redrawAt)}.forEach(function(ms){setTimeout(function(){var s=document.querySelector('[data-trimmings]');if(s)s.remove();window.__redrawAt=performance.now()},ms)});return Promise.resolve({})}}};window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[]})}})};</script>
 <script>${script(read("storefront/trimmings.js"))}</script>
 <script>${script(read("node_modules/axe-core/axe.min.js"))}</script></body></html>`;
 }
@@ -350,4 +359,64 @@ for (const c of CASES) {
     );
     assert.match(said, /Canvas tote added to your cart/);
   });
+}
+
+// Themes redraw the drawer after an add, and focus moves while they do. Screen readers
+// drop pending speech on a focus change (NVDA on Horizon never said "added",
+// 2026-12-03), so the announcement must come after the last redraw and focus move.
+// A late redraw, after we've spoken, must be followed by saying it again.
+for (const redrawAt of [
+  [150, 300],
+  [150, 1500],
+]) {
+  test(
+    `add is announced after the theme redraws at ${redrawAt.join(", ")} ms`,
+    { timeout: 60_000 },
+    async (t) => {
+      if (!chromePath) {
+        assert.ok(!process.env.CI, "Chrome not found in CI");
+        t.skip("Chrome not found: set CHROME=/path/to/chrome");
+        return;
+      }
+      const file = join(dir, `redraw-${redrawAt.join("-")}.html`);
+      writeFileSync(file, page("row", "outline", false, redrawAt));
+      // A headless window never has focus, so focus events don't fire without this.
+      await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      const href = pathToFileURL(file).href;
+      await send("Page.navigate", { url: href });
+      assert.ok(
+        await waitFor<boolean>(
+          `location.href === ${JSON.stringify(href)} && !!document.querySelector('[data-trimmings] .trimmings__add')`,
+        ),
+        "card rendered",
+      );
+      // Record each time the region starts saying something, and every focus move.
+      await evaluate(`(()=>{
+      window.__said=[];window.__focusAt=0;
+      document.addEventListener('focusin',()=>{window.__focusAt=performance.now()},true);
+      let was='';new MutationObserver(()=>{const r=document.querySelector('[aria-modal=true] [role=status]');const now=r?r.textContent:'';if(now&&now!==was)__said.push(performance.now());was=now}).observe(document.body,{childList:true,subtree:true,characterData:true});
+      const b=document.querySelector('[data-trimmings] .trimmings__add');b.focus();b.click();
+    })()`);
+      const last = Math.max(...redrawAt);
+      await sleep(last + 2500);
+      const r = await evaluate<{
+        said: number[];
+        focusAt: number;
+        redrawAt: number;
+        text: string;
+        focused: string;
+      }>(
+        `({said:__said,focusAt:__focusAt,redrawAt:window.__redrawAt||0,text:document.querySelector('[aria-modal=true] [role=status]').textContent,focused:document.activeElement.className})`,
+      );
+      assert.match(r.text, /Canvas tote added to your cart/);
+      assert.ok(r.redrawAt > 0, "the theme redrew the drawer");
+      assert.ok(r.focusAt > 0, "focus events fired");
+      assert.match(r.focused, /trimmings__add/, "focus is back on the card");
+      const lastSaid = Math.max(...r.said);
+      assert.ok(
+        lastSaid > r.redrawAt && lastSaid > r.focusAt,
+        `last said at ${Math.round(lastSaid)} ms, but the theme redrew at ${Math.round(r.redrawAt)} ms and focus moved at ${Math.round(r.focusAt)} ms`,
+      );
+    },
+  );
 }

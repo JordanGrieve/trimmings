@@ -17,4 +17,5 @@ EXPOSE 3000
 # (`npm run migrate` in .railway/railway.ts preDeployCommand; locally: `npm run setup`).
 # The app connects as app_rw, its job queue as trimmings_jobs.
 # --import loads Sentry before the app, so startup crashes are reported (instrument.server.mjs).
-CMD ["node", "--import", "./instrument.server.mjs", "node_modules/@react-router/serve/bin.js", "./build/server/index.js"]
+# server.mjs is the HTTP server; its access log never prints query strings.
+CMD ["node", "--import", "./instrument.server.mjs", "server.mjs", "./build/server/index.js"]

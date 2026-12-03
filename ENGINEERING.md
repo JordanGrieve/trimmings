@@ -29,7 +29,8 @@ rest of the repo is research and business material.
 `trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
 security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
-card. Package manager: **npm** (`package-lock.json`).
+card. Production is served by `trimmings/server.mjs` (Express, as `react-router-serve`
+but with a path-only access log). Package manager: **npm** (`package-lock.json`).
 
 **Commands** (all from `trimmings/`):
 
@@ -418,6 +419,8 @@ written in the PR.
   fields. Sentry events pass through `app/lib/sentry-scrub.ts`. Log errors with
   `reportError` (it prints only the scrubbed stack, `formatErrorForLog`), never
   `console.error(err)`. If you add a new data source, extend the scrubber and its test.
+  The access log (`server.mjs`) prints method, path, status and time, never the query
+  string, where Shopify puts `id_token`, `hmac` and `session` (`app/lib/request-log.ts`).
 - **Input at the boundaries:**
   - Admin form input is parsed with allow-lists (`validateConfig` in
     `app/lib/upsell-config.ts`, `intent` checks).

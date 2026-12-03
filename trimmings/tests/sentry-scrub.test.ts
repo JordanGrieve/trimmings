@@ -38,6 +38,7 @@ test("stripQuery drops id_token, hmac and fragments", () => {
 test("scrubEvent keeps the error and route, drops request data, user, extras and locals", () => {
   const event: any = {
     message: `failed with shpat_0123456789abcdef0123`,
+    transaction: `GET /app/${JWT}?id_token=${JWT}&hmac=abc`,
     request: {
       method: "POST",
       url: `https://app.example/webhooks/orders?hmac=abc`,
@@ -53,6 +54,7 @@ test("scrubEvent keeps the error and route, drops request data, user, extras and
   };
   const out: any = scrubEvent(event);
   assert.deepEqual(out.request, { method: "POST", url: "https://app.example/webhooks/orders" });
+  assert.equal(out.transaction, "GET /app/[Filtered]");
   assert.equal(out.user, undefined);
   assert.equal(out.extra, undefined);
   assert.equal(out.message, "failed with [Filtered]");

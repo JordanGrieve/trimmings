@@ -74,10 +74,11 @@ CI runs the same command on pull requests into `main` and on every push to `stag
   - The code is in `app/lib/pricing.ts`, `app/lib/overage.ts` and `app/models/billing.server.ts`.
 - **Accessibility:** the storefront card meets WCAG 2.2 AA in Horizon's cart drawer on desktop and phones (320 to 430 px wide), including the option picker, 44 px targets and announcements inside the drawer's dialog.
 - **Error monitoring** with Sentry (project `trimmings`, EU region), on when `SENTRY_DSN` is set:
-  - Server: errors in loaders, actions and rendering, failed background jobs (each retry, grouped into one issue), startup failures, and the token sealing pass. `instrument.server.mjs` loads first (Dockerfile `--import`).
+  - Server: errors in loaders, actions and rendering, failed background jobs (each retry, grouped into one issue), startup failures, and the token sealing pass. `instrument.server.mjs` loads first (Dockerfile `--import`), before `server.mjs`, the HTTP server.
   - Admin: browser errors, with the SDK loaded after the page is interactive.
   - Never sent: request bodies, headers, cookies, query strings, user data, local variables, or anything that looks like a token (`app/lib/sentry-scrub.ts`, tested). Events are tagged with the shop's myshopify domain.
   - Alerts: email on every new, regressed or returning production issue, plus Sentry's default high-priority alert.
+- **Request logs** show method, path, status, size and time, never the query string, which carries Shopify's session token and HMAC (`server.mjs`, `app/lib/request-log.ts`).
 - **CI** on every push and pull request: `.github/workflows/trimmings-ci.yml`.
 
 ## Verified

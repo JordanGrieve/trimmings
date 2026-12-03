@@ -62,7 +62,7 @@ async function start(): Promise<PgBoss> {
   boss.on("error", (err) => reportError(err, "job queue"));
   await boss.start();
   // On deploy/restart (SIGTERM), let running jobs finish (e.g. a usage charge mid-
-  // flight) instead of being cut off. react-router-serve closes the HTTP server on
+  // flight) instead of being cut off. server.mjs closes the HTTP server on
   // the same signals; once pg-boss stops, the process exits by itself.
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {

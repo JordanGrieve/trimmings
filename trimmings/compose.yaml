@@ -1,0 +1,29 @@
+# Local Postgres for development only (README → Run it locally), set up like
+# production: database `trimmings`, roles trimmings_owner, app_rw and trimmings_jobs
+# from db/roles.sql. Production is Railway's private-network database, which has no
+# public port; nothing here points at it.
+#   docker compose up -d --wait   # start (creates the roles on first run)
+#   docker compose down           # stop; add -v to delete the data too
+name: trimmings-local
+services:
+  db:
+    image: postgres:18
+    environment:
+      # The container's own superuser, for psql by hand. The app never uses it.
+      POSTGRES_PASSWORD: local-only-admin
+    ports:
+      # This machine only, and not 5432, so it can't clash with a Postgres already there.
+      - "127.0.0.1:15432:5432"
+    volumes:
+      - ./db/local-init.sql:/docker-entrypoint-initdb.d/local-init.sql:ro
+      - ./db/roles.sql:/trimmings/roles.sql:ro
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      # Over TCP: during first-run setup the server listens only on its socket, so this
+      # stays unhealthy until the roles exist and the real server is up.
+      test: pg_isready -h 127.0.0.1 -U postgres -d trimmings
+      interval: 2s
+      timeout: 5s
+      retries: 30
+volumes:
+  pgdata:

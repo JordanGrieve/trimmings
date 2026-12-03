@@ -25,24 +25,22 @@ Built on Shopify's React Router app template. Design and research live in the pa
 
 ## Run it locally
 
-You need Node 22.18+ (`.nvmrc`), a Shopify Partner account and a development store, and a Postgres database. Production runs on Railway Postgres (`trimmings-db`, private network only); locally, use any Postgres 15+ (a local install or a free hosted one), never the production database.
+You need Node 22.18+ (`.nvmrc`), a Shopify Partner account and a development store, and Docker (for the local Postgres). Never point local work at the production database.
 
 ```bash
 npm install
-# .env: DATABASE_URL_UNPOOLED (owner), APP_DATABASE_URL (app_rw), JOBS_DATABASE_URL (trimmings_jobs); see Database roles below
+docker compose up -d --wait       # local Postgres 18 on 127.0.0.1:15432, roles as in production
+cp .env.example .env              # first time only; its database URLs match the local Postgres
 npm run config:link               # creates/links the app in your Partner account
 npm run dev                       # runs migrations, starts the tunnel, installs on your dev store
 ```
 
-**Database roles:** create the roles once, as an admin, **using SQL** (some hosts' console-created roles can bypass RLS). Production uses a non-superuser owner for migrations only, `app_rw` for the app, and `trimmings_jobs` for the job queue (pg-boss):
+**Local database:** `compose.yaml` runs Postgres 18 in Docker, listening on `127.0.0.1:15432` only (not 5432, so it can't clash with a Postgres already installed). On first start it creates the database `trimmings` (`C.UTF-8`) and the three roles from `db/roles.sql`, with the local-only passwords in `db/local-init.sql`. `.env.example` has the matching `DATABASE_URL_UNPOOLED`, `APP_DATABASE_URL` and `JOBS_DATABASE_URL`: copy those three into an existing `.env`. Data lives in the `trimmings-local_pgdata` volume. `docker compose down` stops it; `docker compose down -v` also deletes the data, so the next start creates the roles afresh. `node --env-file=.env scripts/db-smoke.mjs` checks row-level security and the job queue against it. Any other Postgres 15+ works too, if you create the roles as below.
 
-```sql
-create role trimmings_owner login password '…' nosuperuser nobypassrls;
-create role app_rw login password '…' nosuperuser nobypassrls;
-create role trimmings_jobs login password '…' nosuperuser nobypassrls;
-create database trimmings owner trimmings_owner template template0 locale 'C.UTF-8';
-revoke all on database trimmings from public;
-grant connect on database trimmings to app_rw, trimmings_jobs;
+**Database roles:** the database and its roles are created once, as an admin, **using SQL** (some hosts' console-created roles can bypass RLS), from `db/roles.sql`, the one copy of that SQL. Production uses a non-superuser owner for migrations only, `app_rw` for the app, and `trimmings_jobs` for the job queue (pg-boss), all NOSUPERUSER NOBYPASSRLS. Passwords go in as psql variables, so none lives in git:
+
+```bash
+psql "<admin connection>" -v ON_ERROR_STOP=1 -v owner_password=… -v app_password=… -v jobs_password=… -f db/roles.sql
 ```
 
 `DATABASE_URL_UNPOOLED` is the owner, `APP_DATABASE_URL` is `app_rw`, `JOBS_DATABASE_URL` is `trimmings_jobs`. On Railway all three point at `trimmings-db.railway.internal`; the database has no public port.

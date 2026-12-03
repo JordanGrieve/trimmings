@@ -564,11 +564,6 @@ own PR, then delete the line here.
     support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
     (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop
     both once each plugin declares ESLint 10 support.
-  - `eslint.config.js` turns `no-useless-assignment` off for
-    `app/models/stats.server.ts` and `app/routes/app.setup.tsx` (a dead `= null` /
-    `= false` initialiser each). Delete the initialisers, then the override. `npm run
-    lint` also warns about two `eslint-disable` comments that no longer suppress
-    anything, in `app/routes/app.tsx` and `app/routes/app.setup.tsx`: delete them.
 
 ## 13. Resilience: what survives a failure
 

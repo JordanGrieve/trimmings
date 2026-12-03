@@ -101,14 +101,6 @@ export default [
     rules: { "no-unused-vars": ["error", { caughtErrors: "none" }] },
   },
 
-  // no-useless-assignment is new in ESLint 9's recommended set. These two dead
-  // initialisers (`= null`, `= false`) are harmless and the files are being changed
-  // in other PRs: delete the initialisers there, then this override.
-  {
-    files: ["app/models/stats.server.ts", "app/routes/app.setup.tsx"],
-    rules: { "no-useless-assignment": "off" },
-  },
-
   // Node
   {
     files: [

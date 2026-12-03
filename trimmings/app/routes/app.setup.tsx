@@ -115,7 +115,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Two tries: Shopify's compare-and-set refuses the write if the config changed
   // after ensureShop read it. If only `enabled` changed (Home's pause/resume, the
   // Free plan limit), the second read passes checkBase and the save goes through.
-  let overLimit = false;
+  let overLimit: boolean;
   for (let attempt = 1; ; attempt++) {
     const ctx = await ensureShop(admin);
     if (checkBase(base, ctx.config, config) === "conflict") {
@@ -463,7 +463,6 @@ export default function Setup() {
     // Polaris's page layout and can't take focus in the same tick.
     const id = requestAnimationFrame(() => errorSummary.current?.focus());
     return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, shopify]);
 
   const { placement } = usePlacement(step === 3);

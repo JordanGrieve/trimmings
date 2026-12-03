@@ -21,6 +21,7 @@ rest of the repo is research and business material.
 | `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`) |
 | `trimmings/extensions/trimmings-cart/` | Theme app extension: Liquid blocks + **generated** `assets/` (never edit by hand) |
 | `trimmings/prisma/` | Schema and SQL migrations (row-level security lives in the SQL) |
+| `trimmings/db/`, `trimmings/compose.yaml` | Database roles SQL (production and local) and the local dev Postgres (Docker) |
 | `trimmings/tests/` | `node:test` tests |
 | `trimmings/.railway/railway.ts` | Railway infrastructure as code |
 | `docs/`, `reports/`, `research_notes/`, `models/` | Design, research, financial models. Not shipped |
@@ -46,7 +47,7 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
 | Storefront axe check | `npm run test:a11y` (needs Chrome; set `CHROME=/path` if not found) |
 | Coverage (ad hoc) | `node --test --experimental-test-coverage "tests/**/*.test.ts"` |
 | Formatting report | `npm run format:check` (not enforced yet: 58 files unformatted, see §12). Format new files with `npx prettier --write <file>` |
-| Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs a local Postgres in `.env`, see `trimmings/README.md`) |
+| Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs the local Postgres: `docker compose up -d --wait` (`compose.yaml`, `127.0.0.1:15432`) and its URLs from `.env.example` in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
 | Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; runs before each Railway deploy and in `npm run dev`) |
 
@@ -397,8 +398,8 @@ written in the PR.
 - **Not covered by automated tests yet:** routes, `app/models/*`, jobs, webhooks,
   and the card's behaviour on real themes. These need the real app: run `npm run dev`
   against `trimmings-test` and exercise them, and say in the PR what you did. (That
-  needs a local Postgres; none is set up right now, see §12. If you can't run it,
-  say so in the PR.) When you change one of them, move its logic into `app/lib` and
+  needs the local Postgres from `compose.yaml`, see `trimmings/README.md`. If you
+  can't run it, say so in the PR.) When you change one of them, move its logic into `app/lib` and
   test it there.
 - **UI in a browser:**
   - Admin: the dev store's admin with the `run` or `agent-browser` skill.
@@ -441,7 +442,8 @@ written in the PR.
   - Every `app.*` loader and action calls `authenticate.admin(request)`.
   - Every `webhooks.*` route calls `authenticate.webhook(request)`.
   - Public routes (`healthz`, `_index`) return no shop data.
-- **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in `trimmings/README.md`):
+- **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in
+  `trimmings/db/roles.sql`, the only copy; `compose.yaml` runs it for the local database):
   - `trimmings_owner` (`DATABASE_URL_UNPOOLED`) owns everything and runs only the
     deploy-time migrations (`npm run migrate`: Prisma, then `scripts/migrate-jobs.mjs`
     for pg-boss's schema, grants and index rebuilds). The running app never uses it.
@@ -553,7 +555,6 @@ own PR, then delete the line here.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
-  - No local dev database since Neon was deleted.
   - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
     once nothing asks for a vulnerable version:
     - `effect` 3.22.4: `@prisma/config` 7.10.1 still pins 3.20.0 (GHSA-7589-6fvf-x4pw,

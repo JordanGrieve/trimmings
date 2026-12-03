@@ -30,7 +30,10 @@ Two separate things get released. Work out which changed:
 1. Merge feature PRs into `staging` (after `npm run check` locally and review).
 2. The push runs Trimmings CI, then the Deploy workflow deploys that commit to Railway
    `staging`. Watch: `gh run list --branch staging --limit 4`.
-3. If `extensions/`, `storefront/` or the toml changed:
+3. If `extensions/`, `storefront/` or the toml changed, release them from the merged
+   commit, not your working copy (`shopify app deploy` uploads local files):
+   `git fetch origin && git switch --detach origin/staging && git status --short` (must
+   be empty), then
    `cd trimmings && npm run build:storefront && npx shopify app deploy --config staging --allow-updates`.
 4. Test on staging (step 4 below, plus the change itself on `trimmings-test` with the
    "Trimmings Staging" app).
@@ -45,8 +48,9 @@ Two separate things get released. Work out which changed:
    risky areas). Merge with a merge commit.
 4. The merge runs CI on `main`, then Deploy to production. Watch it:
    `gh run list --branch main --limit 4`.
-5. Shopify, if extension/toml changed:
-   `npx shopify app deploy --config shopify.app.toml --allow-updates`.
+5. Shopify, if extension/toml changed, from a clean checkout of the merged `main`
+   commit (`git fetch origin && git switch --detach origin/main && git status --short`,
+   must be empty): `cd trimmings && npm run build:storefront && npx shopify app deploy --config shopify.app.toml --allow-updates`.
 6. If `.railway/railway.ts` changed: apply it now (next section).
 
 ## 3. Infrastructure config (`.railway/railway.ts`)

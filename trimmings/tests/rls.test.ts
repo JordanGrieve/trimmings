@@ -190,4 +190,11 @@ test("startup's role check accepts app_rw and trimmings_jobs and refuses the res
   await db.exec("create role jobs_without_grant nologin nosuperuser nobypassrls");
   assert.equal((await facts("jobs_without_grant")).uses_job_tables, false);
   assert.match(roleProblem("jobs", await facts("jobs_without_grant")) ?? "", /can't use pg-boss's tables/);
+  // Read-only on the job table is not enough: the queue must insert and update jobs.
+  // (has_table_privilege with a comma-separated list is true if ANY one is held.)
+  await db.exec("create role jobs_read_only nologin nosuperuser nobypassrls");
+  await db.exec("grant usage on schema pgboss to jobs_read_only");
+  await db.exec("grant select on pgboss.job to jobs_read_only");
+  assert.equal((await facts("jobs_read_only")).uses_job_tables, false);
+  assert.match(roleProblem("jobs", await facts("jobs_read_only")) ?? "", /can't use pg-boss's tables/);
 });

@@ -322,7 +322,10 @@ export function saveFailureMessage(
  * Router. Nothing is reported here: server errors were already reported by the
  * server, and a request that never got an answer is the merchant's connection.
  */
-export async function loadOrFallback<T>(load: () => Promise<T>, fallback: T): Promise<T> {
+export async function loadOrFallback<T>(
+  load: () => Promise<T>,
+  fallback: T,
+): Promise<T> {
   try {
     return await load();
   } catch (e) {

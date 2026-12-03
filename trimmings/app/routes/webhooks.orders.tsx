@@ -20,7 +20,8 @@ export function hasUpsellLine(payload: OrderPayload): boolean {
 // authenticate.webhook. Orders without a Trimmings line are acknowledged and
 // dropped here, before any database work (no server-side filter; see toml).
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { shop, topic, payload, webhookId } = await authenticate.webhook(request);
+  const { shop, topic, payload, webhookId } =
+    await authenticate.webhook(request);
   const order = payload as OrderPayload;
 
   if (!order.id || !order.admin_graphql_api_id || !hasUpsellLine(order)) {

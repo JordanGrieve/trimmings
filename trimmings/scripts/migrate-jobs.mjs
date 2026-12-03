@@ -41,7 +41,10 @@ try {
 
 // Again on every deploy, so tables added by a newer pg-boss are covered.
 const db = new PrismaClient({
-  adapter: new PrismaPg({ connectionString: owner, connectionTimeoutMillis: 5_000 }),
+  adapter: new PrismaPg({
+    connectionString: owner,
+    connectionTimeoutMillis: 5_000,
+  }),
 });
 try {
   const [{ granted }] = await db.$queryRaw`select grant_jobs_role() as granted`;

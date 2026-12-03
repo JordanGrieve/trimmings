@@ -9,9 +9,15 @@ import { reportError } from "../lib/monitoring.server";
 export const loader = async () => {
   try {
     await prisma.$queryRaw`select 1`;
-    return new Response("ok", { status: 200, headers: { "Cache-Control": "no-store" } });
+    return new Response("ok", {
+      status: 200,
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     reportError(err, "health check: database unreachable");
-    return new Response("database unreachable", { status: 503, headers: { "Cache-Control": "no-store" } });
+    return new Response("database unreachable", {
+      status: 503,
+      headers: { "Cache-Control": "no-store" },
+    });
   }
 };

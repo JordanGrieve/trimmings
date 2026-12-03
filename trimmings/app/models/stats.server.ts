@@ -26,9 +26,21 @@ export async function homeStats(
   const since = new Date(now.getTime() - (days * 2 + 1) * 86_400_000);
   const rows = await withShop(shopId, (tx) =>
     tx.upsellOrder.findMany({
-      where: { shopId, paidAt: { not: null }, cancelledAt: null, createdAt: { gte: since } },
+      where: {
+        shopId,
+        paidAt: { not: null },
+        cancelledAt: null,
+        createdAt: { gte: since },
+      },
       orderBy: { createdAt: "desc" },
-      select: { orderId: true, orderName: true, createdAt: true, grossMinor: true, refundedMinor: true, lines: true },
+      select: {
+        orderId: true,
+        orderName: true,
+        createdAt: true,
+        grossMinor: true,
+        refundedMinor: true,
+        lines: true,
+      },
     }),
   );
   const stats = buildStats(
@@ -46,12 +58,18 @@ export async function homeStats(
     const res = await admin.graphql(
       `#graphql
       query TrimmingsOrdersCount($q: String!) { ordersCount(query: $q, limit: null) { count } }`,
-      { variables: { q: `created_at:>='${stats.firstDay}' -status:cancelled` } },
+      {
+        variables: { q: `created_at:>='${stats.firstDay}' -status:cancelled` },
+      },
     );
-    const json = (await res.json()) as { data?: { ordersCount?: { count: number } | null } };
+    const json = (await res.json()) as {
+      data?: { ordersCount?: { count: number } | null };
+    };
     totalOrders = json.data?.ordersCount?.count ?? null;
   } catch (e) {
-    handleBestEffortError(e, "home stats: orders count", shop, { ordersAccessExpected: true });
+    handleBestEffortError(e, "home stats: orders count", shop, {
+      ordersAccessExpected: true,
+    });
   }
 
   return { ...stats, currency, totalOrders };

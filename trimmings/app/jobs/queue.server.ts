@@ -3,7 +3,11 @@ import { unauthenticated } from "../shopify.server";
 import { activeShops, withShop } from "../db.server";
 import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
 import { refreshProductList } from "../models/shop.server";
-import { chargeOrderOverage, enforceFreeLimit, syncSubscription } from "../models/billing.server";
+import {
+  chargeOrderOverage,
+  enforceFreeLimit,
+  syncSubscription,
+} from "../models/billing.server";
 import { reportError } from "../lib/monitoring.server";
 
 /**
@@ -28,8 +32,14 @@ export const Q = {
 // Usage billing's old schedules, removed on start so they stop firing.
 const RETIRED_SCHEDULES = ["report-usage-all", "fx-rates"];
 
-interface ShopJob { shop: string; shopId: string }
-interface OrderJob extends ShopJob { orderGid: string; webhookId?: string }
+interface ShopJob {
+  shop: string;
+  shopId: string;
+}
+interface OrderJob extends ShopJob {
+  orderGid: string;
+  webhookId?: string;
+}
 
 declare global {
   var trimmingsBoss: Promise<PgBoss> | undefined;
@@ -66,7 +76,9 @@ async function start(): Promise<PgBoss> {
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
       console.log(`[trimmings] ${signal}: stopping job queue`);
-      boss.stop({ graceful: true, timeout: 20_000 }).catch((err) => reportError(err, "job queue stop"));
+      boss
+        .stop({ graceful: true, timeout: 20_000 })
+        .catch((err) => reportError(err, "job queue stop"));
     });
   }
 
@@ -81,9 +93,21 @@ async function start(): Promise<PgBoss> {
 
   if (process.env.JOBS === "off") return boss; // producer only
 
-  await boss.work<OrderJob>(Q.order, { localConcurrency: 4 }, eachJob(processOrder));
-  await boss.work<ShopJob>(Q.refreshProducts, { localConcurrency: 2 }, eachJob(refreshProducts));
-  await boss.work<ShopJob>(Q.reconcile, { localConcurrency: 2 }, eachJob(reconcileOrders));
+  await boss.work<OrderJob>(
+    Q.order,
+    { localConcurrency: 4 },
+    eachJob(processOrder),
+  );
+  await boss.work<ShopJob>(
+    Q.refreshProducts,
+    { localConcurrency: 2 },
+    eachJob(refreshProducts),
+  );
+  await boss.work<ShopJob>(
+    Q.reconcile,
+    { localConcurrency: 2 },
+    eachJob(reconcileOrders),
+  );
   await boss.work(Q.refreshAll, () => fanOut(Q.refreshProducts));
   await boss.work(Q.reconcileAll, () => fanOut(Q.reconcile));
 
@@ -91,7 +115,10 @@ async function start(): Promise<PgBoss> {
   await boss.schedule(Q.refreshAll, "15 3 * * *");
   // RECONCILE_CRON: dev override (e.g. every 5 min) for when the orders webhooks are
   // off — see shopify.app.dev.toml. Production keeps the nightly run.
-  await boss.schedule(Q.reconcileAll, process.env.RECONCILE_CRON || "45 4 * * *");
+  await boss.schedule(
+    Q.reconcileAll,
+    process.env.RECONCILE_CRON || "45 4 * * *",
+  );
   for (const name of RETIRED_SCHEDULES) {
     await boss.unschedule(name).catch(() => undefined);
   }
@@ -108,7 +135,10 @@ function eachJob<T extends ShopJob>(fn: (data: T) => Promise<unknown>) {
       try {
         await fn(job.data);
       } catch (err) {
-        reportError(err, `job ${job.name}`, { shop: job.data.shop, tags: { queue: job.name } });
+        reportError(err, `job ${job.name}`, {
+          shop: job.data.shop,
+          tags: { queue: job.name },
+        });
         throw err;
       }
     }
@@ -120,7 +150,9 @@ function eachJob<T extends ShopJob>(fn: (data: T) => Promise<unknown>) {
 export async function enqueueOrder(data: OrderJob) {
   const boss = await getBoss();
   // One job per order at a time; a later webhook for the same order re-syncs anyway.
-  await boss.send(Q.order, data, { singletonKey: `${data.shopId}:${data.orderGid}` });
+  await boss.send(Q.order, data, {
+    singletonKey: `${data.shopId}:${data.orderGid}`,
+  });
 }
 
 export async function enqueueRefreshProducts(shop: string, shopId: bigint) {
@@ -164,7 +196,12 @@ async function processOrder({ shop, shopId, orderGid, webhookId }: OrderJob) {
   // Free plan: past the monthly limit, pay-as-you-go charges the order (once); then
   // the limit is applied (pause the card if pay-as-you-go is off).
   await applyLimit(admin, id, async (timeZone) => {
-    await chargeOrderOverage(admin, id, BigInt(orderGid.split("/").pop()!), timeZone);
+    await chargeOrderOverage(
+      admin,
+      id,
+      BigInt(orderGid.split("/").pop()!),
+      timeZone,
+    );
   });
 }
 
@@ -187,7 +224,12 @@ async function applyLimit(
     }`,
   );
   const { data } = (await res.json()) as {
-    data?: { shop: { ianaTimezone: string }; currentAppInstallation: { config: { jsonValue: { enabled?: boolean } } | null } };
+    data?: {
+      shop: { ianaTimezone: string };
+      currentAppInstallation: {
+        config: { jsonValue: { enabled?: boolean } } | null;
+      };
+    };
   };
   const config = data?.currentAppInstallation.config?.jsonValue;
   if (!config) return; // setup not finished
@@ -228,7 +270,10 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
     const json = (await res.json()) as {
       data?: {
         orders: {
-          nodes: { id: string; lineItems: { nodes: { customAttributes: { key: string }[] }[] } }[];
+          nodes: {
+            id: string;
+            lineItems: { nodes: { customAttributes: { key: string }[] }[] };
+          }[];
           pageInfo: { hasNextPage: boolean; endCursor: string | null };
         };
       };
@@ -238,7 +283,9 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
       // Throw, don't return quietly: e.g. ACCESS_DENIED when protected customer data
       // access is missing means sales go uncounted, and pg-boss should retry/record it.
       const errors = (json as { errors?: unknown }).errors;
-      throw new Error(`reconcile-orders: no orders data for ${shop}: ${JSON.stringify(errors ?? json).slice(0, 500)}`);
+      throw new Error(
+        `reconcile-orders: no orders data for ${shop}: ${JSON.stringify(errors ?? json).slice(0, 500)}`,
+      );
     }
 
     for (const o of orders.nodes) {

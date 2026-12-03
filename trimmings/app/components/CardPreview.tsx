@@ -9,18 +9,72 @@ import storefrontJs from "../../storefront/trimmings.js?raw";
 import storefrontCss from "../../storefront/trimmings.css?raw";
 
 const SAMPLE: PreviewProduct[] = [
-  { id: 1, title: "Canvas tote", url: "#", available: true, image: null, imageAlt: "", options: ["Title"], variants: [{ id: 11, title: "Default", available: true, price: "£22.00", compareAt: "£28.00" }] },
-  { id: 2, title: "Silk scarf", url: "#", available: true, image: null, imageAlt: "", options: ["Title"], variants: [{ id: 21, title: "Default", available: true, price: "£24.00", compareAt: null }] },
-  { id: 3, title: "Leather belt", url: "#", available: true, image: null, imageAlt: "", options: ["Size"], variants: [{ id: 31, title: "S", available: true, price: "£28.00", compareAt: null }, { id: 32, title: "M", available: true, price: "£28.00", compareAt: null }] },
+  {
+    id: 1,
+    title: "Canvas tote",
+    url: "#",
+    available: true,
+    image: null,
+    imageAlt: "",
+    options: ["Title"],
+    variants: [
+      {
+        id: 11,
+        title: "Default",
+        available: true,
+        price: "£22.00",
+        compareAt: "£28.00",
+      },
+    ],
+  },
+  {
+    id: 2,
+    title: "Silk scarf",
+    url: "#",
+    available: true,
+    image: null,
+    imageAlt: "",
+    options: ["Title"],
+    variants: [
+      {
+        id: 21,
+        title: "Default",
+        available: true,
+        price: "£24.00",
+        compareAt: null,
+      },
+    ],
+  },
+  {
+    id: 3,
+    title: "Leather belt",
+    url: "#",
+    available: true,
+    image: null,
+    imageAlt: "",
+    options: ["Size"],
+    variants: [
+      { id: 31, title: "S", available: true, price: "£28.00", compareAt: null },
+      { id: 32, title: "M", available: true, price: "£28.00", compareAt: null },
+    ],
+  },
 ];
 
 // `<` must never appear raw inside an inline <script> (closing-tag injection).
 const safeJson = (v: unknown) => JSON.stringify(v).replace(/</g, "\\u003c");
 
-function buildDoc(config: UpsellConfig, products: PreviewProduct[], device: "mobile" | "desktop") {
+function buildDoc(
+  config: UpsellConfig,
+  products: PreviewProduct[],
+  device: "mobile" | "desktop",
+) {
   const data = {
     // Always preview the drawer, whatever placement mode is chosen.
-    config: { ...config, enabled: true, drawer: { mode: "auto", selector: "" } },
+    config: {
+      ...config,
+      enabled: true,
+      drawer: { mode: "auto", selector: "" },
+    },
     template: "index",
     products: products.length ? products : SAMPLE,
   };
@@ -57,32 +111,52 @@ export function CardPreview({
   products: PreviewProduct[];
   device?: "mobile" | "desktop";
 }) {
-  const doc = useMemo(() => buildDoc(config, products, device), [config, products, device]);
-  const shown = (products.length ? products : SAMPLE).slice(0, config.style === "row" ? 3 : 2);
-  const styleName = config.style === "row" ? "compact row" : config.style === "carousel" ? "carousel" : "two-up grid";
+  const doc = useMemo(
+    () => buildDoc(config, products, device),
+    [config, products, device],
+  );
+  const shown = (products.length ? products : SAMPLE).slice(
+    0,
+    config.style === "row" ? 3 : 2,
+  );
+  const styleName =
+    config.style === "row"
+      ? "compact row"
+      : config.style === "carousel"
+        ? "carousel"
+        : "two-up grid";
   return (
     <>
       {/* The visual preview is decorative for assistive tech (and not focusable);
           this sentence says the same thing. */}
-      <p style={{ position: "absolute", width: 1, height: 1, overflow: "hidden", clip: "rect(0 0 0 0)", whiteSpace: "nowrap" }}>
+      <p
+        style={{
+          position: "absolute",
+          width: 1,
+          height: 1,
+          overflow: "hidden",
+          clip: "rect(0 0 0 0)",
+          whiteSpace: "nowrap",
+        }}
+      >
         {`Preview: a ${styleName} headed "${config.heading}" showing ${shown.map((p) => p.title).join(", ")}, each with a "${config.buttonText}" button${config.buttonStyle === "filled" ? " in your theme's colours" : ""}.`}
       </p>
       <iframe
-      aria-hidden="true"
-      tabIndex={-1}
-      title="Preview of the upsell in a cart drawer"
-      srcDoc={doc}
-      sandbox="allow-scripts"
-      style={{
-        width: device === "mobile" ? "min(320px, 100%)" : "100%",
-        height: 480,
-        border: "1px solid #e3e3e3",
-        borderRadius: 12,
-        display: "block",
-        margin: "0 auto",
-        background: "#fff",
-      }}
-    />
+        aria-hidden="true"
+        tabIndex={-1}
+        title="Preview of the upsell in a cart drawer"
+        srcDoc={doc}
+        sandbox="allow-scripts"
+        style={{
+          width: device === "mobile" ? "min(320px, 100%)" : "100%",
+          height: 480,
+          border: "1px solid #e3e3e3",
+          borderRadius: 12,
+          display: "block",
+          margin: "0 auto",
+          background: "#fff",
+        }}
+      />
     </>
   );
 }

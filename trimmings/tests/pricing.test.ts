@@ -15,14 +15,21 @@ import {
   tierForShopPlan,
 } from "../app/lib/pricing.ts";
 
-const plan = (publicDisplayName: string, shopifyPlus = false, partnerDevelopment = false) => ({
+const plan = (
+  publicDisplayName: string,
+  shopifyPlus = false,
+  partnerDevelopment = false,
+) => ({
   publicDisplayName,
   shopifyPlus,
   partnerDevelopment,
 });
 
 test("prices are $9.99 / $19.99 / $39.99", () => {
-  assert.deepEqual([TIERS.basic.priceCents, TIERS.grow.priceCents, TIERS.advanced.priceCents], [999, 1999, 3999]);
+  assert.deepEqual(
+    [TIERS.basic.priceCents, TIERS.grow.priceCents, TIERS.advanced.priceCents],
+    [999, 1999, 3999],
+  );
 });
 
 test("the paid tier follows the store's Shopify plan", () => {
@@ -42,7 +49,13 @@ test("the paid tier follows the store's Shopify plan", () => {
 test("development stores always get test charges, even when production says real ones", () => {
   const prodReal = { NODE_ENV: "production", BILLING_TEST: "false" };
   assert.equal(isTestCharge(prodReal, plan("Development", false, true)), true);
-  assert.equal(isTestCharge({ NODE_ENV: "production", BILLING_TEST: "true" }, plan("Development", false, true)), true);
+  assert.equal(
+    isTestCharge(
+      { NODE_ENV: "production", BILLING_TEST: "true" },
+      plan("Development", false, true),
+    ),
+    true,
+  );
 });
 
 test("other stores follow BILLING_TEST: a real store in production with false gets a real charge", () => {
@@ -52,11 +65,23 @@ test("other stores follow BILLING_TEST: a real store in production with false ge
   // The plan couldn't be read: the environment decides.
   assert.equal(isTestCharge(prodReal, null), false);
   assert.equal(isTestCharge(prodReal, undefined), false);
-  assert.equal(isTestCharge({ NODE_ENV: "production", BILLING_TEST: "true" }, plan("Basic")), true);
+  assert.equal(
+    isTestCharge(
+      { NODE_ENV: "production", BILLING_TEST: "true" },
+      plan("Basic"),
+    ),
+    true,
+  );
   // Outside production, test unless told otherwise.
   assert.equal(isTestCharge({ NODE_ENV: "development" }, plan("Basic")), true);
   assert.equal(isTestCharge({}, plan("Basic")), true);
-  assert.equal(isTestCharge({ NODE_ENV: "development", BILLING_TEST: "false" }, plan("Basic")), false);
+  assert.equal(
+    isTestCharge(
+      { NODE_ENV: "development", BILLING_TEST: "false" },
+      plan("Basic"),
+    ),
+    false,
+  );
 });
 
 test("moving to a cheaper tier is a switch, not an upgrade", () => {
@@ -75,32 +100,111 @@ test("subscription names map back to plans; anything else is Free", () => {
 });
 
 test("the Free limit pauses the card after the limit, only once, and never a merchant's pause", () => {
-  const free = { plan: "free" as const, payg: false, enabled: true, limitPaused: false };
-  assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }), null);
-  assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }), "pause");
-  assert.equal(limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT, enabled: false, limitPaused: true }), null);
+  const free = {
+    plan: "free" as const,
+    payg: false,
+    enabled: true,
+    limitPaused: false,
+  };
+  assert.equal(
+    limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }),
+    null,
+  );
+  assert.equal(
+    limitAction({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }),
+    "pause",
+  );
+  assert.equal(
+    limitAction({
+      ...free,
+      ordersThisMonth: FREE_ORDER_LIMIT,
+      enabled: false,
+      limitPaused: true,
+    }),
+    null,
+  );
   // The merchant paused it themselves: the limit leaves it alone.
-  assert.equal(limitAction({ ...free, ordersThisMonth: 50, enabled: false }), null);
+  assert.equal(
+    limitAction({ ...free, ordersThisMonth: 50, enabled: false }),
+    null,
+  );
 });
 
 test("a limit pause lifts on a new month or an upgrade", () => {
-  assert.equal(limitAction({ plan: "free", payg: false, ordersThisMonth: 0, enabled: false, limitPaused: true }), "resume");
-  assert.equal(limitAction({ plan: "grow", payg: false, ordersThisMonth: 99, enabled: false, limitPaused: true }), "resume");
-  assert.equal(limitAction({ plan: "grow", payg: false, ordersThisMonth: 99, enabled: true, limitPaused: false }), null);
+  assert.equal(
+    limitAction({
+      plan: "free",
+      payg: false,
+      ordersThisMonth: 0,
+      enabled: false,
+      limitPaused: true,
+    }),
+    "resume",
+  );
+  assert.equal(
+    limitAction({
+      plan: "grow",
+      payg: false,
+      ordersThisMonth: 99,
+      enabled: false,
+      limitPaused: true,
+    }),
+    "resume",
+  );
+  assert.equal(
+    limitAction({
+      plan: "grow",
+      payg: false,
+      ordersThisMonth: 99,
+      enabled: true,
+      limitPaused: false,
+    }),
+    null,
+  );
 });
 
 test("with pay-as-you-go on, the Free limit never pauses the card, and lifts an earlier pause", () => {
-  assert.equal(limitAction({ plan: "free", payg: true, ordersThisMonth: 500, enabled: true, limitPaused: false }), null);
-  assert.equal(limitAction({ plan: "free", payg: true, ordersThisMonth: 500, enabled: false, limitPaused: true }), "resume");
+  assert.equal(
+    limitAction({
+      plan: "free",
+      payg: true,
+      ordersThisMonth: 500,
+      enabled: true,
+      limitPaused: false,
+    }),
+    null,
+  );
+  assert.equal(
+    limitAction({
+      plan: "free",
+      payg: true,
+      ordersThisMonth: 500,
+      enabled: false,
+      limitPaused: true,
+    }),
+    "resume",
+  );
 });
 
 test("a Free store past the limit can switch the card back on only with pay-as-you-go", () => {
   // Regression: the Home page's "Switch on" sent pay-as-you-go stores to the plans page.
   const free = { plan: "free" as const, payg: false };
-  assert.equal(overFreeLimit({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }), false);
-  assert.equal(overFreeLimit({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }), true);
-  assert.equal(overFreeLimit({ ...free, payg: true, ordersThisMonth: 500 }), false);
-  assert.equal(overFreeLimit({ plan: "grow", payg: false, ordersThisMonth: 500 }), false);
+  assert.equal(
+    overFreeLimit({ ...free, ordersThisMonth: FREE_ORDER_LIMIT - 1 }),
+    false,
+  );
+  assert.equal(
+    overFreeLimit({ ...free, ordersThisMonth: FREE_ORDER_LIMIT }),
+    true,
+  );
+  assert.equal(
+    overFreeLimit({ ...free, payg: true, ordersThisMonth: 500 }),
+    false,
+  );
+  assert.equal(
+    overFreeLimit({ plan: "grow", payg: false, ordersThisMonth: 500 }),
+    false,
+  );
 });
 
 test("pay-as-you-go: 2% of card sales, capped at the store's unlimited price", () => {
@@ -108,13 +212,22 @@ test("pay-as-you-go: 2% of card sales, capped at the store's unlimited price", (
   assert.equal(overageFeeCents(25n), 1n); // 0.5¢ rounds up
   assert.equal(overageFeeCents(0n), 0n);
   assert.equal(overageFeeCents(-500n), 0n);
-  assert.deepEqual([PAYG.basic.capCents, PAYG.grow.capCents, PAYG.advanced.capCents], [999, 1999, 3999]);
+  assert.deepEqual(
+    [PAYG.basic.capCents, PAYG.grow.capCents, PAYG.advanced.capCents],
+    [999, 1999, 3999],
+  );
   assert.ok(isPaygName(PAYG.grow.name));
   assert.equal(planForSubscriptionName(PAYG.grow.name), "free");
   assert.match(PAYG.basic.terms, /2%.*\$9\.99 per 30 days/);
 });
 
 test("month bounds", () => {
-  assert.deepEqual(monthBounds("2026-11-28"), { start: "2026-11-01", next: "2026-12-01" });
-  assert.deepEqual(monthBounds("2026-12-05"), { start: "2026-12-01", next: "2027-01-01" });
+  assert.deepEqual(monthBounds("2026-11-28"), {
+    start: "2026-11-01",
+    next: "2026-12-01",
+  });
+  assert.deepEqual(monthBounds("2026-12-05"), {
+    start: "2026-12-01",
+    next: "2027-01-01",
+  });
 });

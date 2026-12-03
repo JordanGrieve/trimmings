@@ -31,24 +31,63 @@ const shopify = shopifyApp({
   // has no subscription.
   billing: {
     [TIERS.basic.name]: {
-      lineItems: [{ amount: TIERS.basic.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
+      lineItems: [
+        {
+          amount: TIERS.basic.priceCents / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Every30Days,
+        },
+      ],
     },
     [TIERS.grow.name]: {
-      lineItems: [{ amount: TIERS.grow.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
+      lineItems: [
+        {
+          amount: TIERS.grow.priceCents / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Every30Days,
+        },
+      ],
     },
     [TIERS.advanced.name]: {
-      lineItems: [{ amount: TIERS.advanced.priceCents / 100, currencyCode: "USD", interval: BillingInterval.Every30Days }],
+      lineItems: [
+        {
+          amount: TIERS.advanced.priceCents / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Every30Days,
+        },
+      ],
     },
     // Free plan's pay-as-you-go: 2% of card sales past the monthly limit, capped
     // at the store's unlimited price.
     [PAYG.basic.name]: {
-      lineItems: [{ amount: PAYG.basic.capCents / 100, currencyCode: "USD", interval: BillingInterval.Usage, terms: PAYG.basic.terms }],
+      lineItems: [
+        {
+          amount: PAYG.basic.capCents / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Usage,
+          terms: PAYG.basic.terms,
+        },
+      ],
     },
     [PAYG.grow.name]: {
-      lineItems: [{ amount: PAYG.grow.capCents / 100, currencyCode: "USD", interval: BillingInterval.Usage, terms: PAYG.grow.terms }],
+      lineItems: [
+        {
+          amount: PAYG.grow.capCents / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Usage,
+          terms: PAYG.grow.terms,
+        },
+      ],
     },
     [PAYG.advanced.name]: {
-      lineItems: [{ amount: PAYG.advanced.capCents / 100, currencyCode: "USD", interval: BillingInterval.Usage, terms: PAYG.advanced.terms }],
+      lineItems: [
+        {
+          amount: PAYG.advanced.capCents / 100,
+          currencyCode: "USD",
+          interval: BillingInterval.Usage,
+          terms: PAYG.advanced.terms,
+        },
+      ],
     },
   },
   future: {

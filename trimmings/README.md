@@ -3,25 +3,26 @@
 A Shopify app that adds product suggestions to a store's **own** cart drawer and cart page, then shows every upsell sale linked to its real Shopify order.
 
 Built on Shopify's React Router app template. Design and research live in the parent repo:
+
 - `../docs/cart-v1-designs.html`
 - `../docs/v1-architecture-costs-and-name.md`
 - `../research_notes/Cart v1 architecture/`
 
 ## How it works
 
-| Part | Where | What it does |
-|---|---|---|
-| Settings | `app/routes/app.setup.tsx` | 3-step setup: pick a collection or products, choose a style, go live. |
-| | `app/models/shop.server.ts` | Saves settings to **app-owned metafields** (`trimmings.config`, `trimmings.products`). |
-| Storefront | `extensions/trimmings-cart/` | Theme app extension. It reads those metafields in Liquid, so shoppers **never hit our server**. |
-| | `blocks/trimmings-embed.liquid` | App embed for the cart drawer. `assets/trimmings.js` finds the drawer and inserts the card. |
-| | `blocks/trimmings-cart-block.liquid` | App block for the cart page, added by a deep link. |
-| Attribution | `trimmings.js` | Each add-to-cart carries a hidden line property `_upsell=<offerId>`. |
-| Counting | `app/routes/webhooks.orders.tsx` | `orders/create`, `orders/paid` and `orders/cancelled`, filtered to `_upsell` orders, re-fetch the order and record net upsell sales. **Switched off in `shopify.app.toml` until Shopify grants protected customer data access**; until then the nightly reconcile job is the only counter. |
-| | `app/routes/webhooks.refunds.create.tsx` | Subtracts refunds. |
-| Dashboard | `app/routes/app._index.tsx` | Sales, % of orders, average, and recent orders linked into Shopify admin. |
-| Data | `prisma/` | Small Postgres database. Every tenant row has `shop_id`, protected by **row-level security**. `app/db.server.ts` → `withShop()` sets the shop per transaction. Prisma 7: the app connects through `@prisma/adapter-pg` (`APP_DATABASE_URL`); the CLI reads its settings and the owner URL from `prisma.config.ts`. |
-| GDPR | `app/routes/webhooks.compliance.tsx` | We store no customer data. `shop/redact` deletes everything for the shop. |
+| Part        | Where                                    | What it does                                                                                                                                                                                                                                                                                                       |
+| ----------- | ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Settings    | `app/routes/app.setup.tsx`               | 3-step setup: pick a collection or products, choose a style, go live.                                                                                                                                                                                                                                              |
+|             | `app/models/shop.server.ts`              | Saves settings to **app-owned metafields** (`trimmings.config`, `trimmings.products`).                                                                                                                                                                                                                             |
+| Storefront  | `extensions/trimmings-cart/`             | Theme app extension. It reads those metafields in Liquid, so shoppers **never hit our server**.                                                                                                                                                                                                                    |
+|             | `blocks/trimmings-embed.liquid`          | App embed for the cart drawer. `assets/trimmings.js` finds the drawer and inserts the card.                                                                                                                                                                                                                        |
+|             | `blocks/trimmings-cart-block.liquid`     | App block for the cart page, added by a deep link.                                                                                                                                                                                                                                                                 |
+| Attribution | `trimmings.js`                           | Each add-to-cart carries a hidden line property `_upsell=<offerId>`.                                                                                                                                                                                                                                               |
+| Counting    | `app/routes/webhooks.orders.tsx`         | `orders/create`, `orders/paid` and `orders/cancelled`, filtered to `_upsell` orders, re-fetch the order and record net upsell sales. **Switched off in `shopify.app.toml` until Shopify grants protected customer data access**; until then the nightly reconcile job is the only counter.                         |
+|             | `app/routes/webhooks.refunds.create.tsx` | Subtracts refunds.                                                                                                                                                                                                                                                                                                 |
+| Dashboard   | `app/routes/app._index.tsx`              | Sales, % of orders, average, and recent orders linked into Shopify admin.                                                                                                                                                                                                                                          |
+| Data        | `prisma/`                                | Small Postgres database. Every tenant row has `shop_id`, protected by **row-level security**. `app/db.server.ts` → `withShop()` sets the shop per transaction. Prisma 7: the app connects through `@prisma/adapter-pg` (`APP_DATABASE_URL`); the CLI reads its settings and the owner URL from `prisma.config.ts`. |
+| GDPR        | `app/routes/webhooks.compliance.tsx`     | We store no customer data. `shop/redact` deletes everything for the shop.                                                                                                                                                                                                                                          |
 
 ## Run it locally
 
@@ -81,18 +82,18 @@ CI runs the same command on pull requests into `main` and on every push to `stag
 
 ## Verified
 
-| Check | Result |
-|---|---|
-| Install, token stored encrypted with refresh token | ✓ |
-| S1: app-owned `list.product_reference` metafield resolves in theme Liquid | ✓ live prices, compare-at, images; unpublished products skipped |
-| Cart page on a vintage theme (Debut) | ✓ after fix: auto-placed above subtotal; hides `_upsell` text Debut prints |
-| Horizon cart drawer and cart page | ✓ placed correctly; accessibility review passed on desktop and phones |
-| Add from the card puts `_upsell` on the cart line | ✓ |
-| S3: `_upsell` survives a real checkout into the order | ✓ (card checkout; express checkout not yet tested) |
-| S2: webhook filter on `line_items.properties.name` | ✗ no deliveries; replaced by a handler-side check |
-| `orders/create` + `orders/paid` → order recorded, ledger written once | ✓ (#1002, two webhooks, one ledger row) |
-| Nightly reconcile catches missed orders | ✓ (#1001) after moving network calls out of the transaction |
-| Production on Railway: health check, admin pages, job schedules | ✓ |
+| Check                                                                     | Result                                                                     |
+| ------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| Install, token stored encrypted with refresh token                        | ✓                                                                          |
+| S1: app-owned `list.product_reference` metafield resolves in theme Liquid | ✓ live prices, compare-at, images; unpublished products skipped            |
+| Cart page on a vintage theme (Debut)                                      | ✓ after fix: auto-placed above subtotal; hides `_upsell` text Debut prints |
+| Horizon cart drawer and cart page                                         | ✓ placed correctly; accessibility review passed on desktop and phones      |
+| Add from the card puts `_upsell` on the cart line                         | ✓                                                                          |
+| S3: `_upsell` survives a real checkout into the order                     | ✓ (card checkout; express checkout not yet tested)                         |
+| S2: webhook filter on `line_items.properties.name`                        | ✗ no deliveries; replaced by a handler-side check                          |
+| `orders/create` + `orders/paid` → order recorded, ledger written once     | ✓ (#1002, two webhooks, one ledger row)                                    |
+| Nightly reconcile catches missed orders                                   | ✓ (#1001) after moving network calls out of the transaction                |
+| Production on Railway: health check, admin pages, job schedules           | ✓                                                                          |
 
 The order checks (S3, #1001, #1002) ran on 25 Nov 2026 under the app's earlier Partner account. Under the current one, Shopify refuses order access (`ACCESS_DENIED`) even on the dev store until protected customer data is granted, so they need re-running.
 

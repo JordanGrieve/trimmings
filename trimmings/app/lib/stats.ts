@@ -88,11 +88,16 @@ export function localDateKey(d: Date, timeZone: string): string {
 export function lastDays(now: Date, count: number, timeZone: string): string[] {
   const today = new Date(`${localDateKey(now, timeZone)}T00:00:00Z`);
   return Array.from({ length: count }, (_, i) =>
-    new Date(today.getTime() - (count - 1 - i) * 86_400_000).toISOString().slice(0, 10),
+    new Date(today.getTime() - (count - 1 - i) * 86_400_000)
+      .toISOString()
+      .slice(0, 10),
   );
 }
 
-export function saleStatus(grossMinor: bigint, refundedMinor: bigint): SaleStatus {
+export function saleStatus(
+  grossMinor: bigint,
+  refundedMinor: bigint,
+): SaleStatus {
   if (refundedMinor <= 0n) return "Paid";
   return refundedMinor >= grossMinor ? "Refunded" : "Partly refunded";
 }
@@ -150,17 +155,37 @@ export function buildStats(
         n += d.orders;
       }
     }
-    return { start: g[0], end: g[g.length - 1], salesMinor: sales.toString(), orders: n };
+    return {
+      start: g[0],
+      end: g[g.length - 1],
+      salesMinor: sales.toString(),
+      orders: n,
+    };
   });
 
   let sales = 0n;
-  const byProduct = new Map<string, { title: string; orders: number; units: number; sales: bigint; productId: string | null }>();
+  const byProduct = new Map<
+    string,
+    {
+      title: string;
+      orders: number;
+      units: number;
+      sales: bigint;
+      productId: string | null;
+    }
+  >();
   for (const o of current) {
     sales += o.grossMinor - o.refundedMinor;
     const seen = new Set<string>();
     for (const l of o.lines) {
       const key = l.productId ?? `title:${l.title}`;
-      const p = byProduct.get(key) ?? { title: l.title, orders: 0, units: 0, sales: 0n, productId: l.productId };
+      const p = byProduct.get(key) ?? {
+        title: l.title,
+        orders: 0,
+        units: 0,
+        sales: 0n,
+        productId: l.productId,
+      };
       if (!seen.has(key)) {
         p.orders += 1;
         seen.add(key);
@@ -172,7 +197,9 @@ export function buildStats(
   }
 
   const products = [...byProduct.values()]
-    .sort((a, b) => (b.sales > a.sales ? 1 : b.sales < a.sales ? -1 : b.units - a.units))
+    .sort((a, b) =>
+      b.sales > a.sales ? 1 : b.sales < a.sales ? -1 : b.units - a.units,
+    )
     .slice(0, 20)
     .map((p) => ({
       productId: p.productId,
@@ -191,7 +218,9 @@ export function buildStats(
       orderId: o.orderId.toString(),
       orderName: o.orderName,
       createdAt: o.createdAt.toISOString(),
-      items: o.lines.map((l) => (l.qty > 1 ? `${l.title} × ${l.qty}` : l.title)).join(", "),
+      items: o.lines
+        .map((l) => (l.qty > 1 ? `${l.title} × ${l.qty}` : l.title))
+        .join(", "),
       amountMinor: (o.grossMinor - o.refundedMinor).toString(),
       refundedMinor: o.refundedMinor.toString(),
       status: saleStatus(o.grossMinor, o.refundedMinor),
@@ -204,7 +233,9 @@ export function buildStats(
     current: {
       salesMinor: sales.toString(),
       orders: current.length,
-      avgMinor: current.length ? (sales / BigInt(current.length)).toString() : "0",
+      avgMinor: current.length
+        ? (sales / BigInt(current.length)).toString()
+        : "0",
     },
     previous: { salesMinor: prevSales.toString(), orders: prevOrders },
     series,
@@ -217,7 +248,10 @@ export function buildStats(
 }
 
 /** Percentage change, or null when there's nothing to compare against. */
-export function percentChange(current: number, previous: number): number | null {
+export function percentChange(
+  current: number,
+  previous: number,
+): number | null {
   if (previous === 0) return null;
   return ((current - previous) / previous) * 100;
 }

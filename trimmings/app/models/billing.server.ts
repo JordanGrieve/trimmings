@@ -24,7 +24,9 @@ import { reportError } from "../lib/monitoring.server";
  */
 
 /** Whether a new subscription for this store is a test charge (see isTestCharge). */
-export function billingIsTest(shopPlan: ShopifyPlan | null | undefined): boolean {
+export function billingIsTest(
+  shopPlan: ShopifyPlan | null | undefined,
+): boolean {
   return isTestCharge(process.env, shopPlan);
 }
 
@@ -40,7 +42,10 @@ export async function usdPerUnit(currency: string): Promise<number> {
   });
   if (cached) return cached.usdPerUnit;
   await refreshFxRates();
-  const fresh = await prisma.fxRate.findFirst({ where: { currency }, orderBy: { rateDate: "desc" } });
+  const fresh = await prisma.fxRate.findFirst({
+    where: { currency },
+    orderBy: { rateDate: "desc" },
+  });
   if (!fresh) throw new Error(`No exchange rate for ${currency}`);
   return fresh.usdPerUnit;
 }
@@ -51,7 +56,10 @@ async function refreshFxRates(): Promise<void> {
     signal: AbortSignal.timeout(10_000),
   });
   if (!res.ok) throw new Error(`FX fetch failed: ${res.status}`);
-  const body = (await res.json()) as { date: string; rates: Record<string, number> };
+  const body = (await res.json()) as {
+    date: string;
+    rates: Record<string, number>;
+  };
   const rateDate = new Date(`${body.date}T00:00:00Z`);
   // Frankfurter gives units of X per 1 USD; we store USD per 1 X.
   for (const [currency, perUsd] of Object.entries(body.rates)) {
@@ -74,7 +82,10 @@ interface ActiveSubs {
       status: string;
       test: boolean;
       currentPeriodEnd: string | null;
-      lineItems: { id: string; plan: { pricingDetails: { __typename: string } } }[];
+      lineItems: {
+        id: string;
+        plan: { pricingDetails: { __typename: string } };
+      }[];
     }[];
   };
 }
@@ -84,7 +95,10 @@ interface ActiveSubs {
  * a paid tier, or Free (with pay-as-you-go if its usage subscription is active).
  * Cancels a leftover subscription to the old usage plan. Returns the plan.
  */
-export async function syncSubscription(admin: Admin, shopId: bigint): Promise<PlanKey> {
+export async function syncSubscription(
+  admin: Admin,
+  shopId: bigint,
+): Promise<PlanKey> {
   const res = await admin.graphql(
     `#graphql
     query TrimmingsSubscription {
@@ -97,14 +111,21 @@ export async function syncSubscription(admin: Admin, shopId: bigint): Promise<Pl
     }`,
   );
   const { data } = (await res.json()) as { data?: ActiveSubs };
-  const subs = (data?.currentAppInstallation.activeSubscriptions ?? []).filter((s) => s.status === "ACTIVE");
+  const subs = (data?.currentAppInstallation.activeSubscriptions ?? []).filter(
+    (s) => s.status === "ACTIVE",
+  );
 
-  const notCancelled = await cancelLegacySubscriptions((query, opts) => admin.graphql(query, opts), subs);
+  const notCancelled = await cancelLegacySubscriptions(
+    (query, opts) => admin.graphql(query, opts),
+    subs,
+  );
   // Report and carry on: the plan below must still be mirrored, and the next sync
   // (the plans page or the daily job) tries the cancel again.
   if (notCancelled.length) {
     reportError(
-      new Error(`legacy subscription not cancelled: ${notCancelled.join(" | ")}`),
+      new Error(
+        `legacy subscription not cancelled: ${notCancelled.join(" | ")}`,
+      ),
       "cancel legacy subscription",
       { tags: { shopId: shopId.toString() } },
     );
@@ -114,7 +135,9 @@ export async function syncSubscription(admin: Admin, shopId: bigint): Promise<Pl
   const payg = paid ? undefined : subs.find((s) => isPaygName(s.name));
   const plan = planForSubscriptionName(paid?.name);
   const sub = paid ?? payg;
-  const usageLine = payg?.lineItems.find((l) => l.plan.pricingDetails.__typename === "AppUsagePricing");
+  const usageLine = payg?.lineItems.find(
+    (l) => l.plan.pricingDetails.__typename === "AppUsagePricing",
+  );
   await withShop(shopId, (tx) =>
     tx.shop.update({
       where: { shopId },
@@ -122,7 +145,9 @@ export async function syncSubscription(admin: Admin, shopId: bigint): Promise<Pl
         plan,
         // Set only while Free pay-as-you-go is on: the line usage charges go to.
         subscriptionLineItemId: usageLine?.id ?? null,
-        periodEnd: sub?.currentPeriodEnd ? new Date(sub.currentPeriodEnd) : null,
+        periodEnd: sub?.currentPeriodEnd
+          ? new Date(sub.currentPeriodEnd)
+          : null,
         billingTest: sub?.test ?? true,
       },
     }),
@@ -147,13 +172,23 @@ async function monthToDate(shopId: bigint, timeZone: string, now: Date) {
         select: { createdAt: true },
       }),
       tx.usageCharge.aggregate({
-        where: { shopId, status: "sent", cycleStart: new Date(`${start}T00:00:00Z`) },
+        where: {
+          shopId,
+          status: "sent",
+          cycleStart: new Date(`${start}T00:00:00Z`),
+        },
         _sum: { feeCents: true },
       }),
     ]),
   );
-  const count = rows.filter((r) => localDateKey(r.createdAt, timeZone) >= start).length;
-  return { count, resetsOn: next, feesCents: Number(charges._sum.feeCents ?? 0n) };
+  const count = rows.filter(
+    (r) => localDateKey(r.createdAt, timeZone) >= start,
+  ).length;
+  return {
+    count,
+    resetsOn: next,
+    feesCents: Number(charges._sum.feeCents ?? 0n),
+  };
 }
 
 export interface PlanSummary {
@@ -172,15 +207,28 @@ export interface PlanSummary {
   billingTest: boolean;
 }
 
-export async function planSummary(shopId: bigint, timeZone: string, now = new Date()): Promise<PlanSummary> {
+export async function planSummary(
+  shopId: bigint,
+  timeZone: string,
+  now = new Date(),
+): Promise<PlanSummary> {
   const shop = await withShop(shopId, (tx) =>
     tx.shop.findUniqueOrThrow({
       where: { shopId },
-      select: { plan: true, limitPaused: true, billingTest: true, subscriptionLineItemId: true },
+      select: {
+        plan: true,
+        limitPaused: true,
+        billingTest: true,
+        subscriptionLineItemId: true,
+      },
     }),
   );
   const plan = (shop.plan in TIERS ? shop.plan : "free") as PlanKey;
-  const { count, resetsOn, feesCents } = await monthToDate(shopId, timeZone, now);
+  const { count, resetsOn, feesCents } = await monthToDate(
+    shopId,
+    timeZone,
+    now,
+  );
   return {
     plan,
     label: plan === "free" ? "Free" : TIERS[plan].label,
@@ -219,7 +267,10 @@ export async function enforceFreeLimit(
   if (action === "resume") await setEnabled(admin, true);
   if (action) {
     await withShop(shopId, (tx) =>
-      tx.shop.update({ where: { shopId }, data: { limitPaused: action === "pause" } }),
+      tx.shop.update({
+        where: { shopId },
+        data: { limitPaused: action === "pause" },
+      }),
     );
   }
   return action;

@@ -14,9 +14,14 @@ on:
 permissions:
   contents: read
 
+# One deploy per branch at a time. `queue: max` keeps every waiting run: by default a
+# newer pending run replaces the older one, so an older commit finishing CI late could
+# replace the newest commit's run, then skip itself (not the tip) and leave the newest
+# commit undeployed. Each run still checks the branch tip, so stale runs skip.
 concurrency:
   group: deploy-${{ github.event.workflow_run.head_branch }}
   cancel-in-progress: false
+  queue: max
 
 jobs:
   deploy:

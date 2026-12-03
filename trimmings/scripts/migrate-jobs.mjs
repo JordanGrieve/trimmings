@@ -45,8 +45,10 @@ try {
   // GRANT on tables the owner doesn't own only warns, so check the result: a jobs role
   // that can't use pgboss.job must stop the deploy, not leave a silent, broken queue.
   if (granted) {
+    // One privilege per call: a comma-separated list is true if ANY one is held.
     const [{ ok }] = await db.$queryRaw`
-      select has_table_privilege('trimmings_jobs', 'pgboss.job', 'SELECT, INSERT, UPDATE, DELETE') as ok`;
+      select bool_and(has_table_privilege('trimmings_jobs', 'pgboss.job', p)) as ok
+        from unnest(array['SELECT', 'INSERT', 'UPDATE', 'DELETE']) as p`;
     if (!ok) {
       throw new Error(
         "trimmings_jobs still can't use pgboss.job after the grant: are pgboss's tables owned by this (owner) role?",

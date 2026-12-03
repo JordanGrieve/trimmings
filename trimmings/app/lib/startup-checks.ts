@@ -39,9 +39,11 @@ export interface RoleFacts {
   bypass_rls: boolean;
   /** Owns (or can become the owner of) a table in `public`; owners skip RLS. */
   owns_app_tables: boolean;
-  /** Has any privilege on a table in `public` (shop tables, Session tokens…). */
+  /** Has any privilege on a table in `public` (shop tables, Session tokens…). The
+   *  comma-separated list in the SQL is deliberate: true if ANY one is held. */
   reaches_app_tables: boolean;
-  /** Can read and write pg-boss's job table (false if it doesn't exist yet). */
+  /** Has every one of SELECT, INSERT, UPDATE, DELETE on pg-boss's job table (false if
+   *  it doesn't exist yet). */
   uses_job_tables: boolean;
 }
 
@@ -62,10 +64,14 @@ export const ROLE_FACTS_SQL = `
                           format('%I.%I', t.schemaname, t.tablename),
                           'SELECT, INSERT, UPDATE, DELETE, TRUNCATE')) as reaches_app_tables,
          -- In this order: naming a table in a schema the role can't use raises an error.
+         -- One privilege per call: a comma-separated list is true if ANY one is held.
          case when not exists (select 1 from pg_namespace where nspname = 'pgboss') then false
               when not has_schema_privilege('pgboss', 'USAGE') then false
               when to_regclass('pgboss.job') is null then false
-              else has_table_privilege('pgboss.job', 'SELECT, INSERT, UPDATE, DELETE')
+              else has_table_privilege('pgboss.job', 'SELECT')
+               and has_table_privilege('pgboss.job', 'INSERT')
+               and has_table_privilege('pgboss.job', 'UPDATE')
+               and has_table_privilege('pgboss.job', 'DELETE')
          end as uses_job_tables
   from pg_roles r
   where r.rolname = current_user`;

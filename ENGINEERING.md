@@ -556,12 +556,25 @@ own PR, then delete the line here.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
-  - ESLint skips `*.mjs`.
   - No local dev database since Neon was deleted.
-  - Old majors with open advisories, each waiting on its own upgrade PR: Prisma 6
+  - Old major with open advisories, waiting on its own upgrade PR: Prisma 6
     (`deepmerge-ts` high via `@prisma/config`, CLI only; fixed in Prisma 7; drop the
-    `effect` override in `package.json` with that move) and
-    ESLint 8 (end of life; `cross-spawn` critical, dev only; needs the flat-config move).
+    `effect` override in `package.json` with that move).
+  - Dev-only advisories under ESLint 10.14, waiting on the release-age rule (§8):
+    `cross-spawn` critical (ESLint still asks for `^7.0.6`; the only fixed versions,
+    7.1.x, came out on 2026-11-28, so from 2026-12-28 add a `cross-spawn` override or
+    take an ESLint release that requires the fix) and `minimatch` moderate (fixed in
+    11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so take ESLint ≥ 10.16 from
+    2026-12-27).
+  - `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` don't
+    support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
+    (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop
+    both once each plugin declares ESLint 10 support.
+  - `eslint.config.js` turns `no-useless-assignment` off for
+    `app/models/stats.server.ts` and `app/routes/app.setup.tsx` (a dead `= null` /
+    `= false` initialiser each). Delete the initialisers, then the override. `npm run
+    lint` also warns about two `eslint-disable` comments that no longer suppress
+    anything, in `app/routes/app.tsx` and `app/routes/app.setup.tsx`: delete them.
 
 ## 13. Resilience: what survives a failure
 

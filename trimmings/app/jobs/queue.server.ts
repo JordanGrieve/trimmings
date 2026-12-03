@@ -32,7 +32,6 @@ interface ShopJob { shop: string; shopId: string }
 interface OrderJob extends ShopJob { orderGid: string; webhookId?: string }
 
 declare global {
-  // eslint-disable-next-line no-var
   var trimmingsBoss: Promise<PgBoss> | undefined;
 }
 

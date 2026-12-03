@@ -233,7 +233,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,933 bytes).
+  (9,950 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store

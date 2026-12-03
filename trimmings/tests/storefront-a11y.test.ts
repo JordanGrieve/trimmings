@@ -87,6 +87,8 @@ interface Theme {
   focusAt?: number;
   /** The add fails (Shopify returns userErrors). */
   fail?: boolean;
+  /** A theme without Shopify.actions, just back from the card's reload after an add. */
+  afterReload?: boolean;
 }
 
 function page(
@@ -125,7 +127,8 @@ function page(
 <main><h1>Shop</h1></main>
 <cart-drawer><div role="dialog" aria-modal="true" aria-labelledby="dh"><h2 id="dh">Your cart</h2><div class="drawer__footer"><button type="button">Check out</button></div></div></cart-drawer>
 <script type="application/json" id="trimmings-data">${JSON.stringify(data).replace(/</g, "\\u003c")}</script>
-<script>window.Shopify={actions:{updateCart:function(){${JSON.stringify(theme.redrawAt)}.forEach(function(ms){setTimeout(function(){var s=document.querySelector('[data-trimmings]');if(s)s.remove();window.__redrawAt=performance.now()},ms)});${theme.focusAt ? `setTimeout(function(){document.querySelector('.drawer__footer button').focus()},${theme.focusAt});` : ""}return Promise.resolve(${theme.fail ? "{userErrors:[{message:'Sold out'}]}" : "{}"})}}};window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[]})}})};</script>
+${theme.afterReload ? `<script>sessionStorage.setItem("trimmings:after-add",JSON.stringify({msg:"Canvas tote added to your cart.",focus:null}))</script>` : ""}
+<script>window.Shopify=${theme.afterReload ? "{}" : "{actions:"}{updateCart:function(){${JSON.stringify(theme.redrawAt)}.forEach(function(ms){setTimeout(function(){var s=document.querySelector('[data-trimmings]');if(s)s.remove();window.__redrawAt=performance.now()},ms)});${theme.focusAt ? `setTimeout(function(){document.querySelector('.drawer__footer button').focus()},${theme.focusAt});` : ""}return Promise.resolve(${theme.fail ? "{userErrors:[{message:'Sold out'}]}" : "{}"})}}${theme.afterReload ? "" : "}"};window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[]})}})};</script>
 <script>${script(read("storefront/trimmings.js"))}</script>
 <script>${script(read("node_modules/axe-core/axe.min.js"))}</script></body></html>`;
 }
@@ -408,6 +411,9 @@ for (const { name, theme, says } of THEMES) {
       writeFileSync(file, page("row", "outline", false, theme));
       // A headless window never has focus, so focus events don't fire without this.
       await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+      t.after(() =>
+        send("Emulation.setFocusEmulationEnabled", { enabled: false }),
+      );
       const href = pathToFileURL(file).href;
       await send("Page.navigate", { url: href });
       assert.ok(
@@ -434,7 +440,6 @@ for (const { name, theme, says } of THEMES) {
       }>(
         `({said:__said,focusAt:__focusAt,redrawAt:window.__redrawAt||0,text:document.querySelector('[aria-modal=true] [aria-live=polite]').textContent,focused:document.activeElement.className})`,
       );
-      await send("Emulation.setFocusEmulationEnabled", { enabled: false });
       assert.match(r.text, says);
       assert.ok(r.redrawAt > 0, "the theme redrew the drawer");
       assert.ok(r.focusAt > 0, "focus events fired");
@@ -449,3 +454,41 @@ for (const { name, theme, says } of THEMES) {
     },
   );
 }
+
+// Themes without Shopify.actions reload the page after an add, and the card says it
+// worked on the new page. Screen readers don't speak a live region that arrives with
+// its text already in it, so the region must be in the page first, empty.
+test("after the reload path, the region exists before the message", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  const file = join(dir, "after-reload.html");
+  writeFileSync(
+    file,
+    page("row", "outline", false, { redrawAt: [], afterReload: true }),
+  );
+  // Watch from the very start of the page, before the card runs.
+  await send("Page.enable");
+  const script = await send("Page.addScriptToEvaluateOnNewDocument", {
+    source: `window.__ins=0;window.__said=0;new MutationObserver(ms=>{for(const m of ms)for(const n of m.addedNodes){if(n.nodeType!==1)continue;if(n.matches('body>[aria-live]')&&!window.__ins)window.__ins=performance.now();if(m.target.matches&&m.target.matches('body>[aria-live]')&&!window.__said)window.__said=performance.now()}}).observe(document,{childList:true,subtree:true})`,
+  });
+  t.after(() =>
+    send("Page.removeScriptToEvaluateOnNewDocument", {
+      identifier: (script.result as { identifier?: string } | undefined)
+        ?.identifier,
+    }),
+  );
+  const href = pathToFileURL(file).href;
+  await send("Page.navigate", { url: href });
+  const r = await waitFor<{ ins: number; said: number; text: string }>(
+    `location.href === ${JSON.stringify(href)} && window.__said && {ins:__ins,said:__said,text:document.querySelector('body>[aria-live]').textContent}`,
+  );
+  assert.ok(r, "the message was said");
+  assert.match(r.text, /Canvas tote added to your cart/);
+  assert.ok(
+    r.said - r.ins >= 100,
+    `region added at ${Math.round(r.ins)} ms but filled at ${Math.round(r.said)} ms`,
+  );
+});

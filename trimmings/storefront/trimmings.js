@@ -103,7 +103,10 @@
    * so rather than wait for one theme's event: wait until nothing in the page has
    * changed and focus hasn't moved for 400 ms (at most 3 s). If focus moves after
    * that and the shopper didn't move it (a late redraw, or the theme focusing its own
-   * button), say it once more. A newer message replaces one still waiting. */
+   * button), say it once more. A newer message replaces one still waiting (two
+   * quick adds: only the latest is said). Screen-reader keys that never reach the
+   * page (browse-mode arrows, VoiceOver swipes) look like a theme's move, so the
+   * shopper may hear it a second time: at most once more, by design. */
   var WINDOW = 6000; // how long after an add we keep speaking and putting focus back
   var changedAt = 0, movedAt = 0, inputAt = 0, saying = 0; // kept by the watchers in start()
   function now() { return Date.now(); }
@@ -224,12 +227,13 @@
     var s = btn.closest("[data-trimmings]");
     if (!s) return;
     var cards = [].slice.call(s.querySelectorAll(".trimmings__card"));
-    pendingFocus = { where: s.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")), until: now() + 8000 };
+    pendingFocus = { where: s.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")), at: now(), until: now() + 8000 };
   }
   function restoreFocus() {
     var f = pendingFocus;
     if (!f) return;
-    if (now() > f.until) { pendingFocus = null; return; }
+    // Expired, or the shopper has pressed a key or clicked since: they're in charge.
+    if (now() > f.until || inputAt > f.at) { pendingFocus = null; return; }
     var a = doc.activeElement;
     if (a && a !== doc.body && a.isConnected) return;
     var s = section(f.where);
@@ -458,8 +462,12 @@
       var after = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) || "null");
       sessionStorage.removeItem(AFTER_RELOAD);
       if (after) {
-        sayWhenStill(after.msg, ""); // the drawer is closed after a reload: speak from the page
-        if (after.focus) pendingFocus = { where: after.focus.where, index: after.focus.index, until: now() + 8000 };
+        // The drawer is closed after a reload: speak from the page. Make the region
+        // now, so it exists well before the text arrives (a region added with its
+        // text already in it isn't spoken).
+        liveRegion();
+        sayWhenStill(after.msg, "");
+        if (after.focus) pendingFocus = { where: after.focus.where, index: after.focus.index, at: now(), until: now() + 8000 };
       }
     } catch (e) { /* ignore */ }
     refreshCart();

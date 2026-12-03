@@ -25,6 +25,9 @@
 //
 // Run (from trimmings/):
 //   node scripts/sr-nvda-card.mjs [dialog] [aria] [store]   (default: dialog aria)
+//   SR_CARD=local       store target: block the deployed card and run this checkout's
+//                       build (extensions/trimmings-cart/assets/trimmings.js) instead,
+//                       to check a card change on the real theme before releasing it
 //   SR_TOOLS=<folder>   scratch folder above (default %TEMP%\trimmings-sr)
 //   CHROME=<path>       Chrome or Edge, if not found
 //   store mode reads DEV_STORE_PASSWORD from the environment or from trimmings/.env
@@ -406,6 +409,33 @@ function storePassword() {
   return m[1].trim().replace(/^(["'])(.*)\1$/, "$2");
 }
 
+// The deployed card is blocked and this checkout's build runs in its place, on every
+// page from here on (the theme's own markup, settings and products stay as deployed).
+async function useLocalCard() {
+  const build = readFileSync(
+    join(ROOT, "extensions/trimmings-cart/assets/trimmings.js"),
+    "utf8",
+  );
+  for (const [method, params] of [
+    ["Network.enable", {}],
+    ["Page.enable", {}],
+    [
+      "Network.setBlockedURLs",
+      { urls: ["*/extensions/*/assets/trimmings.js*"] },
+    ],
+    [
+      "Page.addScriptToEvaluateOnNewDocument",
+      {
+        source: `document.addEventListener('DOMContentLoaded',function(){window.__srDeployedRan=!!window.__trimmings;var s=document.createElement('script');s.textContent=${JSON.stringify(build)};document.body.appendChild(s)})`,
+      },
+    ],
+  ]) {
+    const m = await send(method, params);
+    if (m.error) throw new Error(`${method}: ${m.error.message}`);
+  }
+  console.log("  (card: this checkout's build, not the deployed one)");
+}
+
 async function openStore() {
   if (await evaluate("!!document.querySelector('input[type=password]')")) {
     await evaluate(
@@ -447,7 +477,17 @@ async function run(kind) {
   await startChrome(first);
   try {
     await loaded(first);
+    if (kind === "store" && process.env.SR_CARD === "local")
+      await useLocalCard();
     if (kind === "store") await openStore();
+    if (
+      kind === "store" &&
+      process.env.SR_CARD === "local" &&
+      (await evaluate("window.__srDeployedRan !== false"))
+    )
+      throw new Error(
+        "the deployed card ran before the local build (blocking it failed)",
+      );
     if (
       !(await waitFor(
         "!!document.querySelector('[data-trimmings] .trimmings__add')",

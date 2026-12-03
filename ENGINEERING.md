@@ -232,7 +232,8 @@ written in the PR.
 **Storefront script** (`storefront/trimmings.js`)
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
-  under 10 KB minified, and it is at 9.8 KB.
+  under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
+  (9,963 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
@@ -297,8 +298,11 @@ written in the PR.
   Meaningful images get real alt text. The preview iframe is `aria-hidden` + `inert`
   with a text equivalent.
 - Async results are announced:
-  - Storefront: the polite `role="status"` region placed **inside** the drawer's
-    `aria-modal` dialog (`liveRegion()` in `trimmings.js`).
+  - Storefront: a polite `aria-live` region placed **inside** the drawer's
+    `aria-modal` dialog (`liveRegion()` in `trimmings.js`). Each message replaces the
+    region's content with a new node in one step, once the page has stopped changing
+    (`sayWhenStill()`). NVDA on Horizon ignored a `role="status"` paragraph that was
+    emptied and refilled a moment later, and it drops speech whenever focus moves.
   - Admin: a hidden `aria-live` paragraph.
   - Form errors: an error summary that takes focus, with a "Go to step" button for
     errors on other steps (`app.setup.tsx`), and Polaris `error=` on the field.
@@ -324,7 +328,9 @@ written in the PR.
 
 - **Automated (floor, not proof):** `npm run test:a11y` runs axe-core (WCAG 2.2 AA +
   best practice) on the real card in headless Chrome. It also checks 320 px reflow
-  and that an add is announced inside the dialog. It runs in `npm run check` and CI.
+  and that an add is announced inside the dialog, after the theme has finished
+  redrawing the drawer and moving focus (screen readers drop speech on a focus
+  change). It runs in `npm run check` and CI.
   For admin pages, inject `node_modules/axe-core/axe.min.js` into the running page
   with `agent-browser` and run `axe.run()`.
 - **Agents, for every UI change:** a full keyboard sweep of the changed screen;
@@ -460,7 +466,7 @@ written in the PR.
 ## 9. Performance
 
 - **Storefront card:**
-  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.8 KB JS + 3.1 KB CSS
+  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.1 KB CSS
     minified (`extensions/trimmings-cart/assets/`), so any addition must pay for itself
     or remove something.
   - No network calls to us, no dependencies, no layout thrash on open.
@@ -533,13 +539,8 @@ own PR, then delete the line here.
   which disappears in forced-colors mode.
 - `app/routes/app._index.tsx:330`, `:536`: elements that are both focus targets
   (`tabIndex={-1}`) and `aria-live` regions.
-- `storefront/trimmings.js:227-231`: a failed add is only announced, with no visible
-  message.
-- `storefront/trimmings.js` `add()`: on the dev store's Horizon theme, NVDA never says
-  "<product> added to your cart." Horizon re-renders the drawer after the add and NVDA
-  reads that instead (`node scripts/sr-nvda-card.mjs store`, 2026-12-03). The local
-  drawers in `test:a11y` and the script don't re-render, so they pass. Fix the card,
-  then check it with the script's `store` target.
+- `storefront/trimmings.js` `add()` (its `fail`): a failed add is only announced,
+  with no visible message.
 - Best-effort catches that hide every failure from Sentry, real outages included:
   the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
   published-theme query in the `app.setup.tsx` loader (these two also swallow

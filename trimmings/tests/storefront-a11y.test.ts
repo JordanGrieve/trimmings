@@ -379,11 +379,19 @@ for (const c of CASES) {
 // 2026-12-03), so the announcement must come after the last redraw and focus move.
 // A focus move after we've spoken (a late redraw, or the theme focusing its own
 // button) must be followed by saying it again.
-const THEMES: { name: string; theme: Theme; says: RegExp }[] = [
+// `empties`: once spoken, the region is emptied, or NVDA re-reads the old message each
+// time the shopper comes back into the drawer.
+const THEMES: {
+  name: string;
+  theme: Theme;
+  says: RegExp;
+  empties?: boolean;
+}[] = [
   {
     name: "redraws at 150 and 300 ms",
     theme: { redrawAt: [150, 300] },
     says: /Canvas tote added to your cart/,
+    empties: true,
   },
   {
     name: "redraws late, at 1500 ms",
@@ -405,8 +413,13 @@ const THEMES: { name: string; theme: Theme; says: RegExp }[] = [
     theme: { redrawAt: [150, 300], fail: true },
     says: /Canvas tote could not be added/,
   },
+  {
+    name: "redraws before the add fails",
+    theme: { redrawAt: [150, 300], fail: true, addTakes: 400 },
+    says: /Canvas tote could not be added/,
+  },
 ];
-for (const { name, theme, says } of THEMES) {
+for (const { name, theme, says, empties } of THEMES) {
   test(
     `announcement after the theme ${name}`,
     { timeout: 60_000 },
@@ -461,6 +474,23 @@ for (const { name, theme, says } of THEMES) {
         `last said at ${Math.round(lastSaid)} ms, but the theme redrew at ${Math.round(r.redrawAt)} ms and focus moved at ${Math.round(r.focusAt)} ms`,
       );
       assert.ok(r.said.length <= 2, `said ${r.said.length} times`);
+      if (theme.fail) {
+        // Shown in words too, under the product, in the card as the theme redrew it.
+        const shown = await evaluate<string[]>(
+          `[...document.querySelectorAll('.trimmings__error')].map(e=>e.closest('.trimmings__card').querySelector('.trimmings__title').textContent+': '+e.textContent)`,
+        );
+        assert.deepEqual(shown, ["Canvas tote: Couldn't add. Try again."]);
+      }
+      if (empties) {
+        await sleep(8500 - (Math.max(...theme.redrawAt) + 2500));
+        assert.equal(
+          await evaluate<string>(
+            `document.querySelector('[aria-modal=true] [aria-live=polite]').textContent`,
+          ),
+          "",
+          "the region is emptied after the message was spoken",
+        );
+      }
     },
   );
 }

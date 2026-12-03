@@ -29,7 +29,7 @@
     { name: "Horizon", root: "cart-drawer-component", into: ".cart-drawer__items" },
     { name: "Dawn", root: "cart-drawer", before: ".drawer__footer" },
     { name: "Dawn (legacy id)", root: "#CartDrawer", before: ".drawer__footer" },
-    { name: "Generic", root: "[id*='CartDrawer'], [class*='cart-drawer'], [data-cart-drawer]", before: "[class*='footer'], footer" }
+    { name: "Generic", root: "[id*=CartDrawer],[class*=cart-drawer],[data-cart-drawer]", before: "[class*=footer],footer" }
   ];
 
   /* Full cart pages, used when the theme has no app block slot (e.g. vintage themes).
@@ -38,10 +38,14 @@
     { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
     { name: "Debut", root: "form.cart", before: ".cart__footer" },
     { name: "Dawn", root: "cart-items", before: null },
-    { name: "Generic", root: "form[action$='/cart'], form[action*='/cart?']", before: "[class*='footer'], [class*='subtotal']" }
+    { name: "Generic", root: "form[action$='/cart'],form[action*='/cart?']", before: "[class*=footer],[class*=subtotal]" }
   ];
 
   var inCart = {};
+  var BUSY = "aria-disabled"; // not `disabled`, which would drop keyboard focus
+  // The product whose last add failed (its card says so, even redrawn, until the next
+  // add) and the words now shown for it.
+  var failedId = 0, failMsg;
   var status = "not checked";
   var cartStatus = "not checked";
 
@@ -76,7 +80,7 @@
   // Any dialog, open or not: themes like Horizon build the card into the drawer's
   // <dialog> while it's still closed, and the region must already be there (a live
   // region is only announced if it existed before its text changed).
-  var MODAL = "[aria-modal='true'], dialog";
+  var MODAL = "[aria-modal=true],dialog";
   function liveRegion(host) {
     host = host && host.isConnected ? host : doc.body;
     for (var i = 0; i < host.children.length; i++) {
@@ -95,6 +99,7 @@
     var r = liveRegion(host);
     r.textContent = "";
     r.append(el("span", null, msg));
+    return r;
   }
 
   /* Say it once the page is still. After an add, themes redraw the drawer and focus
@@ -106,23 +111,28 @@
    * button), say it once more. A newer message replaces one still waiting (two
    * quick adds: only the latest is said). Screen-reader keys that never reach the
    * page (browse-mode arrows, VoiceOver swipes) look like a theme's move, so the
-   * shopper may hear it a second time: at most once more, by design. */
+   * shopper may hear it a second time: at most once more, by design. Afterwards the
+   * region is emptied, or NVDA reads the old "added" again whenever the shopper
+   * comes back into the drawer (2026-12-03); emptying it is never announced. */
   var WINDOW = 6000; // how long after an add we keep speaking and putting focus back
   var changedAt = 0, movedAt = 0, inputAt = 0, saying = 0; // kept by the watchers in start()
   function now() { return Date.now(); }
+  // Quoted: `where` is "" after a reload, and [data-trimmings=] would throw.
   function section(where) { return doc.querySelector("[data-trimmings='" + where + "']"); }
   function sayWhenStill(msg, where, host) {
-    var id = ++saying, t0 = now(), saidAt = 0, says = 0;
+    var id = ++saying, t0 = now(), saidAt = 0, says = 0, r;
     (function tick() {
       var t = now();
       if (id !== saying) return;
       if ((!saidAt || movedAt > saidAt) && (t - Math.max(changedAt, t0) >= 400 || t - t0 >= 3000) && says++ < 2) {
         // The card may have been rebuilt, or moved into another dialog: speak from where it is now.
         var s = section(where);
-        announce(msg, (s && s.closest(MODAL)) || host);
+        r = announce(msg, (s && s.closest(MODAL)) || host);
         saidAt = t;
       }
       if (t - t0 < WINDOW) setTimeout(tick, 100);
+      // 2 s on, so speech already queued is never cut short.
+      else setTimeout(function () { if (id === saying && r) r.textContent = ""; }, 2000);
     })();
   }
 
@@ -202,6 +212,7 @@
       info.append(lab);
       info.append(select);
     }
+    if (failedId === p.id) showAddError(info);
     li.append(info);
 
     // Visible text first, product name added for screen readers. Voice control
@@ -211,8 +222,8 @@
     btn.append(vh(" " + p.title));
     btn.addEventListener("click", function () {
       // A press on a busy Add isn't the shopper moving on: keep putting focus back.
-      if (btn.getAttribute("aria-disabled") === "true") return inputAt = 0;
-      add(select ? select.value : v.id, btn, p.title);
+      if (btn.getAttribute(BUSY) === "true") return inputAt = 0;
+      add(select ? select.value : v.id, btn, p, info);
     });
     li.append(btn);
     return li;
@@ -245,8 +256,15 @@
     if (target) target.focus();
   }
 
-  function add(variantId, btn, title) {
-    btn.setAttribute("aria-disabled", "true");
+  // Shown as well as said: not everyone uses a screen reader. Not a live region (the
+  // failure is already spoken), so it is read once, in place.
+  function showAddError(info) { info.append(failMsg = el("p", "trimmings__error", "Couldn't add. Try again.")); }
+
+  function add(variantId, btn, p, info) {
+    var title = p.title;
+    failedId = 0;
+    if (failMsg) failMsg.remove();
+    btn.setAttribute(BUSY, "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
     // Captured now, while the button is still in the page: the theme may re-render the
@@ -254,18 +272,23 @@
     var host = btn.closest(MODAL);
     var where = btn.closest("[data-trimmings]").getAttribute("data-trimmings");
     if (doc.activeElement === btn || btn.contains(doc.activeElement)) rememberFocus(btn);
+    var idle = function () {
+      btn.removeAttribute(BUSY);
+      btn.classList.remove("is-busy");
+    };
     var ok = function () {
       sayWhenStill(title + " added to your cart.", where, host);
       // Themes may redraw well after the add on a slow network: keep putting focus back.
       if (pendingFocus) pendingFocus.until = now() + WINDOW;
-      btn.removeAttribute("aria-disabled");
-      btn.classList.remove("is-busy");
+      idle();
       refreshCart();
     };
     var fail = function () {
       sayWhenStill("Sorry, " + title + " could not be added. Please try again.", where, host);
-      btn.removeAttribute("aria-disabled");
-      btn.classList.remove("is-busy");
+      idle();
+      failedId = p.id;
+      // The theme may have rebuilt the card while the add was pending: then rebuild ours.
+      if (info.isConnected) showAddError(info); else renderAll();
     };
     var A = window.Shopify && Shopify.actions;
     if (A && typeof A.updateCart === "function") {
@@ -277,7 +300,7 @@
     }
     fetch(ROOT + "cart/add.js", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
+      headers: { "Content-Type": "application/json" }, // .js endpoints always answer JSON
       body: JSON.stringify({ items: [{ id: Number(variantId), quantity: 1, properties: { _upsell: attrs[0].value } }] })
     }).then(function (res) {
       if (!res.ok) { fail(); return; }
@@ -294,7 +317,7 @@
   }
 
   function refreshCart() {
-    return fetch(ROOT + "cart.js", { headers: { Accept: "application/json" } })
+    return fetch(ROOT + "cart.js")
       .then(function (r) { return r.json(); })
       .then(function (cart) {
         inCart = {};
@@ -327,7 +350,7 @@
 
   function place(container, where, mode) {
     var scope = where === "drawer" ? doc : (mode === "append" ? container : doc);
-    var old = scope.querySelector("[data-trimmings='" + where + "']");
+    var old = scope.querySelector("[data-trimmings=" + where + "]");
     var fresh = build(where);
     if (old) old.replaceWith(fresh);
     else if (mode === "append") container.append(fresh);
@@ -373,7 +396,7 @@
   }
 
   function renderAll() {
-    var slots = doc.querySelectorAll("[data-trimmings-slot='cart-page']");
+    var slots = doc.querySelectorAll("[data-trimmings-slot=cart-page]");
     for (var i = 0; i < slots.length; i++) place(slots[i], "cart-page", "append");
     if (data.template === "cart" && !slots.length) {
       var spot = findCartPage();
@@ -396,8 +419,9 @@
   var PROP_RE = /^_upsell\s*:?\s*\S*$/;
   var norm = function (t) { return String(t || "").replace(/\s+/g, " ").trim(); };
   function hideUpsellProperties() {
+    // Cart forms, and every drawer the registry knows.
     var scopes = doc.querySelectorAll(
-      "form[action*='/cart'], cart-drawer, cart-drawer-component, #CartDrawer, [data-cart-drawer], [class*='cart-drawer'], [id*='CartDrawer']"
+      "form[action*='/cart']," + REGISTRY.map(function (r) { return r.root; }).join()
     );
     for (var i = 0; i < scopes.length; i++) {
       var w = doc.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT), n;
@@ -436,7 +460,7 @@
       queued = false;
       var drawerOk = data.template === "cart" || !findDrawer() || section("drawer");
       var slotsOk = true;
-      var slots = doc.querySelectorAll("[data-trimmings-slot='cart-page']");
+      var slots = doc.querySelectorAll("[data-trimmings-slot=cart-page]");
       for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
       if (data.template === "cart" && !slots.length && cartStatus.indexOf("found") === 0 &&
           !section("cart-page")) slotsOk = false;

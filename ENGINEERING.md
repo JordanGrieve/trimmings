@@ -232,7 +232,8 @@ written in the PR.
 **Storefront script** (`storefront/trimmings.js`)
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
-  under 10 KB minified, and it is at 10.0 KB (10,204 bytes; 10 KiB is 10,240).
+  under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
+  (9,933 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
@@ -297,8 +298,11 @@ written in the PR.
   Meaningful images get real alt text. The preview iframe is `aria-hidden` + `inert`
   with a text equivalent.
 - Async results are announced:
-  - Storefront: the polite `role="status"` region placed **inside** the drawer's
-    `aria-modal` dialog (`liveRegion()` in `trimmings.js`).
+  - Storefront: a polite `aria-live` region placed **inside** the drawer's
+    `aria-modal` dialog (`liveRegion()` in `trimmings.js`). Each message replaces the
+    region's content with a new node in one step, once the page has stopped changing
+    (`sayWhenStill()`). NVDA on Horizon ignored a `role="status"` paragraph that was
+    emptied and refilled a moment later, and it drops speech whenever focus moves.
   - Admin: a hidden `aria-live` paragraph.
   - Form errors: an error summary that takes focus, with a "Go to step" button for
     errors on other steps (`app.setup.tsx`), and Polaris `error=` on the field.
@@ -462,9 +466,9 @@ written in the PR.
 ## 9. Performance
 
 - **Storefront card:**
-  - Keep it small: Shopify suggests under 10 KB JS. It is already 10.0 KB JS + 3.1 KB CSS
-    minified (`extensions/trimmings-cart/assets/`), so any addition must remove
-    something.
+  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.1 KB CSS
+    minified (`extensions/trimmings-cart/assets/`), so any addition must pay for itself
+    or remove something.
   - No network calls to us, no dependencies, no layout thrash on open.
   - Images are lazy, 120×120, with width and height set.
   - Shoppers must never wait on our server: data comes from Liquid metafields.

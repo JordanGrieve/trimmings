@@ -1,5 +1,6 @@
-// What Trimmings sends to Sentry, shared by the server (instrument.server.mjs) and the
-// admin's browser code (entry.client.tsx).
+// What Trimmings sends to Sentry and writes to error logs, shared by the server
+// (instrument.server.mjs, monitoring.server.ts) and the admin's browser code
+// (entry.client.tsx).
 //
 // We promise merchants we keep no customer data, and Shopify requests carry secrets:
 // webhook bodies hold customer details, query strings hold session tokens and HMACs,
@@ -22,6 +23,19 @@ export function scrubText(text: string | undefined): string | undefined;
 export function scrubText(text: string | undefined) {
   if (!text) return text;
   return SECRET_PATTERNS.reduce((s, re) => s.replace(re, FILTERED), text);
+}
+
+/**
+ * An error as one log entry: its scrubbed stack (which starts with the message), and
+ * nothing else. Printing the error object itself would also print its own properties:
+ * Shopify's GraphqlQueryError carries the response body and headers, Prisma errors
+ * the query. Logs go to Railway, outside Sentry's scrubbing.
+ */
+export function formatErrorForLog(err: unknown): string {
+  if (err instanceof Error) {
+    return scrubText(typeof err.stack === "string" ? err.stack : `${err.name}: ${err.message}`);
+  }
+  return scrubText(String(err));
 }
 
 /** Drops the query string and fragment: Shopify puts id_token, hmac and session there. */

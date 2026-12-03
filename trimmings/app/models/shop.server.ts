@@ -14,6 +14,16 @@ const NS = "trimmings";
 /** An error whose message is safe to show the merchant. */
 export class UserFacingError extends Error {}
 
+/**
+ * The config metafield changed between our read and our write (Shopify's
+ * compare-and-set said STALE_OBJECT), so nothing was written.
+ */
+export class StaleConfigError extends UserFacingError {
+  constructor() {
+    super("These settings were changed somewhere else just now, so yours weren't saved. Save again to choose which to keep.");
+  }
+}
+
 export function gidToId(gid: string): bigint {
   return BigInt(gid.split("/").pop()!);
 }
@@ -31,6 +41,12 @@ export interface ShopContext {
   currency: string;
   timeZone: string;
   config: UpsellConfig;
+  /**
+   * The config metafield's compareDigest as read, or null if there isn't one yet.
+   * saveConfig sends it back so Shopify refuses the write if anyone changed the
+   * config in between (see shopify.dev metafieldsSet: compare-and-set).
+   */
+  configDigest: string | null;
   isNew: boolean;
 }
 
@@ -41,7 +57,10 @@ export interface ShopContext {
 export async function ensureShop(admin: Admin): Promise<ShopContext> {
   const data = await gql<{
     shop: { id: string; myshopifyDomain: string; currencyCode: string; taxesIncluded: boolean; ianaTimezone: string };
-    currentAppInstallation: { id: string; config: { jsonValue: UpsellConfig } | null };
+    currentAppInstallation: {
+      id: string;
+      config: { jsonValue: UpsellConfig; compareDigest: string } | null;
+    };
   }>(
     admin,
     `#graphql
@@ -49,7 +68,7 @@ export async function ensureShop(admin: Admin): Promise<ShopContext> {
       shop { id myshopifyDomain currencyCode taxesIncluded ianaTimezone }
       currentAppInstallation {
         id
-        config: metafield(namespace: "${NS}", key: "config") { jsonValue }
+        config: metafield(namespace: "${NS}", key: "config") { jsonValue compareDigest }
       }
     }`,
   );
@@ -82,6 +101,7 @@ export async function ensureShop(admin: Admin): Promise<ShopContext> {
     currency: data.shop.currencyCode,
     timeZone: data.shop.ianaTimezone || "UTC",
     config: existing ?? defaultConfig(row.offerId),
+    configDigest: data.currentAppInstallation.config?.compareDigest ?? null,
     isNew: !existing,
   };
 }
@@ -198,6 +218,12 @@ async function bestSellers(admin: Admin): Promise<ResolvedSource> {
 /**
  * Save settings: write both app-owned metafields that the theme extension reads,
  * then record an audit row. The storefront never calls our server.
+ *
+ * The config write is compare-and-set against `ctx.configDigest`: if the config
+ * changed since ensureShop read it (another tab, another staff member, Home's
+ * pause/resume, the Free plan limit), Shopify writes neither metafield and this
+ * throws StaleConfigError. The metafield is the source of truth; `config_version`
+ * is only an audit counter, bumped after the write.
  */
 export async function saveConfig(
   admin: Admin,
@@ -214,12 +240,12 @@ export async function saveConfig(
   const finalConfig: UpsellConfig = { ...config, offerId: ctx.config.offerId };
 
   const data = await gql<{
-    metafieldsSet: { userErrors: { field: string[]; message: string }[] };
+    metafieldsSet: { userErrors: { field: string[]; message: string; code: string | null }[] };
   }>(
     admin,
     `#graphql
     mutation TrimmingsSaveConfig($metafields: [MetafieldsSetInput!]!) {
-      metafieldsSet(metafields: $metafields) { userErrors { field message } }
+      metafieldsSet(metafields: $metafields) { userErrors { field message code } }
     }`,
     {
       metafields: [
@@ -229,6 +255,8 @@ export async function saveConfig(
           key: "config",
           type: "json",
           value: JSON.stringify(finalConfig),
+          // null = "only if it doesn't exist yet" (two first-time saves at once).
+          compareDigest: ctx.configDigest,
         },
         {
           ownerId: ctx.installationId,
@@ -241,6 +269,7 @@ export async function saveConfig(
     },
   );
   const errs = data.metafieldsSet.userErrors;
+  if (errs.some((e) => e.code === "STALE_OBJECT")) throw new StaleConfigError();
   if (errs.length) throw new Error(errs.map((e) => e.message).join("; "));
 
   await withShop(ctx.shopId, async (tx) => {
@@ -308,41 +337,54 @@ export async function refreshProductList(admin: Admin): Promise<"updated" | "ski
   return "updated";
 }
 
-/** Switch the storefront upsell on or off without touching other settings. */
+/**
+ * Switch the storefront upsell on or off without touching other settings.
+ *
+ * Compare-and-set, like saveConfig: this rewrites the whole config JSON, so
+ * without it a merchant's save landing between our read and our write would be
+ * overwritten with the old settings. On a clash, read again and retry once.
+ */
 export async function setEnabled(admin: Admin, enabled: boolean): Promise<void> {
-  const data = await gql<{
-    currentAppInstallation: { id: string; config: { jsonValue: UpsellConfig } | null };
-  }>(
-    admin,
-    `#graphql
-    query TrimmingsEnabled {
-      currentAppInstallation {
-        id
-        config: metafield(namespace: "${NS}", key: "config") { jsonValue }
-      }
-    }`,
-  );
-  const config = data.currentAppInstallation.config?.jsonValue;
-  if (!config || config.enabled === enabled) return;
-  const res = await gql<{ metafieldsSet: { userErrors: { message: string }[] } }>(
-    admin,
-    `#graphql
-    mutation TrimmingsSetEnabled($metafields: [MetafieldsSetInput!]!) {
-      metafieldsSet(metafields: $metafields) { userErrors { message } }
-    }`,
-    {
-      metafields: [
-        {
-          ownerId: data.currentAppInstallation.id,
-          namespace: NS,
-          key: "config",
-          type: "json",
-          value: JSON.stringify({ ...config, enabled }),
-        },
-      ],
-    },
-  );
-  if (res.metafieldsSet.userErrors.length) {
-    throw new Error(res.metafieldsSet.userErrors.map((e) => e.message).join("; "));
+  for (let attempt = 1; ; attempt++) {
+    const data = await gql<{
+      currentAppInstallation: {
+        id: string;
+        config: { jsonValue: UpsellConfig; compareDigest: string } | null;
+      };
+    }>(
+      admin,
+      `#graphql
+      query TrimmingsEnabled {
+        currentAppInstallation {
+          id
+          config: metafield(namespace: "${NS}", key: "config") { jsonValue compareDigest }
+        }
+      }`,
+    );
+    const current = data.currentAppInstallation.config;
+    if (!current || current.jsonValue.enabled === enabled) return;
+    const res = await gql<{ metafieldsSet: { userErrors: { message: string; code: string | null }[] } }>(
+      admin,
+      `#graphql
+      mutation TrimmingsSetEnabled($metafields: [MetafieldsSetInput!]!) {
+        metafieldsSet(metafields: $metafields) { userErrors { message code } }
+      }`,
+      {
+        metafields: [
+          {
+            ownerId: data.currentAppInstallation.id,
+            namespace: NS,
+            key: "config",
+            type: "json",
+            value: JSON.stringify({ ...current.jsonValue, enabled }),
+            compareDigest: current.compareDigest,
+          },
+        ],
+      },
+    );
+    const errs = res.metafieldsSet.userErrors;
+    if (errs.some((e) => e.code === "STALE_OBJECT") && attempt < 2) continue;
+    if (errs.length) throw new Error(errs.map((e) => e.message).join("; "));
+    return;
   }
 }

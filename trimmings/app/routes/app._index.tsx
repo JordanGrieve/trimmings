@@ -8,7 +8,7 @@ import { ensureShop, setEnabled } from "../models/shop.server";
 import { planSummary, type PlanSummary } from "../models/billing.server";
 import { homeStats } from "../models/stats.server";
 import { formatMinor, requestLocale } from "../lib/money";
-import { FREE_ORDER_LIMIT } from "../lib/pricing";
+import { overFreeLimit } from "../lib/pricing";
 import { withShop } from "../db.server";
 import { parsePage, parseRange, percentChange, RANGE_DAYS, SALES_PAGE_SIZE, type SaleStatus } from "../lib/stats";
 import { themeEditorLinks, usePlacement } from "../lib/use-placement";
@@ -48,9 +48,9 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const intent = (await request.formData()).get("intent");
   if (intent === "pause") await setEnabled(admin, false);
   if (intent === "resume") {
-    // Over the Free plan's limit, only an upgrade (or next month) switches it back on.
-    const s = await planSummary(ctx.shopId, ctx.timeZone);
-    if (s.plan === "free" && s.ordersThisMonth >= FREE_ORDER_LIMIT) throw appRedirect("/app/plans");
+    // Over the Free plan's limit, only an upgrade, pay-as-you-go or next month
+    // switches it back on.
+    if (overFreeLimit(await planSummary(ctx.shopId, ctx.timeZone))) throw appRedirect("/app/plans");
     await setEnabled(admin, true);
     await withShop(ctx.shopId, (tx) =>
       tx.shop.update({ where: { shopId: ctx.shopId }, data: { limitPaused: false } }),

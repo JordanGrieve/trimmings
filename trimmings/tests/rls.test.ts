@@ -1,10 +1,13 @@
 // Runs the real migrations in an in-process Postgres (PGlite) and checks that
-// row-level security keeps every shop's data separate.
+// row-level security keeps every shop's data separate, and that the job queue's role
+// (trimmings_jobs) can run pg-boss but never reach shop data.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
+import { PgBoss, fromPglite, getConstructionPlans } from "pg-boss";
+import { ROLE_FACTS_SQL, roleProblem, type RoleFacts } from "../app/lib/startup-checks.ts";
 
 const db = new PGlite();
 const A = 1001n;
@@ -27,6 +30,9 @@ before(async () => {
   await db.exec("create role app_owner nologin nosuperuser nobypassrls");
   await db.exec("grant create, usage on schema public to app_owner");
   await db.exec("create role app_rw nologin nosuperuser nobypassrls");
+  await db.exec("create role trimmings_jobs nologin nosuperuser nobypassrls");
+  // The owner creates the pgboss schema (as scripts/migrate-jobs.mjs does before a deploy).
+  await db.exec(`do $$ begin execute format('grant create on database %I to app_owner', current_database()); end $$`);
   await db.exec("set role app_owner");
   const dir = join(import.meta.dirname, "..", "prisma", "migrations");
   for (const m of readdirSync(dir).filter((d) => /^\d+_/.test(d)).sort()) {
@@ -46,8 +52,22 @@ before(async () => {
     );
     await db.exec("commit");
   }
+  // pg-boss's real schema, installed by the owner, then the grants the deploy script applies.
+  await db.exec(getConstructionPlans("pgboss"));
+  const granted = await db.query<{ ok: boolean }>("select grant_jobs_role() as ok");
+  assert.equal(granted.rows[0].ok, true);
   await db.exec("reset role");
 });
+
+async function asRole<T>(role: string, fn: () => Promise<T>): Promise<T> {
+  await db.exec("begin");
+  try {
+    await db.exec(`set local role ${role}`);
+    return await fn();
+  } finally {
+    await db.exec("rollback");
+  }
+}
 
 test("no shop context → zero rows (fail closed)", async () => {
   const r = await asApp(null, () => db.query("select * from upsell_orders"));
@@ -107,4 +127,74 @@ test("the app can append to the billing ledger but never edit or delete it", asy
   assert.equal((ok.rows[0] as { n: number }).n, 1);
   await assert.rejects(asApp(A, async () => { await insert(); await db.query("update usage_ledger set sales_delta_usd_cents = 0"); }), /permission denied/);
   await assert.rejects(asApp(A, async () => { await insert(); await db.query("delete from usage_ledger"); }), /permission denied/);
+});
+
+test("the jobs role cannot read or write any app table, or call the shop lookups", async () => {
+  const tables = await db.query<{ name: string }>(
+    "select format('%I', tablename) as name from pg_tables where schemaname = 'public' order by 1",
+  );
+  assert.ok(tables.rows.some((t) => t.name === "shops") && tables.rows.some((t) => t.name === '"Session"'));
+  for (const { name } of tables.rows) {
+    await assert.rejects(asRole("trimmings_jobs", () => db.query(`select * from ${name} limit 1`)), /permission denied/, name);
+    await assert.rejects(asRole("trimmings_jobs", () => db.query(`delete from ${name}`)), /permission denied/, name);
+  }
+  await assert.rejects(
+    asRole("trimmings_jobs", () => db.query("insert into shops (shop_id, domain, currency, offer_id) values (3, 'c', 'GBP', 'x')")),
+    /permission denied/,
+  );
+  await assert.rejects(asRole("trimmings_jobs", () => db.query("select * from active_shops()")), /permission denied/);
+  await assert.rejects(asRole("trimmings_jobs", () => db.query("select resolve_shop('a.myshopify.com')")), /permission denied/);
+  await assert.rejects(asRole("trimmings_jobs", () => db.query("select grant_jobs_role()")), /permission denied/);
+});
+
+test("pg-boss runs as the jobs role with migrations off, as the app starts it", async () => {
+  await db.exec("set role trimmings_jobs");
+  const boss = new PgBoss({ db: fromPglite(db), backend: "pglite", schema: "pgboss", migrate: false, reindex: false });
+  const errors: unknown[] = [];
+  boss.on("error", (err) => errors.push(err));
+  try {
+    await boss.start();
+    await boss.createQueue("process-order", { retryLimit: 6, retryDelay: 30, retryBackoff: true });
+    await boss.createQueue("process-order"); // again, as every restart does
+    const id = await boss.send("process-order", { shop: "a.myshopify.com", shopId: "1001" }, { singletonKey: "1001:1" });
+    assert.ok(id);
+    const [job] = await boss.fetch("process-order");
+    assert.equal(job.id, id);
+    await boss.complete("process-order", job.id);
+    await boss.createQueue("refresh-all");
+    await boss.schedule("refresh-all", "15 3 * * *");
+    await boss.unschedule("refresh-all");
+    await boss.supervise(); // the maintenance pass: retention, expiry, stats, bloat check
+    // A queue with its own table needs CREATE, which this role must not have.
+    await assert.rejects(boss.createQueue("own-table", { partition: true }), /permission denied|must be owner/);
+  } finally {
+    await boss.stop({ graceful: false });
+    await db.exec("reset role");
+  }
+  assert.deepEqual(errors, []);
+});
+
+test("startup's role check accepts app_rw and trimmings_jobs and refuses the rest", async () => {
+  const facts = async (role: string) => (await asRole(role, () => db.query<RoleFacts>(ROLE_FACTS_SQL))).rows[0];
+  assert.equal(roleProblem("app", await facts("app_rw")), null);
+  assert.equal(roleProblem("jobs", await facts("trimmings_jobs")), null);
+  // The owner bypasses RLS; app_rw reaches the shop tables.
+  assert.match(roleProblem("app", await facts("app_owner")) ?? "", /bypasses row-level security/);
+  assert.match(roleProblem("jobs", await facts("app_owner")) ?? "", /bypasses row-level security/);
+  assert.match(roleProblem("jobs", await facts("app_rw")) ?? "", /can reach the app's tables/);
+  // PGlite's default user is a superuser.
+  const su = (await db.query<RoleFacts>(ROLE_FACTS_SQL)).rows[0];
+  assert.match(roleProblem("jobs", su) ?? "", /bypasses row-level security/);
+  // A restricted role that was never granted pg-boss's tables: the queue would never
+  // start, so startup refuses it rather than letting /healthz pass.
+  await db.exec("create role jobs_without_grant nologin nosuperuser nobypassrls");
+  assert.equal((await facts("jobs_without_grant")).uses_job_tables, false);
+  assert.match(roleProblem("jobs", await facts("jobs_without_grant")) ?? "", /can't use pg-boss's tables/);
+  // Read-only on the job table is not enough: the queue must insert and update jobs.
+  // (has_table_privilege with a comma-separated list is true if ANY one is held.)
+  await db.exec("create role jobs_read_only nologin nosuperuser nobypassrls");
+  await db.exec("grant usage on schema pgboss to jobs_read_only");
+  await db.exec("grant select on pgboss.job to jobs_read_only");
+  assert.equal((await facts("jobs_read_only")).uses_job_tables, false);
+  assert.match(roleProblem("jobs", await facts("jobs_read_only")) ?? "", /can't use pg-boss's tables/);
 });

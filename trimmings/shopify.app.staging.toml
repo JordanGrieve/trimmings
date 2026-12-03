@@ -1,0 +1,40 @@
+# STAGING config: a separate Shopify app ("Trimmings Staging", Waypoint Group org) for the
+# Railway `staging` environment, installed on the dev store only. Deploy it with
+#   npx shopify app deploy --config staging --allow-updates
+# Production is shopify.app.toml; local dev is shopify.app.dev.toml.
+
+client_id = "5b9f4dcd9a46d4b8c64ccb905e3e32dd"
+name = "Trimmings Staging"
+embedded = true
+application_url = "https://trimmings-web-staging.up.railway.app"
+
+[access_scopes]
+# Same scopes as production (see shopify.app.toml for why each is needed).
+scopes = "read_products,read_orders,read_themes"
+
+[network_access]
+allowed_sources = [ ]
+
+[webhooks]
+api_version = "2026-10" # match ApiVersion.October26 in app/shopify.server.ts
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/uninstalled"
+  topics = [ "app/uninstalled" ]
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/app/scopes_update"
+  topics = [ "app/scopes_update" ]
+
+  # Orders/refunds webhooks are left out, as in shopify.app.dev.toml: Shopify only allows
+  # them once protected customer data access is granted. RECONCILE_CRON polls instead.
+
+  [[webhooks.subscriptions]]
+  uri = "/webhooks/compliance"
+  compliance_topics = [ "customers/data_request", "customers/redact", "shop/redact" ]
+
+[auth]
+redirect_urls = [ "https://trimmings-web-staging.up.railway.app/auth/callback", "https://trimmings-web-staging.up.railway.app/api/auth" ]
+
+[build]
+automatically_update_urls_on_dev = false

@@ -1,15 +1,34 @@
 import { useEffect, useRef, useState } from "react";
 import type {
   ActionFunctionArgs,
+  ClientActionFunctionArgs,
   HeadersFunction,
   LoaderFunctionArgs,
+  ShouldRevalidateFunction,
 } from "react-router";
-import { redirect, useFetcher, useLoaderData } from "react-router";
+import { data as withStatus, isRouteErrorResponse, redirect, useFetcher, useLoaderData } from "react-router";
 import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { ensureShop, saveConfig, UserFacingError } from "../models/shop.server";
-import { FREE_ORDER_LIMIT, TIERS } from "../lib/pricing";
+import { ensureShop, saveConfig, StaleConfigError, UserFacingError } from "../models/shop.server";
+import { FREE_ORDER_LIMIT, overFreeLimit, TIERS } from "../lib/pricing";
+import { planSummary } from "../models/billing.server";
+import {
+  assessDraft,
+  checkBase,
+  classifySaveFailure,
+  clearDraft,
+  draftKey,
+  probeStore,
+  readDraft,
+  saveFailureMessage,
+  settingsFingerprint,
+  titlesFor,
+  writeDraft,
+  type DraftStore,
+  type SaveFailureKind,
+  type SetupDraft,
+} from "../lib/setup-draft";
 import {
   MAX_PICKED_PRODUCTS,
   validateConfig,
@@ -73,28 +92,88 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
 
 export const meta = () => [{ title: "Upsell · Trimmings" }];
 
+interface SaveResult {
+  ok: boolean;
+  errors: Record<string, string>;
+  /** Someone else saved different settings since this page loaded them. */
+  conflict?: { config: UpsellConfig; base: string };
+  /** Set by clientAction: the save never got an answer from us. */
+  failure?: SaveFailureKind;
+}
+
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, sessionToken } = await authenticate.admin(request);
-  const ctx = await ensureShop(admin);
-  const body = (await request.json()) as { config: unknown; goLive: boolean };
+  const body = (await request.json()) as { config: unknown; goLive: boolean; base?: unknown };
 
   const { config, errors } = validateConfig(body.config);
-  if (!config) return { ok: false, errors };
+  if (!config) return { ok: false, errors } satisfies SaveResult;
+  const staff = sessionToken?.sub ? BigInt(sessionToken.sub) : null;
+  const base = typeof body.base === "string" ? body.base : null;
 
-  try {
-    const staff = sessionToken?.sub ? BigInt(sessionToken.sub) : null;
-    // Going live needs no approval: every store starts on the Free plan, and paid
-    // plans are chosen on the Plan page.
-    const enabled = body.goLive ? true : ctx.config.enabled;
-    await saveConfig(admin, ctx, { ...config, enabled }, staff);
-  } catch (e) {
-    if (e instanceof UserFacingError) return { ok: false, errors: { form: e.message } };
-    throw e;
+  // Two tries: Shopify's compare-and-set refuses the write if the config changed
+  // after ensureShop read it. If only `enabled` changed (Home's pause/resume, the
+  // Free plan limit), the second read passes checkBase and the save goes through.
+  let overLimit = false;
+  for (let attempt = 1; ; attempt++) {
+    const ctx = await ensureShop(admin);
+    if (checkBase(base, ctx.config, config) === "conflict") {
+      return withStatus(
+        {
+          ok: false,
+          errors: {},
+          conflict: { config: ctx.config, base: settingsFingerprint(ctx.config) },
+        } satisfies SaveResult,
+        { status: 409 },
+      );
+    }
+    try {
+      // Going live needs no approval: every store starts on the Free plan, and paid
+      // plans are chosen on the Plan page.
+      // But a store past the Free limit (no pay-as-you-go) can't switch the card back on
+      // here: save the edits, keep it as it is, and send them to the Plan page, as
+      // Home's resume does. Otherwise Go live would run the card free past the limit.
+      overLimit = body.goLive && overFreeLimit(await planSummary(ctx.shopId, ctx.timeZone));
+      const enabled = body.goLive && !overLimit ? true : ctx.config.enabled;
+      await saveConfig(admin, ctx, { ...config, enabled }, staff);
+      break;
+    } catch (e) {
+      if (e instanceof StaleConfigError && attempt < 2) continue;
+      if (e instanceof UserFacingError) return { ok: false, errors: { form: e.message } } satisfies SaveResult;
+      throw e;
+    }
   }
 
+  if (overLimit) throw redirect("/app/plans");
   if (body.goLive) throw redirect("/app?live=1");
-  return { ok: true, errors: {} as Record<string, string> };
+  return { ok: true, errors: {} } satisfies SaveResult;
 };
+
+/**
+ * Runs in the browser around the server action. Without it, a save that can't
+ * reach us (offline, Railway down or mid-deploy, a 5xx) throws into the error
+ * boundary, which replaces the whole form and loses the merchant's edits. Here it
+ * becomes a result the page can show while keeping the form and the local draft.
+ * Server errors are already reported to Sentry by the server; network failures
+ * are the merchant's connection, so neither is reported again here.
+ */
+export const clientAction = async ({ serverAction }: ClientActionFunctionArgs): Promise<SaveResult> => {
+  if (!navigator.onLine) return { ok: false, errors: {}, failure: "offline" };
+  try {
+    return await serverAction<typeof action>();
+  } catch (e) {
+    // The redirect after going live, and Shopify's auth responses.
+    if (e instanceof Response) throw e;
+    const status = isRouteErrorResponse(e) ? e.status : e instanceof TypeError ? undefined : 500;
+    return { ok: false, errors: {}, failure: classifySaveFailure({ online: navigator.onLine, status }) };
+  }
+};
+
+/**
+ * A save that failed or was refused changed nothing, so don't reload the page's
+ * data: offline that reload would fail too and land on the error page.
+ */
+export const shouldRevalidate: ShouldRevalidateFunction = ({ actionResult, defaultShouldRevalidate }) =>
+  (actionResult as SaveResult | undefined)?.ok === false ? false : defaultShouldRevalidate;
 
 type Step = 1 | 2 | 3;
 const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
@@ -205,10 +284,17 @@ function Choices({
   );
 }
 
+type Problem =
+  | { kind: "failure"; failure: SaveFailureKind }
+  | { kind: "conflict"; config: UpsellConfig; base: string };
+
+const draftTime = (ms: number) =>
+  new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(ms);
+
 export default function Setup() {
   const data = useLoaderData<typeof loader>();
   const shopify = useAppBridge();
-  const fetcher = useFetcher<typeof action>();
+  const fetcher = useFetcher<typeof clientAction>();
 
   const [step, setStep] = useState<Step>(1);
   // New shops go step by step; returning merchants can jump anywhere.
@@ -228,14 +314,104 @@ export default function Setup() {
   const [config, setConfig] = useState<UpsellConfig>(data.config);
   const [saved, setSaved] = useState<UpsellConfig>(data.config);
   const submitted = useRef<UpsellConfig>(data.config);
+  const lastGoLive = useRef(false);
   const [titles, setTitles] = useState<Record<string, string>>(data.titles);
   const preview = useFetcher<typeof previewLoader>();
   const [device, setDevice] = useState<"mobile" | "desktop">("mobile");
   const errors = fetcher.data?.errors ?? {};
   const saving = fetcher.state !== "idle";
   const dirty = JSON.stringify(config) !== JSON.stringify(saved);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  // Discarding (or a save landing) makes the form clean again: a "not saved yet" banner
+  // must go with it, or the offline retry would re-save unchanged settings. Only on the
+  // dirty → clean change, so a failed Go live on an untouched new shop keeps its banner.
+  const wasDirty = useRef(dirty);
+  useEffect(() => {
+    if (wasDirty.current && !dirty) setProblem(null);
+    wasDirty.current = dirty;
+  }, [dirty]);
+  // Hidden polite live region for things that happen without a click (a restored
+  // draft on load, an automatic retry when the connection comes back).
+  const [announcement, setAnnouncement] = useState("");
+
+  // ── Local draft ──────────────────────────────────────────────────────────
+  // Unsaved edits are copied to this browser's storage as the merchant works, so a
+  // dropped connection, a server error or a closed tab doesn't lose them.
+  const key = draftKey(data.shop);
+  const store = useRef<DraftStore | null>(null);
+  const [storeChecked, setStoreChecked] = useState(false);
+  const [offer, setOffer] = useState<{ draft: SetupDraft; stale: boolean } | null>(null);
+  // Whether the current edits really are in storage, so messages never over-promise.
+  const [kept, setKept] = useState(false);
+
+  useEffect(() => {
+    // Client only (no storage during server render). Blocked storage (Safari's
+    // third-party iframe rules, private modes) just means no drafts.
+    store.current = probeStore(() => window.localStorage);
+    const found = assessDraft(readDraft(store.current, key), data.config, Date.now());
+    if (found.kind === "discard") clearDraft(store.current, key);
+    if (found.kind === "offer") {
+      setOffer({ draft: found.draft, stale: found.stale });
+      setAnnouncement(
+        `You have unsaved changes from ${draftTime(found.draft.savedAt)}. Restore or discard them at the top of the page.`,
+      );
+    }
+    setStoreChecked(true);
+    // Once per page load: later loader revalidations must not re-offer the draft.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    // Leave the stored draft alone until the merchant has answered the offer.
+    if (!storeChecked || offer) return;
+    if (dirty) {
+      setKept(
+        writeDraft(store.current, key, {
+          savedAt: Date.now(),
+          base: settingsFingerprint(saved),
+          config,
+          titles: titlesFor(config, titles),
+        }),
+      );
+    } else {
+      clearDraft(store.current, key);
+      setKept(false);
+    }
+  }, [storeChecked, offer, dirty, config, saved, titles, key]);
+
+  const focusStepHeading = () => requestAnimationFrame(() => stepHeading.current?.focus());
+
+  const restoreDraft = () => {
+    if (!offer) return;
+    // `enabled` and `offerId` belong to the server, never to an old draft.
+    setConfig({ ...offer.draft.config, enabled: saved.enabled, offerId: saved.offerId });
+    setTitles((t) => ({ ...t, ...offer.draft.titles }));
+    setOffer(null);
+    setAnnouncement("Unsaved changes restored.");
+    focusStepHeading();
+  };
+
+  const discardDraft = () => {
+    clearDraft(store.current, key);
+    setOffer(null);
+    setAnnouncement("Unsaved changes discarded.");
+    focusStepHeading();
+  };
+
+  // Browser close or reload with unsaved edits. Shopify's save bar only blocks
+  // navigation inside the admin, and new shops don't show it at all.
+  useEffect(() => {
+    if (!dirty) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [dirty]);
 
   // Load the merchant's real products into the preview whenever the source changes.
+  // Offline, wait for the connection: a failed fetcher load lands on the error page.
   const sourceKey = JSON.stringify(config.source);
   useEffect(() => {
     const q = new URLSearchParams();
@@ -246,7 +422,14 @@ export default function Setup() {
     } else {
       config.source.productIds.forEach((id) => q.append("productId", id));
     }
-    if ([...q.keys()].length) preview.load(`/app/preview-products?${q}`);
+    if (![...q.keys()].length) return;
+    const load = () => preview.load(`/app/preview-products?${q}`);
+    if (navigator.onLine) {
+      load();
+      return;
+    }
+    window.addEventListener("online", load, { once: true });
+    return () => window.removeEventListener("online", load);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sourceKey]);
 
@@ -254,16 +437,31 @@ export default function Setup() {
   // alert); on success the button keeps focus, because it never disables itself.
   const errorSummary = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!fetcher.data) return;
-    if (fetcher.data.ok) {
+    const result = fetcher.data;
+    if (!result) return;
+    if (result.ok) {
+      // Saved from a button in a problem banner, which is about to go: move focus to
+      // the step heading rather than the page body. Not otherwise: a save from
+      // Shopify's save bar keeps focus in the admin.
+      const focusInBanner = !!errorSummary.current?.contains(document.activeElement);
       setSaved(submitted.current);
+      setProblem(null);
       shopify.toast.show("Saved");
-    } else {
-      // Next frame: on the first error the list has only just been inserted into
-      // Polaris's page layout and can't take focus in the same tick.
-      const id = requestAnimationFrame(() => errorSummary.current?.focus());
-      return () => cancelAnimationFrame(id);
+      if (focusInBanner) focusStepHeading();
+      return;
     }
+    setProblem(
+      result.failure
+        ? { kind: "failure", failure: result.failure }
+        : result.conflict
+          ? { kind: "conflict", ...result.conflict }
+          : null,
+    );
+    // Next frame: on the first error the list has only just been inserted into
+    // Polaris's page layout and can't take focus in the same tick.
+    const id = requestAnimationFrame(() => errorSummary.current?.focus());
+    return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, shopify]);
 
   const { placement } = usePlacement(step === 3);
@@ -292,10 +490,43 @@ export default function Setup() {
     });
   };
 
-  const submit = (goLive: boolean) => {
+  // `base` tells the server which live settings these edits started from, so it
+  // can refuse to overwrite someone else's newer save.
+  const submit = (goLive: boolean, base = settingsFingerprint(saved)) => {
     if (saving) return;
     submitted.current = config;
-    fetcher.submit({ config, goLive } as never, { method: "POST", encType: "application/json" });
+    lastGoLive.current = goLive;
+    fetcher.submit({ config, goLive, base } as never, { method: "POST", encType: "application/json" });
+  };
+  // The latest submit, for listeners added in an earlier render.
+  const retry = useRef(() => {});
+  useEffect(() => {
+    retry.current = () => submit(lastGoLive.current);
+  });
+
+  // Offline: try once more as soon as the browser says the connection is back.
+  useEffect(() => {
+    if (problem?.kind !== "failure" || problem.failure !== "offline") return;
+    const onOnline = () => {
+      setAnnouncement("You're back online. Saving your changes…");
+      retry.current();
+    };
+    window.addEventListener("online", onOnline, { once: true });
+    return () => window.removeEventListener("online", onOnline);
+  }, [problem]);
+
+  // Conflict: keep the merchant's edits and save them over the newer settings.
+  const keepMine = (latest: { config: UpsellConfig; base: string }) => {
+    setSaved(latest.config);
+    submit(lastGoLive.current, latest.base);
+  };
+  // Conflict: drop the edits and load what's live now.
+  const loadLatest = (latest: UpsellConfig) => {
+    setSaved(latest);
+    setConfig(latest);
+    setProblem(null);
+    setAnnouncement("Loaded the latest settings. Your changes were discarded.");
+    focusStepHeading();
   };
 
   // Only show products that belong to the current choice (not a stale response).
@@ -354,7 +585,54 @@ export default function Setup() {
         </SaveBar>
       )}
 
-      {Object.keys(errors).length > 0 && (
+      <p className="trm-sr" aria-live="polite">
+        {announcement}
+      </p>
+
+      {offer && (
+        <s-banner tone="warning" heading="You have unsaved changes">
+          <s-paragraph>
+            {offer.stale
+              ? `From ${draftTime(offer.draft.savedAt)}. Since then, these settings were changed in another tab or by another staff member. If you restore and save, your changes replace theirs.`
+              : `From ${draftTime(offer.draft.savedAt)}. They weren't saved, so we kept them on this device.`}
+          </s-paragraph>
+          <s-button slot="secondary-actions" onClick={restoreDraft}>
+            Restore unsaved changes
+          </s-button>
+          <s-button slot="secondary-actions" onClick={discardDraft} accessibilityLabel="Discard unsaved changes">
+            Discard
+          </s-button>
+        </s-banner>
+      )}
+
+      {problem && (
+        <div ref={errorSummary} tabIndex={-1} style={{ outline: "none" }}>
+          {problem.kind === "failure" ? (
+            <s-banner tone="critical" heading="Your changes aren't saved yet">
+              <s-paragraph>{saveFailureMessage(problem.failure, kept)}</s-paragraph>
+              <s-button slot="secondary-actions" onClick={() => retry.current()}>
+                {saveLabel("Try again")}
+              </s-button>
+            </s-banner>
+          ) : (
+            <s-banner tone="warning" heading="These settings were changed somewhere else">
+              <s-paragraph>
+                Someone saved different settings in another tab or staff account after
+                you opened this page. Save yours to replace them, or load theirs and
+                lose your changes.
+              </s-paragraph>
+              <s-button slot="secondary-actions" onClick={() => keepMine(problem)}>
+                {saveLabel("Save my changes")}
+              </s-button>
+              <s-button slot="secondary-actions" onClick={() => loadLatest(problem.config)}>
+                Load the latest settings
+              </s-button>
+            </s-banner>
+          )}
+        </div>
+      )}
+
+      {!problem && Object.keys(errors).length > 0 && (
         <div ref={errorSummary} tabIndex={-1} style={{ outline: "none" }}>
           <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
             <s-unordered-list>

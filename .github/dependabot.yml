@@ -1,0 +1,51 @@
+# Version updates, monthly, into `staging` (ENGINEERING.md §3: feature work goes to
+# staging first). The 30-day cooldown keeps brand-new releases out: we only take a
+# version once it has been public for a month.
+#
+# Security updates (off in the repo settings today) would ignore `target-branch` and
+# `cooldown`: GitHub opens them against the default branch, `main`, straight away.
+# Retarget them to `staging` unless the fix is urgent.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /trimmings
+    target-branch: staging
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 30
+    open-pull-requests-limit: 5
+    groups:
+      # Every react-router package must stay on the same exact version, majors too,
+      # so they always move together in one PR. First matching group wins.
+      react-router:
+        patterns:
+          - react-router
+          - "@react-router/*"
+      # prisma and @prisma/client must match.
+      prisma:
+        patterns:
+          - prisma
+          - "@prisma/client"
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch
+
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: staging
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 30
+    open-pull-requests-limit: 5
+    groups:
+      minor-and-patch:
+        patterns:
+          - "*"
+        update-types:
+          - minor
+          - patch

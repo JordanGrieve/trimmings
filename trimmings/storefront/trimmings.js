@@ -271,7 +271,11 @@
     // drawer (removing it) before the add resolves.
     var host = btn.closest(MODAL);
     var where = btn.closest("[data-trimmings]").getAttribute("data-trimmings");
-    if (doc.activeElement === btn || btn.contains(doc.activeElement)) rememberFocus(btn);
+    // Wake the region with a silent change now. In Dawn's drawer NVDA dropped the
+    // first update a region got after the drawer opened, so "added" went unsaid
+    // (trimmings-test, 2026-12-03); with this, the real message is the second.
+    liveRegion(host).append(el("span"));
+    if (btn.contains(doc.activeElement)) rememberFocus(btn); // contains() includes btn itself
     var idle = function () {
       btn.removeAttribute(BUSY);
       btn.classList.remove("is-busy");

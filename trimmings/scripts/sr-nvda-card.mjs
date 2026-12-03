@@ -10,6 +10,8 @@
 //   aria    the same in a Dawn-style drawer (role=dialog aria-modal, theme Escape key)
 //   store   the deployed card on trimmings-test, Horizon preview theme 203783143798
 //           (adds real lines to the dev store's cart, then clears the cart)
+//   store-dawn  the same on the store's live Dawn-based theme ("test-data"). Its app
+//           embed decides which app's card loads (production or staging).
 //
 // Not part of `npm run check`: NVDA needs a real Windows desktop, so it can't run in
 // CI. Run it after changing storefront/* and before a release.
@@ -24,7 +26,7 @@
 // local relay listens on port 6837): Cancel is fine, the script only uses 127.0.0.1.
 //
 // Run (from trimmings/):
-//   node scripts/sr-nvda-card.mjs [dialog] [aria] [store]   (default: dialog aria)
+//   node scripts/sr-nvda-card.mjs [dialog] [aria] [store] [store-dawn]   (default: dialog aria)
 //   SR_CARD=local       store target: block the deployed card and run this checkout's
 //                       build (extensions/trimmings-cart/assets/trimmings.js) instead,
 //                       to check a card change on the real theme before releasing it
@@ -62,6 +64,9 @@ const HARNESS_TITLE = "Trimmings NVDA check";
 // Dev store only. Never point this at a live store.
 const STORE = "https://trimmings-test.myshopify.com";
 const STORE_PAGE = `${STORE}/?preview_theme_id=203783143798`;
+const STORE_DAWN_PAGE = `${STORE}/`; // the live theme, Dawn-based "test-data"
+const isStore = (kind) => kind === "store" || kind === "store-dawn";
+const storePage = (kind) => (kind === "store-dawn" ? STORE_DAWN_PAGE : STORE_PAGE);
 
 if (process.platform !== "win32") {
   console.error("NVDA runs on Windows only.");
@@ -436,7 +441,7 @@ async function useLocalCard() {
   console.log("  (card: this checkout's build, not the deployed one)");
 }
 
-async function openStore() {
+async function openStore(kind) {
   if (await evaluate("!!document.querySelector('input[type=password]')")) {
     await evaluate(
       `(()=>{const i=document.querySelector('input[type=password]');i.value=${JSON.stringify(storePassword())};i.form.submit();return true})()`,
@@ -444,7 +449,7 @@ async function openStore() {
     await sleep(4000);
   }
   // A cart with one non-suggested product, so the drawer has something in it.
-  await navigate(STORE_PAGE);
+  await navigate(storePage(kind));
   const variant = await evaluate(`(async()=>{
     await fetch('/cart/clear.js',{method:'POST'});
     const s=new Set((JSON.parse(document.getElementById('trimmings-data')?.textContent||'{"products":[]}').products||[]).map(p=>p.id));
@@ -455,33 +460,33 @@ async function openStore() {
   await evaluate(
     `fetch('/cart/add.js',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:[{id:${variant},quantity:1}]})}).then(r=>r.status)`,
   );
-  await navigate(STORE_PAGE);
+  await navigate(storePage(kind));
   if (
     !(await waitFor(
       "!!document.getElementById('trimmings-data') && window.__trimmings",
     ))
   )
-    throw new Error("the Trimmings app embed is not on the preview theme");
+    throw new Error(`the Trimmings app embed is not on ${storePage(kind)}`);
 }
 
 async function run(kind) {
   console.log(
-    `\n=== ${{ dialog: "Local harness, Horizon-style <dialog>", aria: "Local harness, Dawn-style role=dialog aria-modal", store: `Dev store, ${STORE_PAGE}` }[kind]} ===`,
+    `\n=== ${{ dialog: "Local harness, Horizon-style <dialog>", aria: "Local harness, Dawn-style role=dialog aria-modal", store: `Dev store, ${STORE_PAGE}`, "store-dawn": `Dev store, live Dawn-based theme, ${STORE_DAWN_PAGE}` }[kind]} ===`,
   );
-  if (kind !== "store") {
+  if (!isStore(kind)) {
     harnessFile = join(tmpdir(), `trimmings-sr-${kind}.html`);
     writeFileSync(harnessFile, page(kind));
   }
   const first =
-    kind === "store" ? `${STORE}/password` : pathToFileURL(harnessFile).href;
+    isStore(kind) ? `${STORE}/password` : pathToFileURL(harnessFile).href;
   await startChrome(first);
   try {
     await loaded(first);
-    if (kind === "store" && process.env.SR_CARD === "local")
+    if (isStore(kind) && process.env.SR_CARD === "local")
       await useLocalCard();
-    if (kind === "store") await openStore();
+    if (isStore(kind)) await openStore(kind);
     if (
-      kind === "store" &&
+      isStore(kind) &&
       process.env.SR_CARD === "local" &&
       (await evaluate("window.__srDeployedRan !== false"))
     )
@@ -501,7 +506,10 @@ async function run(kind) {
     // after the window is in front gives NVDA a focus event to follow; without one it
     // can keep reading the window it had before.
     const openDrawer =
-      kind === "store"
+      kind === "store-dawn"
+        ? // Dawn's cart-drawer.js turns the header cart icon into the drawer's opener.
+          "Promise.race([customElements.whenDefined('cart-drawer'),new Promise((_,j)=>setTimeout(()=>j(new Error('cart-drawer never defined')),15000))]).then(()=>{const b=document.querySelector('#cart-icon-bubble');if(!b)throw new Error('no #cart-icon-bubble on this theme');b.click();return true})"
+        : kind === "store"
         ? // Horizon opens the drawer from the header's Cart button (on:click="#cart-drawer/toggle"),
           // and wires it up after load, so wait for its components first.
           "Promise.race([customElements.whenDefined('cart-drawer-component'),new Promise((_,j)=>setTimeout(()=>j(new Error('cart-drawer-component never defined')),15000))]).then(()=>{const b=document.querySelector('[aria-controls=cart-drawer]');if(!b)throw new Error('no Cart button with aria-controls=cart-drawer on this theme');if(b.getAttribute('aria-expanded')!=='true')b.click();return true})"
@@ -564,7 +572,29 @@ async function run(kind) {
     let addStep;
     for (let i = 0; i <= target; i++) {
       const c = card.cards[i];
-      const link = await step(`Tab to "${c.title}"`, key("Tab"));
+      let link = await step(`Tab to "${c.title}"`, key("Tab"));
+      if (i === 0) {
+        // NVDA's Tab after H usually starts at the heading, but on Dawn (focus parked
+        // on the drawer's own container) it started from there instead (2026-12-03).
+        // A shopper then tabs on through the cart lines, so do the same, and say so.
+        let extra = 0;
+        while (
+          extra < 15 &&
+          !(await evaluate(
+            "!!(document.activeElement && document.activeElement.closest('[data-trimmings]'))",
+          ))
+        ) {
+          extra++;
+          link = await step("Tab again (focus was outside the card)", key("Tab"));
+        }
+        expect(
+          kind,
+          "Tab after H starts at the card",
+          extra === 0,
+          `${extra} more Tab presses: Tab started from the theme's focus, not the heading`,
+          "note",
+        );
+      }
       expect(
         kind,
         `Tab: "${c.title}, link"`,
@@ -625,7 +655,7 @@ async function run(kind) {
     const added = await step(
       `Enter on Add (${title})`,
       key("Enter"),
-      kind === "store" ? 6000 : 3500,
+      isStore(kind) ? 6000 : 3500,
     );
     const msg = `${title} added to your cart.`;
     const addCount = added.said.filter((x) => x.includes(msg)).length;
@@ -758,7 +788,7 @@ async function run(kind) {
     await sleep(1500);
     const escStep = await step("Escape on a card button", key("Escape"), 2000);
     const closed = await evaluate(
-      "(()=>{const s=document.querySelector('[data-trimmings]');const m=s&&s.closest('dialog,[role=dialog]');if(!m)return true;return m.tagName==='DIALOG'?!m.open:(!!m.closest('[hidden]')||!m.getClientRects().length)})()",
+      "(()=>{const s=document.querySelector('[data-trimmings]');const m=s&&s.closest('dialog,[role=dialog]');if(!m)return true;return m.tagName==='DIALOG'?!m.open:(!!m.closest('[hidden]')||!m.getClientRects().length||getComputedStyle(m).visibility==='hidden')})()",
     );
     expect(
       kind,
@@ -767,7 +797,7 @@ async function run(kind) {
       joined(escStep),
     );
   } finally {
-    if (kind === "store" && ws) {
+    if (isStore(kind) && ws) {
       // Leave the dev store's cart as we found it (empty). Not fatal, but say so.
       const cleared = await evaluate(
         "fetch('/cart/clear.js',{method:'POST'}).then(r=>r.ok)",
@@ -784,7 +814,7 @@ async function run(kind) {
 }
 
 // ---- Main -----------------------------------------------------------------------
-const KINDS = ["dialog", "aria", "store"];
+const KINDS = ["dialog", "aria", "store", "store-dawn"];
 const args = process.argv.slice(2);
 const bad = args.filter((a) => !KINDS.includes(a));
 if (bad.length) {

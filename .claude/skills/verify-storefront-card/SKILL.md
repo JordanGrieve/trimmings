@@ -107,10 +107,12 @@ checks what NVDA says: "Add <product>, button", "<Option> for <product>, combo b
 not be added. Please try again.", focus kept in the drawer, Escape still closing it.
 Setup (once, in a scratch folder, no repo dependencies) is in the script's header.
 It sends real key presses to the window in front, so leave its Chrome window alone
-while it runs (about 2 minutes per target; it stops if another window takes the
-front). Only one NVDA can run at a time: it refuses to start if one is running. It
+while it runs (about 2 minutes per target; before every key it checks its own Chrome
+is in front, and stops if not). Only one NVDA can run at a time: it refuses to start if one is running. It
 needs `DEV_STORE_PASSWORD` for `store` (`ENV_FILE=` to point at the main checkout's
-`.env` from a worktree). Paste its PASS/FAIL/NOTE lines into the PR.
+`.env` from a worktree). Paste its PASS/FAIL/NOTE lines into the PR. If you can't
+run it (not on Windows, no desktop), list the NVDA steps in ENGINEERING.md §6 for a
+human.
 
 **Before a release, not every PR:** list these in the PR as "for a human to run"
 unless you ran them:

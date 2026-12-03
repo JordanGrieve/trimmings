@@ -169,7 +169,7 @@ document.addEventListener("keydown",function(e){if(e.key==="Escape"){var d=docum
 }
 
 // ---- Chrome over the DevTools protocol (same approach as tests/storefront-a11y) --
-let chrome, ws, dir;
+let chrome, ws, dir, harnessFile;
 let nextId = 0;
 const pending = new Map();
 
@@ -201,20 +201,36 @@ async function evaluate(expression) {
     );
   return m.result?.result?.value;
 }
+// The expression may throw while the page is still loading (an element not there
+// yet): treat that as "not yet" and keep polling until `tries` runs out.
 const waitFor = (expr, tries = 100) =>
   evaluate(
     `new Promise(r=>{let n=0;(function t(){let v;try{v=(${expr})}catch(e){}if(v||n++>${tries})r(v);else setTimeout(t,100)})()})`,
   );
+// Waits for a fresh page at `url`. Polls from here rather than inside the page,
+// because a navigation destroys the page's context mid-poll (evaluate then throws).
+async function loaded(url) {
+  const prefix = JSON.stringify(url.split("?")[0]);
+  for (let i = 0; i < 150; i++) {
+    const ok = await evaluate(
+      `!window.__srOld && location.href.startsWith(${prefix}) && document.readyState === "complete"`,
+    ).catch(() => false); // context destroyed mid-navigation: not loaded yet
+    if (ok) return;
+    await sleep(200);
+  }
+  throw new Error(`page did not load: ${url.split("?")[0]}`);
+}
+// Navigation starts from the page itself: Chrome opens on the first URL (so the page,
+// not the address bar, has keyboard focus) and a browser-side navigation could hand
+// focus back to the address bar. __srOld marks the page we are leaving.
 async function navigate(url) {
-  await send("Page.navigate", { url });
-  await sleep(500);
-  await waitFor(
-    `location.href.startsWith(${JSON.stringify(url.split("?")[0])}) && document.readyState === "complete"`,
-    200,
+  await evaluate(
+    `window.__srOld = true, location.href = ${JSON.stringify(url)}, true`,
   );
+  await loaded(url);
 }
 
-async function startChrome() {
+async function startChrome(url) {
   dir = mkdtempSync(join(tmpdir(), "trimmings-sr-"));
   chrome = spawn(
     chromePath,
@@ -227,7 +243,7 @@ async function startChrome() {
       "--window-position=0,0",
       "--window-size=1200,1100",
       `--user-data-dir=${dir}`,
-      "about:blank",
+      url,
     ],
     { stdio: "ignore" },
   );
@@ -291,38 +307,44 @@ async function stopChrome() {
 // misses, which opens a window in the user's own Chrome. So: PowerShell + user32.
 // Windows only lets the process that sent the last input take the foreground, so
 // `activate` first taps F24 (bound to nothing) and attaches to the foreground thread.
-let windowTitle = HARNESS_TITLE;
+// Windows are matched by the process we spawned, not by title, so the user's own
+// Chrome (which may have the same store open) is never brought forward.
 const WIN32 = `Add-Type -Name W -Namespace U -MemberDefinition '
 [DllImport("user32.dll")] public static extern System.IntPtr GetForegroundWindow();
 [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(System.IntPtr h, System.Text.StringBuilder s, int n);
-[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, System.IntPtr p);
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(System.IntPtr h, out uint p);
 [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
 [DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool f);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(System.IntPtr h);
 [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);
-[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, System.UIntPtr e);';`;
+[DllImport("user32.dll")] public static extern void keybd_event(byte v, byte s, uint f, System.UIntPtr e);';
+[uint32]$fgPid = 0; $fgw = [U.W]::GetForegroundWindow(); $fgThread = [U.W]::GetWindowThreadProcessId($fgw, [ref]$fgPid);`;
 function win(op) {
-  const title = windowTitle.replace(/'/g, "''");
   const ps =
     op === "activate"
-      ? `${WIN32} $h = (Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle.StartsWith('${title}') } | Select-Object -First 1).MainWindowHandle; if ($h) { [U.W]::keybd_event(0x87, 0, 0, [UIntPtr]::Zero); [U.W]::keybd_event(0x87, 0, 2, [UIntPtr]::Zero); $me = [U.W]::GetCurrentThreadId(); $fg = [U.W]::GetWindowThreadProcessId([U.W]::GetForegroundWindow(), [IntPtr]::Zero); [void][U.W]::AttachThreadInput($me, $fg, $true); [void][U.W]::ShowWindow($h, 9); [void][U.W]::SetForegroundWindow($h); [void][U.W]::AttachThreadInput($me, $fg, $false) }`
-      : `${WIN32} $s = New-Object System.Text.StringBuilder 512; [void][U.W]::GetWindowText([U.W]::GetForegroundWindow(), $s, 512); $s.ToString()`;
+      ? `${WIN32} $h = (Get-Process -Id ${chrome.pid} -ErrorAction SilentlyContinue).MainWindowHandle; if ($h) { [U.W]::keybd_event(0x87, 0, 0, [UIntPtr]::Zero); [U.W]::keybd_event(0x87, 0, 2, [UIntPtr]::Zero); $me = [U.W]::GetCurrentThreadId(); [void][U.W]::AttachThreadInput($me, $fgThread, $true); [void][U.W]::ShowWindow($h, 9); [void][U.W]::SetForegroundWindow($h); [void][U.W]::AttachThreadInput($me, $fgThread, $false) }`
+      : `${WIN32} $s = New-Object System.Text.StringBuilder 512; [void][U.W]::GetWindowText($fgw, $s, 512); "$fgPid|" + $s.ToString()`;
   return execFileSync(
     "powershell.exe",
     ["-NoProfile", "-NonInteractive", "-Command", ps],
     { encoding: "utf8" },
   ).trim();
 }
+// "<pid>|<title>" of the window in front.
+const front = () => {
+  const [pid, ...title] = win("front").split("|");
+  return { mine: Number(pid) === chrome?.pid, title: title.join("|") };
+};
 async function guardFocus() {
   // NVDA's keys go to whatever window is in front (on a first run that can be a
   // Windows Firewall prompt for nvda.exe). Stop rather than type into another app.
-  if (win("title").startsWith(windowTitle)) return;
+  if (front().mine) return;
   win("activate");
   await sleep(2500); // NVDA needs a moment to catch up with the new foreground window
-  const now = win("title");
-  if (!now.startsWith(windowTitle))
+  const now = front();
+  if (!now.mine)
     throw new Error(
-      `"${now}" is in front, not our Chrome window; stopped so no keys go to another window`,
+      `"${now.title}" is in front, not our Chrome window; stopped so no keys go to another window`,
     );
 }
 
@@ -385,7 +407,6 @@ function storePassword() {
 }
 
 async function openStore() {
-  await navigate(`${STORE}/password`);
   if (await evaluate("!!document.querySelector('input[type=password]')")) {
     await evaluate(
       `(()=>{const i=document.querySelector('input[type=password]');i.value=${JSON.stringify(storePassword())};i.form.submit();return true})()`,
@@ -417,22 +438,22 @@ async function run(kind) {
   console.log(
     `\n=== ${{ dialog: "Local harness, Horizon-style <dialog>", aria: "Local harness, Dawn-style role=dialog aria-modal", store: `Dev store, ${STORE_PAGE}` }[kind]} ===`,
   );
-  await startChrome();
+  if (kind !== "store") {
+    harnessFile = join(tmpdir(), `trimmings-sr-${kind}.html`);
+    writeFileSync(harnessFile, page(kind));
+  }
+  const first =
+    kind === "store" ? `${STORE}/password` : pathToFileURL(harnessFile).href;
+  await startChrome(first);
   try {
-    if (kind === "store") {
-      await openStore();
-    } else {
-      const file = join(tmpdir(), `trimmings-sr-${kind}.html`);
-      writeFileSync(file, page(kind));
-      await navigate(pathToFileURL(file).href);
-    }
+    await loaded(first);
+    if (kind === "store") await openStore();
     if (
       !(await waitFor(
         "!!document.querySelector('[data-trimmings] .trimmings__add')",
       ))
     )
       throw new Error("card did not render");
-    windowTitle = await evaluate("document.title");
     await sleep(1500); // NVDA's Speech Viewer opens in front on start
     await guardFocus();
 
@@ -441,7 +462,9 @@ async function run(kind) {
     // can keep reading the window it had before.
     const openDrawer =
       kind === "store"
-        ? "(()=>{const d=document.querySelector('cart-drawer-component');if(d&&!d.querySelector('dialog[open]'))d.open();return true})()"
+        ? // Horizon opens the drawer from the header's Cart button (on:click="#cart-drawer/toggle"),
+          // and wires it up after load, so wait for its components first.
+          "Promise.race([customElements.whenDefined('cart-drawer-component'),new Promise((_,j)=>setTimeout(()=>j(new Error('cart-drawer-component never defined')),15000))]).then(()=>{const b=document.querySelector('[aria-controls=cart-drawer]');if(!b)throw new Error('no Cart button with aria-controls=cart-drawer on this theme');if(b.getAttribute('aria-expanded')!=='true')b.click();return true})"
         : kind === "dialog"
           ? "document.querySelector('dialog').open || document.querySelector('dialog').showModal(), document.querySelector('.close').focus(), true"
           : "document.querySelector('.close').focus(), true";
@@ -552,7 +575,7 @@ async function run(kind) {
       expect(
         kind,
         `Tab: "Add ${c.title}, button" (name starts with visible "Add")`,
-        new RegExp(`\bAdd ${esc(c.title)}, button`, "i").test(joined(addStep)),
+        new RegExp(`\\bAdd ${esc(c.title)}, button`, "i").test(joined(addStep)),
         joined(addStep),
       );
     }
@@ -606,19 +629,41 @@ async function run(kind) {
     );
 
     // 4. A failed add, on whatever Add button focus landed on.
-    if (added.focus.tag === "button" && /^Add /.test(added.focus.text)) {
+    // The card adds through Shopify.actions when the theme has it (the harness and
+    // Horizon do), so failing that is a failed add as the shopper would meet it.
+    const canFail =
+      added.focus.tag === "button" &&
+      /^Add /.test(added.focus.text) &&
+      (await evaluate(
+        "!!(window.Shopify&&Shopify.actions&&typeof Shopify.actions.updateCart==='function')",
+      ));
+    let failed, stubbed;
+    if (canFail) {
       const other = added.focus.text.replace(/^Add\s*/, "");
       await evaluate(
-        "window.__realUpdateCart=Shopify.actions.updateCart, Shopify.actions.updateCart=function(){return Promise.reject(new Error('screen-reader test'))}, true",
+        "window.__srFailCalls=0, window.__realUpdateCart=Shopify.actions.updateCart, Shopify.actions.updateCart=function(){window.__srFailCalls++;return Promise.reject(new Error('screen-reader test'))}, true",
       );
-      const failed = await step(
+      failed = await step(
         `Enter on Add (${other}), add fails`,
         key("Enter"),
         3500,
       );
-      await evaluate(
-        "Shopify.actions.updateCart=window.__realUpdateCart, true",
+      // A theme can replace Shopify.actions or make it read-only (seen on the dev
+      // store's Horizon, 2026-12-03): then the add really happened and nothing failed.
+      stubbed = await evaluate(
+        "Shopify.actions.updateCart=window.__realUpdateCart, window.__srFailCalls>0",
       );
+    }
+    if (canFail && !stubbed) {
+      expect(
+        kind,
+        "Failed add checked",
+        false,
+        "the card never called the stubbed Shopify.actions.updateCart, so the add went through: failure path not tested here",
+        "note",
+      );
+    } else if (canFail) {
+      const other = added.focus.text.replace(/^Add\s*/, "");
       expect(
         kind,
         `"Sorry, ${other} could not be added. Please try again." is spoken`,
@@ -645,8 +690,7 @@ async function run(kind) {
         kind,
         "Failed add checked",
         false,
-        `focus after the add was <${added.focus.tag}> "${added.focus.text}", not an Add button`,
-        "note",
+        `focus after the add was <${added.focus.tag}> "${added.focus.text}", not an Add button, or the page has no Shopify.actions`,
       );
     }
 
@@ -683,12 +727,19 @@ async function run(kind) {
       joined(escStep),
     );
   } finally {
-    if (kind === "store" && ws)
-      await evaluate(
-        "fetch('/cart/clear.js',{method:'POST'}).then(r=>r.status)",
-      ).catch(() => undefined);
+    if (kind === "store" && ws) {
+      // Leave the dev store's cart as we found it (empty). Not fatal, but say so.
+      const cleared = await evaluate(
+        "fetch('/cart/clear.js',{method:'POST'}).then(r=>r.ok)",
+      ).catch((e) => e.message);
+      if (cleared !== true)
+        console.warn(
+          `  warning: could not clear the dev store cart (${cleared})`,
+        );
+    }
     await stopChrome();
-    windowTitle = HARNESS_TITLE;
+    if (harnessFile) rmSync(harnessFile, { force: true });
+    harnessFile = undefined;
   }
 }
 
@@ -715,9 +766,10 @@ if (
   process.exit(2);
 }
 let failedRun = false;
+// Cleanup on the way out: a failure here must not hide the error that got us here.
 const stopAll = async () => {
-  await stopChrome().catch(() => undefined);
-  await nvda.stop().catch(() => undefined);
+  await stopChrome().catch((e) => console.warn("  Chrome:", e.message));
+  await nvda.stop().catch(() => undefined); // rejects when NVDA isn't running: fine
 };
 process.once("SIGINT", () => stopAll().then(() => process.exit(130)));
 // If NVDA goes away mid-run (another NVDA started, say), guidepup's reconnect throws

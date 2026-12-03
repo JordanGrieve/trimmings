@@ -535,6 +535,11 @@ own PR, then delete the line here.
   (`tabIndex={-1}`) and `aria-live` regions.
 - `storefront/trimmings.js:227-231`: a failed add is only announced, with no visible
   message.
+- `storefront/trimmings.js` `add()`: on the dev store's Horizon theme, NVDA never says
+  "<product> added to your cart." Horizon re-renders the drawer after the add and NVDA
+  reads that instead (`node scripts/sr-nvda-card.mjs store`, 2026-12-03). The local
+  drawers in `test:a11y` and the script don't re-render, so they pass. Fix the card,
+  then check it with the script's `store` target.
 - Best-effort catches that hide every failure from Sentry, real outages included:
   the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
   published-theme query in the `app.setup.tsx` loader (these two also swallow

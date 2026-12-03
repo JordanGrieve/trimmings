@@ -84,6 +84,16 @@ export function isTestCharge(
   return env.BILLING_TEST === "true" || (env.NODE_ENV !== "production" && env.BILLING_TEST !== "false");
 }
 
+/**
+ * The verb on the button that moves a store to its tier. A store's tier follows its
+ * Shopify plan, so it can be cheaper than the plan it pays for now (after moving to a
+ * smaller Shopify plan): that is a switch, not an upgrade (requirement 1.2.3).
+ */
+export function planChangeVerb(current: PlanKey, target: TierKey): "Upgrade" | "Switch" {
+  const price = (k: PlanKey) => (k === "free" ? 0 : TIERS[k].priceCents);
+  return price(target) > price(current) ? "Upgrade" : "Switch";
+}
+
 export function planForSubscriptionName(name: string | null | undefined): PlanKey {
   return TIER_KEYS.find((k) => TIERS[k].name === name) ?? "free";
 }

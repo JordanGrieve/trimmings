@@ -10,6 +10,7 @@ import {
   limitAction,
   overFreeLimit,
   monthBounds,
+  planChangeVerb,
   planForSubscriptionName,
   tierForShopPlan,
 } from "../app/lib/pricing.ts";
@@ -56,6 +57,15 @@ test("other stores follow BILLING_TEST: a real store in production with false ge
   assert.equal(isTestCharge({ NODE_ENV: "development" }, plan("Basic")), true);
   assert.equal(isTestCharge({}, plan("Basic")), true);
   assert.equal(isTestCharge({ NODE_ENV: "development", BILLING_TEST: "false" }, plan("Basic")), false);
+});
+
+test("moving to a cheaper tier is a switch, not an upgrade", () => {
+  assert.equal(planChangeVerb("free", "basic"), "Upgrade");
+  assert.equal(planChangeVerb("basic", "grow"), "Upgrade");
+  assert.equal(planChangeVerb("grow", "advanced"), "Upgrade");
+  assert.equal(planChangeVerb("advanced", "basic"), "Switch");
+  assert.equal(planChangeVerb("grow", "basic"), "Switch");
+  assert.equal(planChangeVerb("advanced", "grow"), "Switch");
 });
 
 test("subscription names map back to plans; anything else is Free", () => {

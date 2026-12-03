@@ -13,6 +13,7 @@ import {
   PAYG,
   TIER_KEYS,
   TIERS,
+  planChangeVerb,
   tierForShopPlan,
   type ShopifyPlan,
 } from "../lib/pricing";
@@ -174,7 +175,8 @@ export default function Plans() {
             <s-paragraph>
               Every plan has every feature. Paid plans are unlimited, and the price is set by
               your store&apos;s Shopify plan, so it stays the same however many sales the card
-              brings in.
+              brings in. You can choose only the plan for your store&apos;s Shopify plan; the
+              others are for stores on other Shopify plans.
             </s-paragraph>
             <s-query-container>
               {/* Four across on wide screens, one per row on narrow ones (two-up squeezed
@@ -209,7 +211,7 @@ export default function Plans() {
                       action={
                         isYours && summary.plan !== k ? (
                           <s-button variant="primary" onClick={() => submit("upgrade")}>
-                            {busy ? "Opening Shopify…" : `Upgrade to ${t.label}`}
+                            {busy ? "Opening Shopify…" : `${planChangeVerb(summary.plan, k)} to ${t.label}`}
                           </s-button>
                         ) : null
                       }

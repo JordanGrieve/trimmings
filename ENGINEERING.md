@@ -29,7 +29,8 @@ rest of the repo is research and business material.
 `trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
 security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
-card. Package manager: **npm** (`package-lock.json`).
+card. Production is served by `trimmings/server.mjs` (Express, as `react-router-serve`
+but with a path-only access log). Package manager: **npm** (`package-lock.json`).
 
 **Commands** (all from `trimmings/`):
 
@@ -201,8 +202,11 @@ written in the PR.
 - Always rethrow Shopify's auth/redirect `Response`s:
   `if (e instanceof Response) throw e;`.
 - `admin.graphql` **throws** on top-level GraphQL errors (e.g. `ACCESS_DENIED`).
-  Optional data goes in try/catch with a fallback. Mutations must check
-  `userErrors`.
+  Optional data goes in try/catch with a fallback, and the catch calls
+  `handleBestEffortError(e, "<where>", shop)` (`app/lib/monitoring.server.ts`). It
+  rethrows Shopify's auth `Response` (401 or redirect), stays quiet only for an
+  expected error (no order access yet, with `ordersAccessExpected`), and reports
+  the rest, other HTTP errors included. Mutations must check `userErrors`.
 - Jobs: let errors throw so pg-boss retries (`eachJob` in `queue.server.ts` reports
   and rethrows). Charges and order writes must be idempotent: keyed by order, with
   Shopify `idempotencyKey`.
@@ -251,7 +255,8 @@ written in the PR.
   in order (h3 next), with a comment naming the level, as in
   `app/routes/app._index.tsx`. Never skip a level.
 - **Public pages** we own: one `<main>`, one h1, `lang="en"` (set in `app/root.tsx`).
-  `routes/_index` does this; `auth.login` doesn't yet (§12).
+  `routes/_index` and `auth.login` do this (outside the admin, polaris.js renders
+  `<s-page>` as the `<main>` and its `heading` as the h1).
 - **Storefront card:** a `<section>` labelled by its own heading (`aria-labelledby`).
   The heading is h3 in drawers (under the theme's h2 title) and h2 on the cart page.
   Products are a `<ul>` of `<li>`.
@@ -418,6 +423,8 @@ written in the PR.
   fields. Sentry events pass through `app/lib/sentry-scrub.ts`. Log errors with
   `reportError` (it prints only the scrubbed stack, `formatErrorForLog`), never
   `console.error(err)`. If you add a new data source, extend the scrubber and its test.
+  The access log (`server.mjs`) prints method, path, status and time, never the query
+  string, where Shopify puts `id_token`, `hmac` and `session` (`app/lib/request-log.ts`).
 - **Input at the boundaries:**
   - Admin form input is parsed with allow-lists (`validateConfig` in
     `app/lib/upsell-config.ts`, `intent` checks).
@@ -538,32 +545,27 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
-- `app/routes/auth.login/route.tsx`: `<s-page>` has no `heading`, so there is no h1.
-- `app/components/SalesChart.tsx:20-21`: `outline:none` with a box-shadow focus ring,
-  which disappears in forced-colors mode.
-- `app/routes/app._index.tsx:330`, `:536`: elements that are both focus targets
-  (`tabIndex={-1}`) and `aria-live` regions.
-- Best-effort catches that hide every failure from Sentry, real outages included:
-  the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
-  published-theme query in the `app.setup.tsx` loader (these two also swallow
-  Shopify's auth `Response`), and the best-sellers loop in `app/models/shop.server.ts`. Fallbacks are
-  fine; report unexpected errors with `reportError` and rethrow `Response`.
 - Railway runs the pre-deploy migrations in the web service, so the owner URL
   (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
   runtime code connects with it. Fix: run migrations from a separate service or job
   that alone holds the owner URL.
-- `app/routes/app.setup.tsx`: the preview's `fetcher.load` still lands on the error
-  page if the request fails while the browser thinks it's online (offline, it waits for
-  the connection). The local draft survives it. Fix with a non-throwing preview fetch.
 - Tooling:
   - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
     `format:check` to `npm run check`.
-  - ESLint skips `*.mjs`.
   - No local dev database since Neon was deleted.
-  - Old majors with open advisories, each waiting on its own upgrade PR: Prisma 6
+  - Old major with open advisories, waiting on its own upgrade PR: Prisma 6
     (`deepmerge-ts` high via `@prisma/config`, CLI only; fixed in Prisma 7; drop the
-    `effect` override in `package.json` with that move) and
-    ESLint 8 (end of life; `cross-spawn` critical, dev only; needs the flat-config move).
+    `effect` override in `package.json` with that move).
+  - Dev-only advisories under ESLint 10.14, waiting on the release-age rule (§8):
+    `cross-spawn` critical (ESLint still asks for `^7.0.6`; the only fixed versions,
+    7.1.x, came out on 2026-11-28, so from 2026-12-28 add a `cross-spawn` override or
+    take an ESLint release that requires the fix) and `minimatch` moderate (fixed in
+    11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so take ESLint ≥ 10.16 from
+    2026-12-27).
+  - `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` don't
+    support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
+    (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop
+    both once each plugin declares ESLint 10 support.
 
 ## 13. Resilience: what survives a failure
 
@@ -575,6 +577,7 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 | Failure | What happens |
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
+| Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
 | Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |

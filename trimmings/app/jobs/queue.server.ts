@@ -32,7 +32,6 @@ interface ShopJob { shop: string; shopId: string }
 interface OrderJob extends ShopJob { orderGid: string; webhookId?: string }
 
 declare global {
-  // eslint-disable-next-line no-var
   var trimmingsBoss: Promise<PgBoss> | undefined;
 }
 
@@ -62,7 +61,7 @@ async function start(): Promise<PgBoss> {
   boss.on("error", (err) => reportError(err, "job queue"));
   await boss.start();
   // On deploy/restart (SIGTERM), let running jobs finish (e.g. a usage charge mid-
-  // flight) instead of being cut off. react-router-serve closes the HTTP server on
+  // flight) instead of being cut off. server.mjs closes the HTTP server on
   // the same signals; once pg-boss stops, the process exits by itself.
   for (const signal of ["SIGTERM", "SIGINT"] as const) {
     process.once(signal, () => {
@@ -202,7 +201,7 @@ async function refreshProducts({ shop, shopId }: ShopJob) {
   const id = BigInt(shopId);
   await syncSubscription(admin, id);
   await applyLimit(admin, id);
-  await refreshProductList(admin);
+  await refreshProductList(admin, shop);
 }
 
 /**

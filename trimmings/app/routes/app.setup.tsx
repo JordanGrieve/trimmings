@@ -39,8 +39,9 @@ import {
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
 import { isKnownDrawerTheme } from "../lib/theme-support";
+import { handleBestEffortError } from "../lib/monitoring.server";
 import { themeEditorLinks, usePlacement, type Placement } from "../lib/use-placement";
-import type { loader as previewLoader } from "./app.preview-products";
+import type { clientLoader as previewLoader } from "./app.preview-products";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -66,7 +67,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     );
   }
 
-  // Published theme, for the placement step.
+  // Published theme, for the placement step. Best-effort: without it the step says
+  // it couldn't check the theme.
   let theme: { name: string; supported: boolean } | null = null;
   try {
     const res = await admin.graphql(
@@ -76,8 +78,8 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     const json = (await res.json()) as { data?: { themes: { nodes: { name: string }[] } } };
     const name = json.data?.themes.nodes[0]?.name;
     if (name) theme = { name, supported: isKnownDrawerTheme(name) };
-  } catch {
-    theme = null;
+  } catch (e) {
+    handleBestEffortError(e, "setup: published theme", session.shop);
   }
 
   return {
@@ -113,7 +115,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Two tries: Shopify's compare-and-set refuses the write if the config changed
   // after ensureShop read it. If only `enabled` changed (Home's pause/resume, the
   // Free plan limit), the second read passes checkBase and the save goes through.
-  let overLimit = false;
+  let overLimit: boolean;
   for (let attempt = 1; ; attempt++) {
     const ctx = await ensureShop(admin);
     if (checkBase(base, ctx.config, config) === "conflict") {
@@ -411,7 +413,7 @@ export default function Setup() {
   }, [dirty]);
 
   // Load the merchant's real products into the preview whenever the source changes.
-  // Offline, wait for the connection: a failed fetcher load lands on the error page.
+  // Offline, wait for the connection rather than go straight to sample products.
   const sourceKey = JSON.stringify(config.source);
   useEffect(() => {
     const q = new URLSearchParams();
@@ -461,7 +463,6 @@ export default function Setup() {
     // Polaris's page layout and can't take focus in the same tick.
     const id = requestAnimationFrame(() => errorSummary.current?.focus());
     return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, shopify]);
 
   const { placement } = usePlacement(step === 3);
@@ -706,7 +707,7 @@ export default function Setup() {
                   {preview.data?.failed && (
                     <s-banner tone="warning">
                       We couldn&apos;t load your products for the preview just now, so it
-                      shows samples. Your settings still save as normal.
+                      shows samples. This doesn&apos;t change what your store shows.
                     </s-banner>
                   )}
                   {config.source.mode === "bestsellers" && preview.data?.fallback === "newest" && (

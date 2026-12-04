@@ -163,6 +163,38 @@ test("the app can append to the billing ledger but never edit or delete it", asy
   );
 });
 
+test("shop/redact: deleting a shop deletes everything it owns, billing records included", async () => {
+  // The privacy policy promises this (app/routes/privacy/route.tsx), and the app may
+  // not delete billing rows itself: only the cascade from shops can.
+  const left = await asApp(A, async () => {
+    await db.query(
+      `insert into usage_ledger (shop_id, order_id, cycle_start, currency, amount_delta_minor, usd_per_unit, sales_delta_usd_cents)
+       values ($1, 1, now(), 'GBP', 100, 1.25, 125)`,
+      [A.toString()],
+    );
+    await db.query(
+      "insert into config_audit (shop_id, version, config) values ($1, 1, '{}')",
+      [A.toString()],
+    );
+    await db.query("delete from shops where shop_id = $1", [A.toString()]);
+    return db.query<{ n: number }>(
+      `select (select count(*) from upsell_orders) + (select count(*) from usage_ledger)
+            + (select count(*) from config_audit) + (select count(*) from shops) as n`,
+    );
+  });
+  assert.equal(Number(left.rows[0].n), 0);
+});
+
+test("customers/redact: the app can delete a shop's card sales by order", async () => {
+  const d = await asApp(A, () =>
+    db.query("delete from upsell_orders where shop_id = $1 and order_id = $2", [
+      A.toString(),
+      (A * 10n).toString(),
+    ]),
+  );
+  assert.equal(d.affectedRows, 1);
+});
+
 test("the jobs role cannot read or write any app table, or call the shop lookups", async () => {
   const tables = await db.query<{ name: string }>(
     "select format('%I', tablename) as name from pg_tables where schemaname = 'public' order by 1",

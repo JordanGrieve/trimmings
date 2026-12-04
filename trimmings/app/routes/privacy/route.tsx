@@ -120,8 +120,10 @@ export default function Privacy() {
               <strong>Card settings:</strong> the products, style and wording
               you choose. They are saved in your store (as app data Shopify
               keeps with your store) and in our database with their history.
-              While you edit, unsaved changes are kept in your own browser for
-              up to 7 days so they survive a dropped connection.
+              While you edit, unsaved changes are kept in your own browser so
+              they survive a dropped connection. They are deleted once saved; an
+              unsaved copy is offered back for 7 days and deleted the next time
+              you open Setup after that.
             </li>
             <li>
               <strong>Support:</strong> if you contact us, your message and
@@ -150,9 +152,14 @@ export default function Privacy() {
             </li>
           </ul>
           <p>
-            Because we hold no customer data, a customer data request or
-            deletion request from Shopify has nothing for us to return or
-            delete.
+            When Shopify passes on a customer&apos;s request to delete their
+            data, we delete the card sales we keep for the orders it names.
+            Records of pay-as-you-go charges keep those order IDs and amounts as
+            our record of what we charged, until your store&apos;s data is
+            deleted. When Shopify passes on a customer&apos;s request for their
+            data, we hold nothing about the customer; for the orders it names we
+            hold only the card products and amounts, which you can see on the
+            app&apos;s Home page, and we send you a copy if you ask.
           </p>
         </section>
 

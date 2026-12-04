@@ -1,6 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Session } from "@shopify/shopify-api";
+import { EncryptedSessionStorage } from "../app/lib/encrypted-session-storage.ts";
+import { parseKeyring } from "../app/lib/token-crypto.ts";
 import {
   DbSessionStorage,
   type SessionRow,
@@ -102,4 +104,54 @@ test("a racing first write (unique violation) is retried once; other errors thro
     new DbSessionStorage(broken.table).storeSession(offline()),
     /unique/,
   );
+});
+
+test("a session without expiry, refresh token or access token round-trips", async () => {
+  const { table, rows } = fakeTable();
+  const storage = new DbSessionStorage(table);
+  await storage.storeSession(
+    new Session({
+      id: "offline_b.myshopify.com",
+      shop: "b.myshopify.com",
+      state: "s",
+      isOnline: false,
+    }),
+  );
+  const row = rows.get("offline_b.myshopify.com");
+  assert.ok(row);
+  assert.deepEqual(
+    [
+      row.expires,
+      row.refreshToken,
+      row.refreshTokenExpires,
+      row.scope,
+      row.accessToken,
+    ],
+    [null, null, null, null, ""],
+  );
+  const loaded = await storage.loadSession("offline_b.myshopify.com");
+  assert.ok(loaded);
+  assert.equal(loaded.expires, undefined);
+  assert.equal(loaded.accessToken, undefined);
+  assert.equal(loaded.refreshToken, undefined);
+});
+
+test("through EncryptedSessionStorage the table holds ciphertext and loads plaintext", async () => {
+  const { table, rows } = fakeTable();
+  const ring = parseKeyring(`1:${Buffer.alloc(32, 7).toString("base64")}`);
+  const storage = new EncryptedSessionStorage(
+    new DbSessionStorage(table),
+    ring,
+  );
+  const s = offline();
+  s.accessToken = "shpat_plain";
+  s.refreshToken = "shprt_plain";
+  await storage.storeSession(s);
+  const row = rows.get(s.id);
+  assert.ok(row);
+  assert.ok(!row.accessToken.includes("shpat_plain"));
+  assert.ok(!row.refreshToken?.includes("shprt_plain"));
+  const loaded = await storage.loadSession(s.id);
+  assert.equal(loaded?.accessToken, "shpat_plain");
+  assert.equal(loaded?.refreshToken, "shprt_plain");
 });

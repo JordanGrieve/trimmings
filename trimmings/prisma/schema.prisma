@@ -4,7 +4,8 @@
 // (see prisma/migrations/*_rls). Runtime must connect as a role that cannot bypass RLS.
 
 // Prisma 7's client generator: TypeScript generated into app/generated/prisma
-// (gitignored; `prisma generate` runs in npm ci's postinstall, the Dockerfile and CI).
+// (gitignored). Run `npx prisma generate` after `npm ci`; `npm run setup`, `npm run dev`,
+// the Dockerfile and CI do it for you.
 // Imports keep their .ts suffix so Node runs the scripts in scripts/ without a build.
 generator client {
   provider            = "prisma-client"

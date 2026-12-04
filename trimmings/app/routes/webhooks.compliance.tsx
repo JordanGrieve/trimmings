@@ -2,13 +2,17 @@ import type { ActionFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import db, { withShop, withShopDomain } from "../db.server";
 import { reportError } from "../lib/monitoring.server";
+import { ordersToRedact } from "../lib/compliance";
 
 // Mandatory GDPR topics. authenticate.webhook returns 401 on a bad HMAC.
-// We store no customer data (no names, emails, addresses or customer IDs), so
-// customers/data_request and customers/redact have nothing to return or delete.
-// shop/redact (48 h after uninstall) deletes everything we hold for the shop.
+// We store no customer (no names, emails, addresses or customer IDs), but we do keep
+// card sales by order ID: customers/redact deletes those for the orders it names.
+// customers/data_request has nothing about the customer to return; the merchant sees
+// the card sales of any order on Home. shop/redact (48 h after uninstall) deletes
+// everything we hold for the shop.
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { shop, topic, webhookId } = await authenticate.webhook(request);
+  const { shop, topic, webhookId, payload } =
+    await authenticate.webhook(request);
 
   const shopId = await withShopDomain(shop, async (tx, id) => {
     await tx.gdprRequest.upsert({
@@ -19,6 +23,19 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     return id;
   });
   if (shopId === null) return new Response(); // nothing stored for this shop
+
+  if (topic === "CUSTOMERS_REDACT") {
+    const orderIds = ordersToRedact(payload);
+    if (orderIds.length) {
+      // Billing records (usage_ledger) keep their order IDs: they are the record of
+      // what we charged. shop/redact deletes them with the shop.
+      await withShop(shopId, (tx) =>
+        tx.upsellOrder.deleteMany({
+          where: { shopId, orderId: { in: orderIds } },
+        }),
+      );
+    }
+  }
 
   if (topic === "SHOP_REDACT") {
     await db.session.deleteMany({ where: { shop } });

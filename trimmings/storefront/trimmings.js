@@ -63,10 +63,9 @@
 
   var inCart = {};
   var BUSY = "aria-disabled"; // not `disabled`, which would drop keyboard focus
-  // The product whose last add failed (its card says so, even redrawn, until the next
-  // add) and the words now shown for it.
-  var failedId = 0,
-    failMsg;
+  var SLOTS = "[data-trimmings-slot=cart-page]"; // cart-page block placeholders
+  // The product whose last add failed: its card says so, even redrawn, until the next add.
+  var failedId = 0;
   var status = "not checked";
   var cartStatus = "not checked";
 
@@ -349,15 +348,14 @@
   // Shown as well as said: not everyone uses a screen reader. Not a live region (the
   // failure is already spoken), so it is read once, in place.
   function showAddError(info) {
-    info.append(
-      (failMsg = el("p", "trimmings__error", "Couldn't add. Try again.")),
-    );
+    info.append(el("p", "trimmings__error", "Couldn't add. Try again."));
   }
 
   function add(variantId, btn, p, info) {
     var title = p.title;
     failedId = 0;
-    if (failMsg) failMsg.remove();
+    // Every card's, not just the last: two adds can fail at once.
+    doc.querySelectorAll(".trimmings__error").forEach((n) => n.remove());
     btn.setAttribute(BUSY, "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
@@ -556,7 +554,7 @@
   }
 
   function renderAll() {
-    var slots = doc.querySelectorAll("[data-trimmings-slot=cart-page]");
+    var slots = doc.querySelectorAll(SLOTS);
     for (var i = 0; i < slots.length; i++)
       place(slots[i], "cart-page", "append");
     if (data.template === "cart" && !slots.length) {
@@ -635,7 +633,7 @@
       var drawerOk =
         data.template === "cart" || !findDrawer() || section("drawer");
       var slotsOk = true;
-      var slots = doc.querySelectorAll("[data-trimmings-slot=cart-page]");
+      var slots = doc.querySelectorAll(SLOTS);
       for (var i = 0; i < slots.length; i++)
         if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
       if (

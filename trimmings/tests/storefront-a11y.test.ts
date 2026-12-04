@@ -502,6 +502,47 @@ for (const { name, theme, says, empties } of THEMES) {
   );
 }
 
+test("a new add clears every card's error, after two adds failed at once", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  // Tall enough for more than one suggestion (drawerLimit in trimmings.js).
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const file = join(dir, "two-failures.html");
+  writeFileSync(
+    file,
+    page("row", "outline", false, { redrawAt: [], fail: true, addTakes: 200 }),
+  );
+  const href = pathToFileURL(file).href;
+  await send("Page.navigate", { url: href });
+  assert.ok(
+    await waitFor<boolean>(
+      `location.href === ${JSON.stringify(href)} && document.querySelectorAll('[data-trimmings] .trimmings__add').length > 1`,
+    ),
+    "two cards rendered",
+  );
+  await evaluate(
+    `document.querySelectorAll('[data-trimmings] .trimmings__add').forEach((b, i) => i < 2 && b.click())`,
+  );
+  assert.ok(
+    await waitFor<boolean>(
+      `document.querySelectorAll('.trimmings__error').length === 2`,
+    ),
+    "both failures shown",
+  );
+  const left = await evaluate<number>(
+    `(document.querySelector('[data-trimmings] .trimmings__add').click(), document.querySelectorAll('.trimmings__error').length)`,
+  );
+  assert.equal(left, 0, "no error left from the earlier adds");
+});
+
 // Themes without Shopify.actions reload the page after an add, and the card says it
 // worked on the new page. Screen readers don't speak a live region that arrives with
 // its text already in it, so the region must be in the page first, empty.

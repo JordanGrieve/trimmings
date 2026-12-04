@@ -257,8 +257,9 @@ written in the PR.
   in order (h3 next), with a comment naming the level, as in
   `app/routes/app._index.tsx`. Never skip a level.
 - **Public pages** we own: one `<main>`, one h1, `lang="en"` (set in `app/root.tsx`).
-  `routes/_index`, `privacy` and `auth.login` do this (outside the admin, polaris.js renders
-  `<s-page>` as the `<main>` and its `heading` as the h1).
+  `routes/_index` and `privacy` do this in plain HTML. `auth.login` does it with
+  `<s-page>`: outside the admin, polaris.js renders it as the `<main>` and its
+  `heading` as the h1.
 - **Storefront card:** a `<section>` labelled by its own heading (`aria-labelledby`).
   The heading is h3 in drawers (under the theme's h2 title) and h2 on the cart page.
   Products are a `<ul>` of `<li>`.

@@ -39,13 +39,13 @@ export default function Privacy() {
           is deleted.
         </p>
 
-        <section aria-labelledby="summary">
-          <h2 id="summary">In short</h2>
+        <section>
+          <h2>In short</h2>
           <ul>
             <li>
-              We don&apos;t collect or store personal information about your
-              customers: no names, email addresses, postal addresses, phone
-              numbers, IP addresses or customer IDs.
+              We don&apos;t store personal information about your customers: no
+              names, email addresses, postal addresses, phone numbers, IP
+              addresses or customer IDs.
             </li>
             <li>
               We keep only what the app needs to work for your store, and delete
@@ -58,8 +58,8 @@ export default function Privacy() {
           </ul>
         </section>
 
-        <section aria-labelledby="from-shopify">
-          <h2 id="from-shopify">Information we get from Shopify</h2>
+        <section>
+          <h2>Information we get from Shopify</h2>
           <p>
             When you install Trimmings, you allow it to read your store&apos;s
             products, orders and themes. We use that access as follows.
@@ -67,9 +67,10 @@ export default function Privacy() {
           <ul>
             <li>
               <strong>Store details:</strong> your store&apos;s address
-              (myshopify domain) and ID, its currency, whether its prices
-              include tax, and its Shopify plan, which sets the app&apos;s
-              price.
+              (myshopify domain) and ID, its currency and whether its prices
+              include tax. We also read its time zone, for monthly counts, and
+              its Shopify plan, which sets the app&apos;s price, without storing
+              them.
             </li>
             <li>
               <strong>Products:</strong> titles, images, prices and options, so
@@ -77,20 +78,25 @@ export default function Privacy() {
               the products or collection you choose, not your catalogue.
             </li>
             <li>
-              <strong>Orders:</strong> only orders that include a product added
-              from the card. For those we store the order&apos;s ID, number (for
-              example #1042), dates and currency, and the IDs, titles,
-              quantities and amounts of the products added from the card,
-              including refunds of them. We don&apos;t store the customer, their
-              address or the order&apos;s other products.
+              <strong>Orders:</strong> we read your recent orders to find the
+              ones that include a product added from the card, to rank your best
+              sellers and to count orders for the Free plan. When Shopify sends
+              us an order it can include the customer&apos;s details; we read
+              only the order&apos;s ID and products and discard the rest. We
+              store only orders with a product added from the card: the
+              order&apos;s ID, number (for example #1042), dates and currency,
+              and the IDs, titles, quantities and amounts of the products added
+              from the card, including refunds of them. We don&apos;t store the
+              customer, their address or the order&apos;s other products.
             </li>
             <li>
               <strong>Themes:</strong> to check whether the card is turned on in
               your theme. We store nothing from your theme.
             </li>
             <li>
-              <strong>Access token:</strong> the key Shopify gives the app to
-              reach your store, kept encrypted (AES-256-GCM).
+              <strong>Access tokens:</strong> the keys Shopify gives the app to
+              reach your store (an access token and a refresh token), kept
+              encrypted (AES-256-GCM).
             </li>
             <li>
               <strong>Staff:</strong> when someone saves the card&apos;s
@@ -107,13 +113,15 @@ export default function Privacy() {
           </ul>
         </section>
 
-        <section aria-labelledby="from-you">
-          <h2 id="from-you">Information you give us</h2>
+        <section>
+          <h2>Information you give us</h2>
           <ul>
             <li>
               <strong>Card settings:</strong> the products, style and wording
               you choose. They are saved in your store (as app data Shopify
               keeps with your store) and in our database with their history.
+              While you edit, unsaved changes are kept in your own browser for
+              up to 7 days so they survive a dropped connection.
             </li>
             <li>
               <strong>Support:</strong> if you contact us, your message and
@@ -122,8 +130,8 @@ export default function Privacy() {
           </ul>
         </section>
 
-        <section aria-labelledby="shoppers">
-          <h2 id="shoppers">Your customers</h2>
+        <section>
+          <h2>Your customers</h2>
           <p>
             The card runs in your online store and talks only to Shopify (your
             store&apos;s own cart). It never contacts our servers, sets no
@@ -148,8 +156,8 @@ export default function Privacy() {
           </p>
         </section>
 
-        <section aria-labelledby="logs">
-          <h2 id="logs">Logs and error reports</h2>
+        <section>
+          <h2>Logs and error reports</h2>
           <ul>
             <li>
               Our server logs each request it receives (admin pages and
@@ -158,22 +166,28 @@ export default function Privacy() {
             </li>
             <li>
               Errors are reported to Sentry with the error message, where it
-              happened, the page path and your store&apos;s domain. It is set up
-              not to collect user details, cookies, request headers or request
-              bodies.
+              happened, the page path, your store&apos;s domain, short log
+              messages from just before the error and, for errors in the admin,
+              the browser and operating system. It is set up not to collect user
+              details, cookies, request headers or request bodies.
             </li>
             <li>
               Our hosting provider may also record connection details, such as
               IP addresses, in its own network logs.
             </li>
+            <li>
+              Our background jobs (order counting, product list updates) keep
+              your store&apos;s address and the order IDs they work on.
+            </li>
           </ul>
           <p>
-            Logs and error reports are deleted automatically within 90 days.
+            These are deleted automatically: job records within 3 weeks, logs
+            and error reports within 90 days.
           </p>
         </section>
 
-        <section aria-labelledby="use">
-          <h2 id="use">How we use it</h2>
+        <section>
+          <h2>How we use it</h2>
           <p>
             Only to run the app for you: show the card, count and report card
             sales, charge for your plan, keep the app secure and fix errors. We
@@ -182,8 +196,8 @@ export default function Privacy() {
           </p>
         </section>
 
-        <section aria-labelledby="processors">
-          <h2 id="processors">Who else processes it</h2>
+        <section>
+          <h2>Who else processes it</h2>
           <ul>
             <li>
               <strong>Shopify</strong>, which runs your store and handles app
@@ -205,8 +219,8 @@ export default function Privacy() {
           </p>
         </section>
 
-        <section aria-labelledby="retention">
-          <h2 id="retention">How long we keep it</h2>
+        <section>
+          <h2>How long we keep it</h2>
           <ul>
             <li>While the app is installed, for as long as it needs it.</li>
             <li>
@@ -214,17 +228,22 @@ export default function Privacy() {
               Shopify removes the card and its settings from your store.
             </li>
             <li>
-              We keep the rest (settings history, card sales and billing
-              records) for 48 hours in case you reinstall. When Shopify sends
-              its deletion request 48 hours after uninstall, we delete all of
-              it. We keep only a record that the request was received and done:
-              your store&apos;s ID number and the dates.
+              We keep the rest (settings history, card sales, billing records
+              and records of Shopify&apos;s notifications) for 48 hours in case
+              you reinstall. When Shopify sends its deletion request 48 hours
+              after uninstall, we delete all of it. We keep only a record that
+              the request was received and done: your store&apos;s ID number and
+              the dates.
+            </li>
+            <li>
+              Logs, error reports and job records that mention your store expire
+              on the schedule above.
             </li>
           </ul>
         </section>
 
-        <section aria-labelledby="security">
-          <h2 id="security">Security</h2>
+        <section>
+          <h2>Security</h2>
           <p>
             Connections are encrypted, access tokens are encrypted at rest, each
             store&apos;s data is kept apart by database rules, and the app runs
@@ -232,8 +251,8 @@ export default function Privacy() {
           </p>
         </section>
 
-        <section aria-labelledby="rights">
-          <h2 id="rights">Your rights and contact</h2>
+        <section>
+          <h2>Your rights and contact</h2>
           <p>
             You can ask us what we hold about your store, and ask us to correct
             or delete it.{" "}

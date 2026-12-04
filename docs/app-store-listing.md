@@ -26,7 +26,7 @@ Sources: [Best practices](https://shopify.dev/docs/apps/launch/shopify-app-store
 
 ## App introduction (≤ 100 characters)
 
-> Suggest products in the cart your shoppers already use. Add-ons in the cart can raise order value.
+> Suggest add-ons in the cart drawer your shoppers already use, in your theme's own look.
 
 ## App details (≤ 500 characters)
 
@@ -53,7 +53,7 @@ Billed by Shopify every 30 days, in USD. Enter four plans:
 |---|---|---|
 | Free | Free | Every feature for up to 20 orders a month that include a product from the card. Optional pay-as-you-go after that: 2% of those orders' card sales, never more than your store's unlimited price. |
 | Basic | $9.99 / month | Unlimited. For Starter and Basic Shopify stores. |
-| Grow | $19.99 / month | Unlimited. For stores on Shopify's Grow plan. |
+| Grow | $19.99 / month | Unlimited. For stores on Shopify's Grow plan (formerly Shopify). |
 | Advanced | $39.99 / month | Unlimited. For Advanced and Shopify Plus stores. |
 
 Add one line under the plans: "The unlimited price is set by your store's Shopify plan."

@@ -1,4 +1,10 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type KeyboardEvent,
+} from "react";
 import type { SeriesPoint } from "../lib/stats";
 
 // One series (sales from the card), so one colour and no legend: the heading names it.
@@ -7,6 +13,9 @@ import type { SeriesPoint } from "../lib/stats";
 const BAR = "#2a78d6"; // validated: 4.6:1 on white, inside the lightness/chroma band
 const BAR_ACTIVE = "#256abf";
 const HEIGHT = 180;
+// Bar focus ring: a real outline (forced-colors keeps outlines but drops box-shadows),
+// #005bd3 at 6.1:1 on white. Outside the slot (offset 0), because the slot's own bar
+// (z-index 1) would cover the bottom edge of an inset ring.
 
 const CSS = `
 .trm-chart{position:relative;font-size:12px;color:#616161}
@@ -18,7 +27,7 @@ const CSS = `
 .trm-chart__grid{position:absolute;left:0;right:0;height:1px;background:#ebebeb}
 .trm-chart__grid--base{background:#cccccc}
 .trm-chart__slot{all:unset;box-sizing:border-box;position:relative;flex:1 1 0;height:100%;display:flex;align-items:flex-end;justify-content:center;outline:none;cursor:default}
-.trm-chart__slot:focus-visible{box-shadow:inset 0 0 0 2px #005bd3;border-radius:4px}
+.trm-chart__slot:focus-visible{outline:2px solid #005bd3;outline-offset:0;border-radius:4px}
 .trm-chart__bar{display:block;width:min(24px,70%);border-radius:4px 4px 0 0;background:${BAR};position:relative;z-index:1}
 .trm-chart__slot[data-active] .trm-chart__bar{background:${BAR_ACTIVE}}
 .trm-chart__slot[data-active]{background:rgba(0,0,0,.04);border-radius:4px}
@@ -40,7 +49,8 @@ function niceTicks(max: number): number[] {
   const mag = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw)!;
   const ticks = [0];
-  while (ticks[ticks.length - 1] < max) ticks.push(ticks[ticks.length - 1] + step);
+  while (ticks[ticks.length - 1] < max)
+    ticks.push(ticks[ticks.length - 1] + step);
   return ticks;
 }
 
@@ -71,7 +81,10 @@ export function SalesChart({
   const slots = useRef<(HTMLButtonElement | null)[]>([]);
 
   const f = useMemo(() => {
-    const money = new Intl.NumberFormat(locale, { style: "currency", currency });
+    const money = new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency,
+    });
     const digits = money.resolvedOptions().maximumFractionDigits ?? 2;
     const compact = new Intl.NumberFormat(locale, {
       style: "currency",
@@ -92,9 +105,12 @@ export function SalesChart({
       money: (minor: string) => money.format(Number(minor) / 10 ** digits),
       tick: (major: number) => compact.format(major),
       label: (p: SeriesPoint) =>
-        bucket === "day" ? day.format(date(p.start)) : day.formatRange(date(p.start), date(p.end)),
+        bucket === "day"
+          ? day.format(date(p.start))
+          : day.formatRange(date(p.start), date(p.end)),
       short: (p: SeriesPoint) => day.format(date(p.start)),
-      orders: (n: number) => `${n.toLocaleString(locale)} ${orders.select(n) === "one" ? "order" : "orders"}`,
+      orders: (n: number) =>
+        `${n.toLocaleString(locale)} ${orders.select(n) === "one" ? "order" : "orders"}`,
     };
   }, [locale, currency, bucket, series.length]);
 
@@ -107,7 +123,12 @@ export function SalesChart({
   const labelled = (i: number) => (n - 1 - i) % every === 0;
 
   const move = (e: KeyboardEvent<HTMLButtonElement>) => {
-    const keys: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, Home: -n, End: n };
+    const keys: Record<string, number> = {
+      ArrowLeft: -1,
+      ArrowRight: 1,
+      Home: -n,
+      End: n,
+    };
     if (!(e.key in keys)) return;
     e.preventDefault();
     const next = Math.min(n - 1, Math.max(0, focusIndex + keys[e.key]));
@@ -122,7 +143,11 @@ export function SalesChart({
     <div className="trm-chart">
       {/* Raw: React would HTML-escape quotes in style text on the server (hydration mismatch). */}
       <style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <s-stack direction="inline" justifyContent="space-between" alignItems="center">
+      <s-stack
+        direction="inline"
+        justifyContent="space-between"
+        alignItems="center"
+      >
         <h3 className="trm-chart__title">{`Sales from the card, per ${unit}`}</h3>
         <s-button variant="tertiary" onClick={() => setAsTable((v) => !v)}>
           {asTable ? "Show as chart" : "Show as table"}
@@ -132,7 +157,9 @@ export function SalesChart({
       {asTable ? (
         <s-table>
           <s-table-header-row>
-            <s-table-header listSlot="primary">{bucket === "day" ? "Day" : "Week"}</s-table-header>
+            <s-table-header listSlot="primary">
+              {bucket === "day" ? "Day" : "Week"}
+            </s-table-header>
             <s-table-header format="currency">Sales</s-table-header>
             <s-table-header format="numeric">Orders</s-table-header>
           </s-table-header-row>
@@ -198,16 +225,22 @@ export function SalesChart({
                     onBlur={() => setActive(null)}
                   >
                     {values[i] > 0 && (
-                      <span className="trm-chart__bar" style={{ height: `max(${pct}%, 2px)` }} />
+                      <span
+                        className="trm-chart__bar"
+                        style={{ height: `max(${pct}%, 2px)` }}
+                      />
                     )}
                     {active === i && (
                       <span
                         className="trm-chart__tip"
                         aria-hidden="true"
                         // Just above the bar, but never above the plot (it would cover the heading).
-                        style={{ bottom: `min(calc(${pct}% + 8px), calc(100% - 48px))` }}
+                        style={{
+                          bottom: `min(calc(${pct}% + 8px), calc(100% - 48px))`,
+                        }}
                       >
-                        <strong>{f.money(p.salesMinor)}</strong> {f.label(p)} · {f.orders(p.orders)}
+                        <strong>{f.money(p.salesMinor)}</strong> {f.label(p)} ·{" "}
+                        {f.orders(p.orders)}
                       </span>
                     )}
                   </button>

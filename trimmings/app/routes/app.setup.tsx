@@ -6,11 +6,22 @@ import type {
   LoaderFunctionArgs,
   ShouldRevalidateFunction,
 } from "react-router";
-import { data as withStatus, isRouteErrorResponse, redirect, useFetcher, useLoaderData } from "react-router";
+import {
+  data as withStatus,
+  isRouteErrorResponse,
+  redirect,
+  useFetcher,
+  useLoaderData,
+} from "react-router";
 import { SaveBar, useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
-import { ensureShop, saveConfig, StaleConfigError, UserFacingError } from "../models/shop.server";
+import {
+  ensureShop,
+  saveConfig,
+  StaleConfigError,
+  UserFacingError,
+} from "../models/shop.server";
 import { FREE_ORDER_LIMIT, overFreeLimit, TIERS } from "../lib/pricing";
 import { planSummary } from "../models/billing.server";
 import {
@@ -39,8 +50,13 @@ import {
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
 import { isKnownDrawerTheme } from "../lib/theme-support";
-import { themeEditorLinks, usePlacement, type Placement } from "../lib/use-placement";
-import type { loader as previewLoader } from "./app.preview-products";
+import { handleBestEffortError } from "../lib/monitoring.server";
+import {
+  themeEditorLinks,
+  usePlacement,
+  type Placement,
+} from "../lib/use-placement";
+import type { clientLoader as previewLoader } from "./app.preview-products";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -60,24 +76,31 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
       }`,
       { variables: { ids } },
     );
-    const json = (await res.json()) as { data?: { nodes: ({ id: string; title?: string } | null)[] } };
+    const json = (await res.json()) as {
+      data?: { nodes: ({ id: string; title?: string } | null)[] };
+    };
     titles = Object.fromEntries(
-      (json.data?.nodes ?? []).filter(Boolean).map((n) => [n!.id, n!.title ?? ""]),
+      (json.data?.nodes ?? [])
+        .filter(Boolean)
+        .map((n) => [n!.id, n!.title ?? ""]),
     );
   }
 
-  // Published theme, for the placement step.
+  // Published theme, for the placement step. Best-effort: without it the step says
+  // it couldn't check the theme.
   let theme: { name: string; supported: boolean } | null = null;
   try {
     const res = await admin.graphql(
       `#graphql
       query TrimmingsMainTheme { themes(first: 1, roles: [MAIN]) { nodes { name } } }`,
     );
-    const json = (await res.json()) as { data?: { themes: { nodes: { name: string }[] } } };
+    const json = (await res.json()) as {
+      data?: { themes: { nodes: { name: string }[] } };
+    };
     const name = json.data?.themes.nodes[0]?.name;
     if (name) theme = { name, supported: isKnownDrawerTheme(name) };
-  } catch {
-    theme = null;
+  } catch (e) {
+    handleBestEffortError(e, "setup: published theme", session.shop);
   }
 
   return {
@@ -103,7 +126,11 @@ interface SaveResult {
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, sessionToken } = await authenticate.admin(request);
-  const body = (await request.json()) as { config: unknown; goLive: boolean; base?: unknown };
+  const body = (await request.json()) as {
+    config: unknown;
+    goLive: boolean;
+    base?: unknown;
+  };
 
   const { config, errors } = validateConfig(body.config);
   if (!config) return { ok: false, errors } satisfies SaveResult;
@@ -113,7 +140,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   // Two tries: Shopify's compare-and-set refuses the write if the config changed
   // after ensureShop read it. If only `enabled` changed (Home's pause/resume, the
   // Free plan limit), the second read passes checkBase and the save goes through.
-  let overLimit = false;
+  let overLimit: boolean;
   for (let attempt = 1; ; attempt++) {
     const ctx = await ensureShop(admin);
     if (checkBase(base, ctx.config, config) === "conflict") {
@@ -121,7 +148,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         {
           ok: false,
           errors: {},
-          conflict: { config: ctx.config, base: settingsFingerprint(ctx.config) },
+          conflict: {
+            config: ctx.config,
+            base: settingsFingerprint(ctx.config),
+          },
         } satisfies SaveResult,
         { status: 409 },
       );
@@ -132,13 +162,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
       // But a store past the Free limit (no pay-as-you-go) can't switch the card back on
       // here: save the edits, keep it as it is, and send them to the Plan page, as
       // Home's resume does. Otherwise Go live would run the card free past the limit.
-      overLimit = body.goLive && overFreeLimit(await planSummary(ctx.shopId, ctx.timeZone));
+      overLimit =
+        body.goLive &&
+        overFreeLimit(await planSummary(ctx.shopId, ctx.timeZone));
       const enabled = body.goLive && !overLimit ? true : ctx.config.enabled;
       await saveConfig(admin, ctx, { ...config, enabled }, staff);
       break;
     } catch (e) {
       if (e instanceof StaleConfigError && attempt < 2) continue;
-      if (e instanceof UserFacingError) return { ok: false, errors: { form: e.message } } satisfies SaveResult;
+      if (e instanceof UserFacingError)
+        return { ok: false, errors: { form: e.message } } satisfies SaveResult;
       throw e;
     }
   }
@@ -156,15 +189,25 @@ export const action = async ({ request }: ActionFunctionArgs) => {
  * Server errors are already reported to Sentry by the server; network failures
  * are the merchant's connection, so neither is reported again here.
  */
-export const clientAction = async ({ serverAction }: ClientActionFunctionArgs): Promise<SaveResult> => {
+export const clientAction = async ({
+  serverAction,
+}: ClientActionFunctionArgs): Promise<SaveResult> => {
   if (!navigator.onLine) return { ok: false, errors: {}, failure: "offline" };
   try {
     return await serverAction<typeof action>();
   } catch (e) {
     // The redirect after going live, and Shopify's auth responses.
     if (e instanceof Response) throw e;
-    const status = isRouteErrorResponse(e) ? e.status : e instanceof TypeError ? undefined : 500;
-    return { ok: false, errors: {}, failure: classifySaveFailure({ online: navigator.onLine, status }) };
+    const status = isRouteErrorResponse(e)
+      ? e.status
+      : e instanceof TypeError
+        ? undefined
+        : 500;
+    return {
+      ok: false,
+      errors: {},
+      failure: classifySaveFailure({ online: navigator.onLine, status }),
+    };
   }
 };
 
@@ -172,20 +215,27 @@ export const clientAction = async ({ serverAction }: ClientActionFunctionArgs): 
  * A save that failed or was refused changed nothing, so don't reload the page's
  * data: offline that reload would fail too and land on the error page.
  */
-export const shouldRevalidate: ShouldRevalidateFunction = ({ actionResult, defaultShouldRevalidate }) =>
-  (actionResult as SaveResult | undefined)?.ok === false ? false : defaultShouldRevalidate;
+export const shouldRevalidate: ShouldRevalidateFunction = ({
+  actionResult,
+  defaultShouldRevalidate,
+}) =>
+  (actionResult as SaveResult | undefined)?.ok === false
+    ? false
+    : defaultShouldRevalidate;
 
 type Step = 1 | 2 | 3;
 const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
   1: {
     name: "Products",
     heading: "Pick what to suggest",
-    intro: "Choose which products appear in your cart. You can change this any time.",
+    intro:
+      "Choose which products appear in your cart. You can change this any time.",
   },
   2: {
     name: "Style",
     heading: "Make it look right",
-    intro: "Fonts and colours come from your theme, so the card matches your store.",
+    intro:
+      "Fonts and colours come from your theme, so the card matches your store.",
   },
   3: {
     name: "Go live",
@@ -195,7 +245,13 @@ const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
 };
 
 // Where each validation error is fixed, so the error list can take the merchant there.
-const ERROR_STEP: Record<string, Step> = { source: 1, style: 2, heading: 2, buttonText: 2, selector: 3 };
+const ERROR_STEP: Record<string, Step> = {
+  source: 1,
+  style: 2,
+  heading: 2,
+  buttonText: 2,
+  selector: 3,
+};
 
 const STEP_CSS = `
 .trm-steps ol{display:flex;gap:8px;list-style:none;margin:0;padding:0}
@@ -219,7 +275,15 @@ const STEP_CSS = `
  * Three bars that fill as the merchant moves through setup. The bars are only a
  * picture: the step names, "Step 2 of 3" and aria-current carry the same meaning.
  */
-function StepBar({ step, reached, onGo }: { step: Step; reached: Step; onGo: (s: Step) => void }) {
+function StepBar({
+  step,
+  reached,
+  onGo,
+}: {
+  step: Step;
+  reached: Step;
+  onGo: (s: Step) => void;
+}) {
   return (
     <nav aria-label="Setup steps" className="trm-steps">
       {/* Raw: React would HTML-escape quotes in style text on the server (hydration mismatch). */}
@@ -289,7 +353,10 @@ type Problem =
   | { kind: "conflict"; config: UpsellConfig; base: string };
 
 const draftTime = (ms: number) =>
-  new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(ms);
+  new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(ms);
 
 export default function Setup() {
   const data = useLoaderData<typeof loader>();
@@ -340,7 +407,10 @@ export default function Setup() {
   const key = draftKey(data.shop);
   const store = useRef<DraftStore | null>(null);
   const [storeChecked, setStoreChecked] = useState(false);
-  const [offer, setOffer] = useState<{ draft: SetupDraft; stale: boolean } | null>(null);
+  const [offer, setOffer] = useState<{
+    draft: SetupDraft;
+    stale: boolean;
+  } | null>(null);
   // Whether the current edits really are in storage, so messages never over-promise.
   const [kept, setKept] = useState(false);
 
@@ -348,7 +418,11 @@ export default function Setup() {
     // Client only (no storage during server render). Blocked storage (Safari's
     // third-party iframe rules, private modes) just means no drafts.
     store.current = probeStore(() => window.localStorage);
-    const found = assessDraft(readDraft(store.current, key), data.config, Date.now());
+    const found = assessDraft(
+      readDraft(store.current, key),
+      data.config,
+      Date.now(),
+    );
     if (found.kind === "discard") clearDraft(store.current, key);
     if (found.kind === "offer") {
       setOffer({ draft: found.draft, stale: found.stale });
@@ -379,12 +453,17 @@ export default function Setup() {
     }
   }, [storeChecked, offer, dirty, config, saved, titles, key]);
 
-  const focusStepHeading = () => requestAnimationFrame(() => stepHeading.current?.focus());
+  const focusStepHeading = () =>
+    requestAnimationFrame(() => stepHeading.current?.focus());
 
   const restoreDraft = () => {
     if (!offer) return;
     // `enabled` and `offerId` belong to the server, never to an old draft.
-    setConfig({ ...offer.draft.config, enabled: saved.enabled, offerId: saved.offerId });
+    setConfig({
+      ...offer.draft.config,
+      enabled: saved.enabled,
+      offerId: saved.offerId,
+    });
     setTitles((t) => ({ ...t, ...offer.draft.titles }));
     setOffer(null);
     setAnnouncement("Unsaved changes restored.");
@@ -411,14 +490,15 @@ export default function Setup() {
   }, [dirty]);
 
   // Load the merchant's real products into the preview whenever the source changes.
-  // Offline, wait for the connection: a failed fetcher load lands on the error page.
+  // Offline, wait for the connection rather than go straight to sample products.
   const sourceKey = JSON.stringify(config.source);
   useEffect(() => {
     const q = new URLSearchParams();
     if (config.source.mode === "bestsellers") {
       q.set("source", "bestsellers");
     } else if (config.source.mode === "collection") {
-      if (config.source.collectionId) q.set("collectionId", config.source.collectionId);
+      if (config.source.collectionId)
+        q.set("collectionId", config.source.collectionId);
     } else {
       config.source.productIds.forEach((id) => q.append("productId", id));
     }
@@ -443,7 +523,9 @@ export default function Setup() {
       // Saved from a button in a problem banner, which is about to go: move focus to
       // the step heading rather than the page body. Not otherwise: a save from
       // Shopify's save bar keeps focus in the admin.
-      const focusInBanner = !!errorSummary.current?.contains(document.activeElement);
+      const focusInBanner = !!errorSummary.current?.contains(
+        document.activeElement,
+      );
       setSaved(submitted.current);
       setProblem(null);
       shopify.toast.show("Saved");
@@ -461,20 +543,29 @@ export default function Setup() {
     // Polaris's page layout and can't take focus in the same tick.
     const id = requestAnimationFrame(() => errorSummary.current?.focus());
     return () => cancelAnimationFrame(id);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [fetcher.data, shopify]);
 
   const { placement } = usePlacement(step === 3);
   const links = themeEditorLinks(data.apiKey);
 
-  const update = (patch: Partial<UpsellConfig>) => setConfig((c) => ({ ...c, ...patch }));
+  const update = (patch: Partial<UpsellConfig>) =>
+    setConfig((c) => ({ ...c, ...patch }));
 
   const pickCollection = async () => {
-    const picked = await shopify.resourcePicker({ type: "collection", multiple: false });
+    const picked = await shopify.resourcePicker({
+      type: "collection",
+      multiple: false,
+    });
     const c = picked?.[0];
     if (!c) return;
     setTitles((t) => ({ ...t, [c.id]: c.title }));
-    update({ source: { mode: "collection", collectionId: c.id, productIds: config.source.productIds } });
+    update({
+      source: {
+        mode: "collection",
+        collectionId: c.id,
+        productIds: config.source.productIds,
+      },
+    });
   };
 
   const pickProducts = async () => {
@@ -484,9 +575,16 @@ export default function Setup() {
       selectionIds: config.source.productIds.map((id) => ({ id })),
     });
     if (!picked) return;
-    setTitles((t) => ({ ...t, ...Object.fromEntries(picked.map((p) => [p.id, p.title])) }));
+    setTitles((t) => ({
+      ...t,
+      ...Object.fromEntries(picked.map((p) => [p.id, p.title])),
+    }));
     update({
-      source: { mode: "products", collectionId: config.source.collectionId, productIds: picked.map((p) => p.id) },
+      source: {
+        mode: "products",
+        collectionId: config.source.collectionId,
+        productIds: picked.map((p) => p.id),
+      },
     });
   };
 
@@ -496,7 +594,10 @@ export default function Setup() {
     if (saving) return;
     submitted.current = config;
     lastGoLive.current = goLive;
-    fetcher.submit({ config, goLive, base } as never, { method: "POST", encType: "application/json" });
+    fetcher.submit({ config, goLive, base } as never, {
+      method: "POST",
+      encType: "application/json",
+    });
   };
   // The latest submit, for listeners added in an earlier render.
   const retry = useRef(() => {});
@@ -530,20 +631,26 @@ export default function Setup() {
   };
 
   // Only show products that belong to the current choice (not a stale response).
-  const previewProducts = preview.state === "idle" ? preview.data?.products ?? [] : [];
+  const previewProducts =
+    preview.state === "idle" ? (preview.data?.products ?? []) : [];
   const sourceSummary =
     config.source.mode === "bestsellers"
       ? previewProducts.length
-        ? `${previewProducts.slice(0, 3).map((p) => p.title).join(", ")}${previewProducts.length > 3 ? ", and more" : ""}`
+        ? `${previewProducts
+            .slice(0, 3)
+            .map((p) => p.title)
+            .join(", ")}${previewProducts.length > 3 ? ", and more" : ""}`
         : preview.data?.failed
           ? "Your best sellers (preview unavailable)"
           : "Loading your products…"
       : config.source.mode === "collection"
         ? config.source.collectionId
-          ? titles[config.source.collectionId] ?? "Selected collection"
+          ? (titles[config.source.collectionId] ?? "Selected collection")
           : "No collection picked yet"
         : config.source.productIds.length
-          ? config.source.productIds.map((id) => titles[id] ?? "Product").join(", ")
+          ? config.source.productIds
+              .map((id) => titles[id] ?? "Product")
+              .join(", ")
           : "No products picked yet";
 
   const live = data.config.enabled;
@@ -553,7 +660,11 @@ export default function Setup() {
 
   const nav = (
     <s-stack direction="inline" gap="base" justifyContent="space-between">
-      {step > 1 ? <s-button onClick={() => goTo((step - 1) as Step)}>Back</s-button> : <span />}
+      {step > 1 ? (
+        <s-button onClick={() => goTo((step - 1) as Step)}>Back</s-button>
+      ) : (
+        <span />
+      )}
       {step < 3 && (
         <s-button variant="primary" onClick={() => goTo((step + 1) as Step)}>
           {`Next: ${STEPS[(step + 1) as Step].name}`}
@@ -566,7 +677,9 @@ export default function Setup() {
           </s-button>
         ) : (
           <s-stack direction="inline" gap="base">
-            <s-button onClick={() => submit(false)}>{saveLabel("Save without going live")}</s-button>
+            <s-button onClick={() => submit(false)}>
+              {saveLabel("Save without going live")}
+            </s-button>
             <s-button variant="primary" onClick={() => submit(true)}>
               {saveLabel("Go live")}
             </s-button>
@@ -580,7 +693,11 @@ export default function Setup() {
       {/* Returning merchants: Shopify's own save bar, which also warns before leaving. */}
       {!data.isNew && (
         <SaveBar id="trimmings-save" open={dirty}>
-          <button {...{ variant: "primary" }} {...(saving ? { loading: "" } : {})} onClick={() => submit(false)} />
+          <button
+            {...{ variant: "primary" }}
+            {...(saving ? { loading: "" } : {})}
+            onClick={() => submit(false)}
+          />
           <button onClick={() => setConfig(saved)} />
         </SaveBar>
       )}
@@ -599,7 +716,11 @@ export default function Setup() {
           <s-button slot="secondary-actions" onClick={restoreDraft}>
             Restore unsaved changes
           </s-button>
-          <s-button slot="secondary-actions" onClick={discardDraft} accessibilityLabel="Discard unsaved changes">
+          <s-button
+            slot="secondary-actions"
+            onClick={discardDraft}
+            accessibilityLabel="Discard unsaved changes"
+          >
             Discard
           </s-button>
         </s-banner>
@@ -609,22 +730,36 @@ export default function Setup() {
         <div ref={errorSummary} tabIndex={-1} style={{ outline: "none" }}>
           {problem.kind === "failure" ? (
             <s-banner tone="critical" heading="Your changes aren't saved yet">
-              <s-paragraph>{saveFailureMessage(problem.failure, kept)}</s-paragraph>
-              <s-button slot="secondary-actions" onClick={() => retry.current()}>
+              <s-paragraph>
+                {saveFailureMessage(problem.failure, kept)}
+              </s-paragraph>
+              <s-button
+                slot="secondary-actions"
+                onClick={() => retry.current()}
+              >
                 {saveLabel("Try again")}
               </s-button>
             </s-banner>
           ) : (
-            <s-banner tone="warning" heading="These settings were changed somewhere else">
+            <s-banner
+              tone="warning"
+              heading="These settings were changed somewhere else"
+            >
               <s-paragraph>
-                Someone saved different settings in another tab or staff account after
-                you opened this page. Save yours to replace them, or load theirs and
-                lose your changes.
+                Someone saved different settings in another tab or staff account
+                after you opened this page. Save yours to replace them, or load
+                theirs and lose your changes.
               </s-paragraph>
-              <s-button slot="secondary-actions" onClick={() => keepMine(problem)}>
+              <s-button
+                slot="secondary-actions"
+                onClick={() => keepMine(problem)}
+              >
                 {saveLabel("Save my changes")}
               </s-button>
-              <s-button slot="secondary-actions" onClick={() => loadLatest(problem.config)}>
+              <s-button
+                slot="secondary-actions"
+                onClick={() => loadLatest(problem.config)}
+              >
                 Load the latest settings
               </s-button>
             </s-banner>
@@ -634,7 +769,10 @@ export default function Setup() {
 
       {!problem && Object.keys(errors).length > 0 && (
         <div ref={errorSummary} tabIndex={-1} style={{ outline: "none" }}>
-          <s-banner tone="critical" heading={errors.form ?? "Some settings need fixing"}>
+          <s-banner
+            tone="critical"
+            heading={errors.form ?? "Some settings need fixing"}
+          >
             <s-unordered-list>
               {Object.entries(errors)
                 .filter(([k]) => k !== "form")
@@ -644,7 +782,10 @@ export default function Setup() {
                     <s-list-item key={k}>
                       {where ? `${msg} (${STEPS[where].name} step) ` : msg}
                       {where && where !== step && (
-                        <s-button variant="tertiary" onClick={() => goTo(where)}>
+                        <s-button
+                          variant="tertiary"
+                          onClick={() => goTo(where)}
+                        >
                           {`Go to ${STEPS[where].name}`}
                         </s-button>
                       )}
@@ -666,7 +807,11 @@ export default function Setup() {
               <div>
                 <StepBar step={step} reached={reached} onGo={goTo} />
                 <p className="trm-steps__count">{`Step ${step} of 3`}</p>
-                <h2 ref={stepHeading} tabIndex={-1} className="trm-steps__heading">
+                <h2
+                  ref={stepHeading}
+                  tabIndex={-1}
+                  className="trm-steps__heading"
+                >
                   {STEPS[step].heading}
                 </h2>
                 <s-text color="subdued">{STEPS[step].intro}</s-text>
@@ -678,48 +823,71 @@ export default function Setup() {
                     label="Suggest products from"
                     value={config.source.mode}
                     options={[
-                      ["bestsellers", "Your best sellers", "No setup. Ranked by your recent sales and updated daily."],
+                      [
+                        "bestsellers",
+                        "Your best sellers",
+                        "No setup. Ranked by your recent sales and updated daily.",
+                      ],
                       ["collection", "A collection", "Its best sellers first."],
-                      ["products", `Products I pick (up to ${MAX_PICKED_PRODUCTS})`, "Shown in the order you pick them."],
+                      [
+                        "products",
+                        `Products I pick (up to ${MAX_PICKED_PRODUCTS})`,
+                        "Shown in the order you pick them.",
+                      ],
                     ]}
-                    onChange={(mode) => update({ source: { ...config.source, mode: mode as SourceMode } })}
+                    onChange={(mode) =>
+                      update({
+                        source: { ...config.source, mode: mode as SourceMode },
+                      })
+                    }
                   />
                   {config.source.mode !== "bestsellers" && (
                     <s-stack direction="inline" gap="base">
                       {config.source.mode === "collection" ? (
                         <s-button onClick={pickCollection}>
-                          {config.source.collectionId ? "Change collection" : "Choose collection"}
+                          {config.source.collectionId
+                            ? "Change collection"
+                            : "Choose collection"}
                         </s-button>
                       ) : (
                         <s-button onClick={pickProducts}>
-                          {config.source.productIds.length ? "Change products" : "Choose products"}
+                          {config.source.productIds.length
+                            ? "Change products"
+                            : "Choose products"}
                         </s-button>
                       )}
                     </s-stack>
                   )}
                   <s-paragraph>
                     <s-text type="strong">
-                      {config.source.mode === "bestsellers" ? "Showing now: " : "Selected: "}
+                      {config.source.mode === "bestsellers"
+                        ? "Showing now: "
+                        : "Selected: "}
                     </s-text>
                     {sourceSummary}
                   </s-paragraph>
                   {preview.data?.failed && (
                     <s-banner tone="warning">
-                      We couldn&apos;t load your products for the preview just now, so it
-                      shows samples. Your settings still save as normal.
+                      We couldn&apos;t load your products for the preview just
+                      now, so it shows samples. This doesn&apos;t change what
+                      your store shows.
                     </s-banner>
                   )}
-                  {config.source.mode === "bestsellers" && preview.data?.fallback === "newest" && (
-                    <s-banner tone="info">
-                      Not enough recent sales to rank yet, so the card shows your newest
-                      products for now. It switches to best sellers by itself as orders
-                      come in.
-                    </s-banner>
-                  )}
+                  {config.source.mode === "bestsellers" &&
+                    preview.data?.fallback === "newest" && (
+                      <s-banner tone="info">
+                        Not enough recent sales to rank yet, so the card shows
+                        your newest products for now. It switches to best
+                        sellers by itself as orders come in.
+                      </s-banner>
+                    )}
                   <s-text color="subdued">
-                    Sold-out products and products already in the cart are always hidden.
+                    Sold-out products and products already in the cart are
+                    always hidden.
                   </s-text>
-                  {errors.source && <s-banner tone="critical" heading={errors.source} />}
+                  {errors.source && (
+                    <s-banner tone="critical" heading={errors.source} />
+                  )}
                 </s-stack>
               )}
 
@@ -729,11 +897,28 @@ export default function Setup() {
                     label="Card style"
                     value={config.style}
                     options={[
-                      ["row", "Compact row", "Up to 3 products. On short phone screens the drawer shows fewer, so checkout stays visible."],
-                      ["carousel", "Carousel", "Bigger images; shoppers scroll sideways."],
-                      ["grid", "Two-up grid", "Best on the cart page. Two products in the drawer."],
+                      [
+                        "row",
+                        "Compact row",
+                        "Up to 3 products. On short phone screens the drawer shows fewer, so checkout stays visible.",
+                      ],
+                      [
+                        "carousel",
+                        "Carousel",
+                        "Bigger images; shoppers scroll sideways.",
+                      ],
+                      [
+                        "grid",
+                        "Two-up grid",
+                        "Best on the cart page. Two products in the drawer.",
+                      ],
                     ]}
-                    onChange={(st) => update({ style: st as CardStyle, maxItems: st === "row" ? 3 : 6 })}
+                    onChange={(st) =>
+                      update({
+                        style: st as CardStyle,
+                        maxItems: st === "row" ? 3 : 6,
+                      })
+                    }
                   />
                   <s-text-field
                     label="Heading"
@@ -747,7 +932,9 @@ export default function Setup() {
                     value={config.buttonText}
                     maxLength={20}
                     error={errors.buttonText}
-                    onInput={(e) => update({ buttonText: e.currentTarget.value })}
+                    onInput={(e) =>
+                      update({ buttonText: e.currentTarget.value })
+                    }
                   />
                   <Choices
                     label="Button style"
@@ -756,12 +943,16 @@ export default function Setup() {
                       ["outline", "Outline"],
                       ["filled", "Filled (uses your theme's colours)"],
                     ]}
-                    onChange={(b) => update({ buttonStyle: b as "outline" | "filled" })}
+                    onChange={(b) =>
+                      update({ buttonStyle: b as "outline" | "filled" })
+                    }
                   />
                   <s-checkbox
                     label="Show compare-at price"
                     checked={config.showCompareAt}
-                    onChange={(e) => update({ showCompareAt: e.currentTarget.checked })}
+                    onChange={(e) =>
+                      update({ showCompareAt: e.currentTarget.checked })
+                    }
                   />
                 </s-stack>
               )}
@@ -775,7 +966,11 @@ export default function Setup() {
                       <s-text type="strong">Save</s-text> there, then come back.
                     </s-paragraph>
                     {config.drawer.mode !== "off" && (
-                      <s-stack direction="inline" gap="base" alignItems="center">
+                      <s-stack
+                        direction="inline"
+                        gap="base"
+                        alignItems="center"
+                      >
                         <s-button href={links.embed} target="_blank">
                           Turn on in cart drawer
                         </s-button>
@@ -808,9 +1003,10 @@ export default function Setup() {
                     >
                       {!data.theme.supported && (
                         <s-paragraph>
-                          We&apos;ll still try to find your cart drawer automatically.
-                          Use &ldquo;Open my store to check&rdquo; below. If we
-                          can&apos;t find it, the upsell still shows on your cart page.
+                          We&apos;ll still try to find your cart drawer
+                          automatically. Use &ldquo;Open my store to
+                          check&rdquo; below. If we can&apos;t find it, the
+                          upsell still shows on your cart page.
                         </s-paragraph>
                       )}
                     </s-banner>
@@ -820,11 +1016,23 @@ export default function Setup() {
                     label="Where in the cart drawer?"
                     value={config.drawer.mode}
                     options={[
-                      ["auto", "Automatic (recommended)", "We find your theme's cart drawer and add it above checkout."],
-                      ["selector", "Advanced: CSS selector", "For developers, if automatic placement misses your drawer."],
+                      [
+                        "auto",
+                        "Automatic (recommended)",
+                        "We find your theme's cart drawer and add it above checkout.",
+                      ],
+                      [
+                        "selector",
+                        "Advanced: CSS selector",
+                        "For developers, if automatic placement misses your drawer.",
+                      ],
                       ["off", "Cart page only", "Don't show it in the drawer."],
                     ]}
-                    onChange={(m) => update({ drawer: { ...config.drawer, mode: m as DrawerMode } })}
+                    onChange={(m) =>
+                      update({
+                        drawer: { ...config.drawer, mode: m as DrawerMode },
+                      })
+                    }
                   />
                   {config.drawer.mode === "selector" && (
                     <s-text-field
@@ -833,15 +1041,20 @@ export default function Setup() {
                       value={config.drawer.selector}
                       error={errors.selector}
                       onInput={(e) =>
-                        update({ drawer: { ...config.drawer, selector: e.currentTarget.value } })
+                        update({
+                          drawer: {
+                            ...config.drawer,
+                            selector: e.currentTarget.value,
+                          },
+                        })
                       }
                     />
                   )}
 
                   <s-banner tone="info" heading="Check it on your store">
                     <s-paragraph>
-                      Opens your store with a small badge that says whether we found
-                      your cart drawer.
+                      Opens your store with a small badge that says whether we
+                      found your cart drawer.
                     </s-paragraph>
                     <s-button
                       slot="secondary-actions"
@@ -870,20 +1083,30 @@ export default function Setup() {
           <s-section heading="Preview">
             <s-stack direction="block" gap="base">
               <div role="group" aria-labelledby="trm-preview-size">
-              <s-stack direction="inline" gap="small-200" alignItems="center">
-                <span id="trm-preview-size" style={{ color: "#616161" }}>
-                  Preview size:
-                </span>
-                <s-press-button pressed={device === "mobile"} onClick={() => setDevice("mobile")}>
-                  Mobile
-                </s-press-button>
-                <s-press-button pressed={device === "desktop"} onClick={() => setDevice("desktop")}>
-                  Desktop
-                </s-press-button>
-              </s-stack>
+                <s-stack direction="inline" gap="small-200" alignItems="center">
+                  <span id="trm-preview-size" style={{ color: "#616161" }}>
+                    Preview size:
+                  </span>
+                  <s-press-button
+                    pressed={device === "mobile"}
+                    onClick={() => setDevice("mobile")}
+                  >
+                    Mobile
+                  </s-press-button>
+                  <s-press-button
+                    pressed={device === "desktop"}
+                    onClick={() => setDevice("desktop")}
+                  >
+                    Desktop
+                  </s-press-button>
+                </s-stack>
               </div>
               <s-box padding="base" background="subdued" borderRadius="base">
-                <CardPreview config={config} products={previewProducts} device={device} />
+                <CardPreview
+                  config={config}
+                  products={previewProducts}
+                  device={device}
+                />
               </s-box>
               <s-text color="subdued">
                 {previewProducts.length
@@ -902,9 +1125,17 @@ export const headers: HeadersFunction = (headersArgs) => {
   return boundary.headers(headersArgs);
 };
 
-function PlacementBadge({ placement, part }: { placement: Placement; part: "embed" | "block" }) {
-  if (placement.state === "checking") return <s-text color="subdued">Checking…</s-text>;
-  if (placement.state === "error") return <s-text color="subdued">Couldn&apos;t check</s-text>;
+function PlacementBadge({
+  placement,
+  part,
+}: {
+  placement: Placement;
+  part: "embed" | "block";
+}) {
+  if (placement.state === "checking")
+    return <s-text color="subdued">Checking…</s-text>;
+  if (placement.state === "error")
+    return <s-text color="subdued">Couldn&apos;t check</s-text>;
   return placement[part] ? (
     <s-badge tone="success" icon="check">
       Done

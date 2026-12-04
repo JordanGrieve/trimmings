@@ -14,10 +14,28 @@ export type PlanKey = "free" | TierKey;
 export const FREE_ORDER_LIMIT = 20;
 export const OVERAGE_BASIS_POINTS = 200; // 2%
 
-export const TIERS: Record<TierKey, { name: string; label: string; priceCents: number; forStores: string }> = {
-  basic: { name: "Trimmings Basic", label: "Basic", priceCents: 999, forStores: "Starter and Basic Shopify stores" },
-  grow: { name: "Trimmings Grow", label: "Grow", priceCents: 1999, forStores: "Grow (Shopify plan) stores" },
-  advanced: { name: "Trimmings Advanced", label: "Advanced", priceCents: 3999, forStores: "Advanced and Shopify Plus stores" },
+export const TIERS: Record<
+  TierKey,
+  { name: string; label: string; priceCents: number; forStores: string }
+> = {
+  basic: {
+    name: "Trimmings Basic",
+    label: "Basic",
+    priceCents: 999,
+    forStores: "Starter and Basic Shopify stores",
+  },
+  grow: {
+    name: "Trimmings Grow",
+    label: "Grow",
+    priceCents: 1999,
+    forStores: "Grow (Shopify plan) stores",
+  },
+  advanced: {
+    name: "Trimmings Advanced",
+    label: "Advanced",
+    priceCents: 3999,
+    forStores: "Advanced and Shopify Plus stores",
+  },
 };
 
 export const TIER_KEYS = Object.keys(TIERS) as TierKey[];
@@ -66,7 +84,59 @@ export function tierForShopPlan(plan: ShopifyPlan | null | undefined): TierKey {
   return "basic";
 }
 
-export function planForSubscriptionName(name: string | null | undefined): PlanKey {
+/**
+ * Whether a new subscription is a Billing API test charge. Development stores always
+ * get one: they can't process real transactions, and apps with manual pricing test
+ * on them with test charges (https://shopify.dev/docs/apps/build/stores/development-stores,
+ * "Limitations"; ShopPlan.partnerDevelopment identifies them, per
+ * https://shopify.dev/docs/apps/launch/billing/manual-pricing/subscription-billing/offer-free-trials).
+ * App Store reviewers install on development stores (requirement 1.2.2). Other stores
+ * follow BILLING_TEST, which production must set (startup check); outside production
+ * an unset BILLING_TEST means test charges.
+ */
+export function isTestCharge(
+  env: { BILLING_TEST?: string; NODE_ENV?: string },
+  shopPlan: Pick<ShopifyPlan, "partnerDevelopment"> | null | undefined,
+): boolean {
+  if (shopPlan?.partnerDevelopment) return true;
+  return (
+    env.BILLING_TEST === "true" ||
+    (env.NODE_ENV !== "production" && env.BILLING_TEST !== "false")
+  );
+}
+
+/**
+ * The subscriptions that decide a store's plan. A test subscription counts only where
+ * a new charge would be a test charge too (`testChargesAllowed`, from isTestCharge):
+ * on a development store, or where the environment bills in test mode. Anywhere else
+ * it was approved while the store was a development store, which has since been
+ * handed to a merchant on a paid Shopify plan: Shopify says to charge for real from
+ * then on (https://shopify.dev/docs/apps/launch/billing/manual-pricing/subscription-billing/offer-free-trials,
+ * "Set up free testing"), so the store is on Free until it approves a real plan.
+ */
+export function countedSubscriptions<S extends { test: boolean }>(
+  subs: S[],
+  testChargesAllowed: boolean,
+): S[] {
+  return testChargesAllowed ? subs : subs.filter((s) => !s.test);
+}
+
+/**
+ * The verb on the button that moves a store to its tier. A store's tier follows its
+ * Shopify plan, so it can be cheaper than the plan it pays for now (after moving to a
+ * smaller Shopify plan): that is a switch, not an upgrade (requirement 1.2.3).
+ */
+export function planChangeVerb(
+  current: PlanKey,
+  target: TierKey,
+): "Upgrade" | "Switch" {
+  const price = (k: PlanKey) => (k === "free" ? 0 : TIERS[k].priceCents);
+  return price(target) > price(current) ? "Upgrade" : "Switch";
+}
+
+export function planForSubscriptionName(
+  name: string | null | undefined,
+): PlanKey {
   return TIER_KEYS.find((k) => TIERS[k].name === name) ?? "free";
 }
 
@@ -81,7 +151,11 @@ export function overageFeeCents(netUsdCents: bigint): bigint {
 }
 
 /** Convert shop-currency minor units to USD cents with a USD-per-unit rate. */
-export function toUsdCents(minor: bigint, currencyDigits: number, usdPerUnit: number): bigint {
+export function toUsdCents(
+  minor: bigint,
+  currencyDigits: number,
+  usdPerUnit: number,
+): bigint {
   const scaled = (Number(minor) / 10 ** currencyDigits) * usdPerUnit * 100;
   return BigInt(Math.sign(scaled) * Math.round(Math.abs(scaled)));
 }
@@ -118,7 +192,10 @@ export function limitAction(s: {
 }
 
 /** The first day of the month containing a YYYY-MM-DD date, and of the next month. */
-export function monthBounds(localDateKey: string): { start: string; next: string } {
+export function monthBounds(localDateKey: string): {
+  start: string;
+  next: string;
+} {
   const [y, m] = localDateKey.split("-").map(Number);
   const pad = (n: number) => String(n).padStart(2, "0");
   const nextY = m === 12 ? y + 1 : y;

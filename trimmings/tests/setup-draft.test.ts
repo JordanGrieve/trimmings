@@ -8,6 +8,7 @@ import {
   classifySaveFailure,
   clearDraft,
   draftKey,
+  loadOrFallback,
   parseDraft,
   probeStore,
   readDraft,
@@ -358,4 +359,56 @@ test("saveFailureMessage only promises 'kept on this device' when it is", () => 
       /^Couldn't save|^Couldn't reach/,
     );
   }
+});
+
+// ── Preview load ────────────────────────────────────────────────────────────
+
+const UNAVAILABLE = { products: [] as string[], failed: true };
+
+test("a preview that loads is passed through", async () => {
+  const ok = { products: ["Canvas tote"], failed: false };
+  assert.deepEqual(await loadOrFallback(async () => ok, UNAVAILABLE), ok);
+});
+
+test("a preview request that fails becomes the fallback, not the error page", async () => {
+  // Connection dropped while the browser thought it was online: fetch rejects.
+  assert.equal(
+    await loadOrFallback(
+      () => Promise.reject(new TypeError("Failed to fetch")),
+      UNAVAILABLE,
+    ),
+    UNAVAILABLE,
+  );
+  // Railway down or mid-deploy, or an error the loader didn't catch.
+  assert.equal(
+    await loadOrFallback(
+      () => Promise.reject(new Error("Unexpected Server Error")),
+      UNAVAILABLE,
+    ),
+    UNAVAILABLE,
+  );
+  assert.equal(
+    await loadOrFallback(
+      () =>
+        Promise.reject({
+          status: 502,
+          statusText: "Bad Gateway",
+          internal: false,
+          data: "",
+        }),
+      UNAVAILABLE,
+    ),
+    UNAVAILABLE,
+  );
+});
+
+test("redirects and Shopify's auth responses still reach React Router", async () => {
+  const redirect = new Response(null, {
+    status: 302,
+    headers: { Location: "/auth/login" },
+  });
+  await assert.rejects(
+    loadOrFallback(() => Promise.reject(redirect), UNAVAILABLE),
+    (e) => e === redirect,
+  );
 });

@@ -1,9 +1,13 @@
-import type { LoaderFunctionArgs } from "react-router";
+import type {
+  ClientLoaderFunctionArgs,
+  LoaderFunctionArgs,
+} from "react-router";
 import { authenticate } from "../shopify.server";
-import { reportError } from "../lib/monitoring.server";
+import { handleBestEffortError } from "../lib/monitoring.server";
 import { resolveUpsellSource } from "../models/shop.server";
 import { defaultConfig } from "../lib/upsell-config";
 import { requestLocale } from "../lib/money";
+import { loadOrFallback } from "../lib/setup-draft";
 
 // Resource route for the admin preview: the merchant's real products, shaped exactly
 // like the storefront's `trimmings-data` JSON so the same trimmings.js renders them.
@@ -17,7 +21,13 @@ export interface PreviewProduct {
   imageAlt: string;
   /** Option names, e.g. ["Size", "Color"] (the card's variant picker label). */
   options: string[];
-  variants: { id: number; title: string; available: boolean; price: string; compareAt: string | null }[];
+  variants: {
+    id: number;
+    title: string;
+    available: boolean;
+    price: string;
+    compareAt: string | null;
+  }[];
 }
 
 interface Node {
@@ -25,8 +35,18 @@ interface Node {
   title: string;
   status?: string;
   options?: { name: string }[];
-  featuredMedia: { preview: { image: { url: string; altText: string | null } | null } | null } | null;
-  variants: { nodes: { id: string; title: string; price: string; compareAtPrice: string | null; availableForSale: boolean }[] };
+  featuredMedia: {
+    preview: { image: { url: string; altText: string | null } | null } | null;
+  } | null;
+  variants: {
+    nodes: {
+      id: string;
+      title: string;
+      price: string;
+      compareAtPrice: string | null;
+      availableForSale: boolean;
+    }[];
+  };
 }
 
 const PRODUCT_FIELDS = `
@@ -44,26 +64,49 @@ const PRODUCTS_BY_ID = `#graphql
     nodes(ids: $ids) { ... on Product { ${PRODUCT_FIELDS} } }
   }`;
 
+/** What Setup gets when the preview can't load: it shows sample products and says so. */
+const UNAVAILABLE = {
+  products: [] as PreviewProduct[],
+  fallback: null,
+  failed: true,
+};
+
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
   // The preview is a nice-to-have: if Shopify errors, show sample products rather
   // than taking the whole setup page down with it.
   try {
-    return await loadPreview(admin, request);
+    return await loadPreview(admin, session.shop, request);
   } catch (e) {
-    if (e instanceof Response) throw e;
-    reportError(e, "preview products", { shop: session.shop });
-    return { products: [] as PreviewProduct[], fallback: null, failed: true };
+    // Shopify's other HTTP errors (5xx, throttling) too: reported, then samples.
+    handleBestEffortError(e, "preview products", session.shop);
+    return UNAVAILABLE;
   }
 };
 
+/**
+ * Runs in the browser around the loader (Setup's `fetcher.load`). Without it, a
+ * request that fails before the loader can answer (connection dropped, Railway down
+ * or mid-deploy, a 5xx) throws into the error boundary and replaces the Setup form.
+ */
+export const clientLoader = ({ serverLoader }: ClientLoaderFunctionArgs) =>
+  loadOrFallback(() => serverLoader<typeof loader>(), UNAVAILABLE);
+
+// The preview depends only on its own URL, not on the saved settings, so a save
+// never needs it reloaded (and offline, the reload would only fail).
+export const shouldRevalidate = () => false;
+
 async function loadPreview(
   admin: Awaited<ReturnType<typeof authenticate.admin>>["admin"],
+  shop: string,
   request: Request,
 ) {
   const url = new URL(request.url);
   const collectionId = url.searchParams.get("collectionId");
-  let productIds = url.searchParams.getAll("productId").filter((id) => GID.test(id)).slice(0, 10);
+  let productIds = url.searchParams
+    .getAll("productId")
+    .filter((id) => GID.test(id))
+    .slice(0, 10);
 
   let nodes: Node[] = [];
   let currency = "USD";
@@ -72,7 +115,7 @@ async function loadPreview(
 
   if (url.searchParams.get("source") === "bestsellers") {
     // Exactly what the storefront will get (same resolver as saving).
-    const resolved = await resolveUpsellSource(admin, {
+    const resolved = await resolveUpsellSource(admin, shop, {
       ...defaultConfig(""),
       source: { mode: "bestsellers", collectionId: null, productIds: [] },
     });
@@ -90,18 +133,28 @@ async function loadPreview(
       { variables: { id: collectionId } },
     );
     const json = (await res.json()) as {
-      data?: { shop: { currencyCode: string }; collection: { products: { nodes: Node[] } } | null };
+      data?: {
+        shop: { currencyCode: string };
+        collection: { products: { nodes: Node[] } } | null;
+      };
     };
     currency = json.data?.shop.currencyCode ?? currency;
     nodes = json.data?.collection?.products.nodes ?? [];
   } else if (productIds.length) {
-    const res = await admin.graphql(PRODUCTS_BY_ID, { variables: { ids: productIds } });
-    const json = (await res.json()) as { data?: { shop: { currencyCode: string }; nodes: (Node | null)[] } };
+    const res = await admin.graphql(PRODUCTS_BY_ID, {
+      variables: { ids: productIds },
+    });
+    const json = (await res.json()) as {
+      data?: { shop: { currencyCode: string }; nodes: (Node | null)[] };
+    };
     currency = json.data?.shop.currencyCode ?? currency;
     nodes = (json.data?.nodes ?? []).filter((n): n is Node => !!n?.id);
   }
 
-  const fmt = new Intl.NumberFormat(requestLocale(request), { style: "currency", currency });
+  const fmt = new Intl.NumberFormat(requestLocale(request), {
+    style: "currency",
+    currency,
+  });
   const num = (gid: string) => Number(gid.split("/").pop());
 
   const products: PreviewProduct[] = nodes

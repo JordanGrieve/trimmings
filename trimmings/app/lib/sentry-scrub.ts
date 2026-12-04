@@ -33,7 +33,9 @@ export function scrubText(text: string | undefined) {
  */
 export function formatErrorForLog(err: unknown): string {
   if (err instanceof Error) {
-    return scrubText(typeof err.stack === "string" ? err.stack : `${err.name}: ${err.message}`);
+    return scrubText(
+      typeof err.stack === "string" ? err.stack : `${err.name}: ${err.message}`,
+    );
   }
   return scrubText(String(err));
 }
@@ -47,8 +49,14 @@ export function stripQuery(url: string | undefined) {
 
 export function scrubEvent<E extends ErrorEvent>(event: E): E {
   if (event.request) {
-    event.request = { method: event.request.method, url: stripQuery(event.request.url) };
+    event.request = {
+      method: event.request.method,
+      url: stripQuery(event.request.url),
+    };
   }
+  // The SDK names transactions by route or by path without the query (checked in
+  // @sentry/core and @sentry/react-router, 2026-12-03); this keeps it so if that changes.
+  event.transaction = scrubText(stripQuery(event.transaction));
   delete event.user;
   delete event.extra;
   event.message = scrubText(event.message);
@@ -56,7 +64,9 @@ export function scrubEvent<E extends ErrorEvent>(event: E): E {
     ex.value = scrubText(ex.value);
     for (const frame of ex.stacktrace?.frames ?? []) delete frame.vars;
   }
-  event.breadcrumbs = event.breadcrumbs?.map(scrubBreadcrumb).filter((b): b is Breadcrumb => b !== null);
+  event.breadcrumbs = event.breadcrumbs
+    ?.map(scrubBreadcrumb)
+    .filter((b): b is Breadcrumb => b !== null);
   return event;
 }
 

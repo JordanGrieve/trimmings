@@ -3,8 +3,22 @@ import assert from "node:assert/strict";
 import { chargeOverage, type OverageDeps } from "../app/lib/overage.ts";
 
 // In-memory stand-ins for the Prisma transaction and Shopify's GraphQL API.
-interface Order { orderId: bigint; orderName: string; currency: string; createdAt: Date; paidAt: Date | null; cancelledAt: Date | null; grossMinor: bigint; refundedMinor: bigint }
-interface Charge { idempotencyKey: string; feeCents: bigint; status: string; error?: string | null }
+interface Order {
+  orderId: bigint;
+  orderName: string;
+  currency: string;
+  createdAt: Date;
+  paidAt: Date | null;
+  cancelledAt: Date | null;
+  grossMinor: bigint;
+  refundedMinor: bigint;
+}
+interface Charge {
+  idempotencyKey: string;
+  feeCents: bigint;
+  status: string;
+  error?: string | null;
+}
 
 function world(opts: {
   orders: number;
@@ -34,20 +48,48 @@ function world(opts: {
   let toDrop = opts.drop ?? 0;
 
   const tx = {
-    shop: { findUnique: async () => ({ plan: opts.plan ?? "free", subscriptionLineItemId: opts.payg === false ? null : "gid://L/1" }) },
+    shop: {
+      findUnique: async () => ({
+        plan: opts.plan ?? "free",
+        subscriptionLineItemId: opts.payg === false ? null : "gid://L/1",
+      }),
+    },
     upsellOrder: {
-      findUnique: async ({ where }: { where: { shopId_orderId: { orderId: bigint } } }) =>
+      findUnique: async ({
+        where,
+      }: {
+        where: { shopId_orderId: { orderId: bigint } };
+      }) =>
         orders.find((o) => o.orderId === where.shopId_orderId.orderId) ?? null,
-      findMany: async ({ where }: { where: { createdAt: { gte: Date; lte: Date }; NOT: { orderId: bigint } } }) =>
+      findMany: async ({
+        where,
+      }: {
+        where: {
+          createdAt: { gte: Date; lte: Date };
+          NOT: { orderId: bigint };
+        };
+      }) =>
         orders.filter(
-          (o) => o.paidAt && !o.cancelledAt && o.createdAt >= where.createdAt.gte && o.createdAt <= where.createdAt.lte && o.orderId !== where.NOT.orderId,
+          (o) =>
+            o.paidAt &&
+            !o.cancelledAt &&
+            o.createdAt >= where.createdAt.gte &&
+            o.createdAt <= where.createdAt.lte &&
+            o.orderId !== where.NOT.orderId,
         ),
     },
     usageCharge: {
-      findUnique: async ({ where }: { where: { idempotencyKey: string } }) => charges.get(where.idempotencyKey) ?? null,
-      create: async ({ data }: { data: Charge }) => void charges.set(data.idempotencyKey, { ...data }),
-      update: async ({ where, data }: { where: { idempotencyKey: string }; data: Partial<Charge> }) =>
-        void Object.assign(charges.get(where.idempotencyKey)!, data),
+      findUnique: async ({ where }: { where: { idempotencyKey: string } }) =>
+        charges.get(where.idempotencyKey) ?? null,
+      create: async ({ data }: { data: Charge }) =>
+        void charges.set(data.idempotencyKey, { ...data }),
+      update: async ({
+        where,
+        data,
+      }: {
+        where: { idempotencyKey: string };
+        data: Partial<Charge>;
+      }) => void Object.assign(charges.get(where.idempotencyKey)!, data),
     },
   };
 
@@ -59,7 +101,28 @@ function world(opts: {
       if (query.includes("TrimmingsCapLeft")) {
         const limit = String((opts.limitCents ?? 999) / 100);
         const used = String((opts.usedCents ?? 0) / 100);
-        return json({ data: { currentAppInstallation: { activeSubscriptions: [{ name: opts.subName ?? "Trimmings Free pay-as-you-go (Basic)", lineItems: [{ id: "gid://L/1", plan: { pricingDetails: { balanceUsed: { amount: used }, cappedAmount: { amount: limit } } } }] }] } } });
+        return json({
+          data: {
+            currentAppInstallation: {
+              activeSubscriptions: [
+                {
+                  name: opts.subName ?? "Trimmings Free pay-as-you-go (Basic)",
+                  lineItems: [
+                    {
+                      id: "gid://L/1",
+                      plan: {
+                        pricingDetails: {
+                          balanceUsed: { amount: used },
+                          cappedAmount: { amount: limit },
+                        },
+                      },
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        });
       }
       const v = o!.variables as { key: string; price: { amount: string } };
       if (toDrop > 0) {
@@ -67,9 +130,21 @@ function world(opts: {
         sent.push({ key: v.key, amount: v.price.amount }); // Shopify got it, but we never hear back
         throw new Error("network");
       }
-      if (opts.reject) return json({ data: { appUsageRecordCreate: { appUsageRecord: null, userErrors: [{ message: "over cap" }] } } });
+      if (opts.reject)
+        return json({
+          data: {
+            appUsageRecordCreate: {
+              appUsageRecord: null,
+              userErrors: [{ message: "over cap" }],
+            },
+          },
+        });
       sent.push({ key: v.key, amount: v.price.amount });
-      return json({ data: { appUsageRecordCreate: { appUsageRecord: { id: "r" }, userErrors: [] } } });
+      return json({
+        data: {
+          appUsageRecordCreate: { appUsageRecord: { id: "r" }, userErrors: [] },
+        },
+      });
     },
   };
   return { deps, shopId, charges, sent };
@@ -77,7 +152,10 @@ function world(opts: {
 
 test("the first 20 orders of the month are free; the 21st is charged 2% of its card sales in USD", async () => {
   const w = world({ orders: 21 });
-  assert.equal(await chargeOverage(w.deps, w.shopId, 20n, "UTC"), "within-free");
+  assert.equal(
+    await chargeOverage(w.deps, w.shopId, 20n, "UTC"),
+    "within-free",
+  );
   assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "sent");
   // £30 × 1.25 = $37.50 → 2% = 75¢
   assert.deepEqual(w.sent, [{ key: "trm:1:o:21", amount: "0.75" }]);
@@ -87,8 +165,24 @@ test("the first 20 orders of the month are free; the 21st is charged 2% of its c
 });
 
 test("no pay-as-you-go, or a paid plan: never charged", async () => {
-  assert.equal(await chargeOverage(world({ orders: 25, payg: false }).deps, 1n, 25n, "UTC"), "not-payg");
-  assert.equal(await chargeOverage(world({ orders: 25, plan: "grow" }).deps, 1n, 25n, "UTC"), "not-payg");
+  assert.equal(
+    await chargeOverage(
+      world({ orders: 25, payg: false }).deps,
+      1n,
+      25n,
+      "UTC",
+    ),
+    "not-payg",
+  );
+  assert.equal(
+    await chargeOverage(
+      world({ orders: 25, plan: "grow" }).deps,
+      1n,
+      25n,
+      "UTC",
+    ),
+    "not-payg",
+  );
 });
 
 test("a lost response is resent with the same key and amount (no double charge)", async () => {
@@ -96,7 +190,10 @@ test("a lost response is resent with the same key and amount (no double charge)"
   await assert.rejects(chargeOverage(w.deps, w.shopId, 21n, "UTC"));
   assert.equal(w.charges.get("trm:1:o:21")!.status, "pending");
   assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "sent");
-  assert.deepEqual(w.sent.map((s) => s.key), ["trm:1:o:21", "trm:1:o:21"]); // Shopify dedupes on the key
+  assert.deepEqual(
+    w.sent.map((s) => s.key),
+    ["trm:1:o:21", "trm:1:o:21"],
+  ); // Shopify dedupes on the key
   assert.equal(w.sent[1].amount, "0.75");
 });
 
@@ -105,7 +202,10 @@ test("the charge is clamped to what's left under the cap, and skipped once the c
   assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "sent");
   assert.equal(w.sent[0].amount, "0.40");
   const full = world({ orders: 21, usedCents: 999 });
-  assert.equal(await chargeOverage(full.deps, full.shopId, 21n, "UTC"), "capped");
+  assert.equal(
+    await chargeOverage(full.deps, full.shopId, 21n, "UTC"),
+    "capped",
+  );
   assert.equal(full.sent.length, 0);
 });
 
@@ -122,9 +222,17 @@ test("raising Shopify's spending limit never lets fees pass the store's unlimite
   assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "sent");
   assert.equal(w.sent[0].amount, "0.40");
   const done = world({ orders: 21, limitCents: 10_000, usedCents: 999 });
-  assert.equal(await chargeOverage(done.deps, done.shopId, 21n, "UTC"), "capped");
+  assert.equal(
+    await chargeOverage(done.deps, done.shopId, 21n, "UTC"),
+    "capped",
+  );
   // A Grow store's own cap is $19.99.
-  const grow = world({ orders: 21, limitCents: 10_000, usedCents: 1_990, subName: "Trimmings Free pay-as-you-go (Grow)" });
+  const grow = world({
+    orders: 21,
+    limitCents: 10_000,
+    usedCents: 1_990,
+    subName: "Trimmings Free pay-as-you-go (Grow)",
+  });
   assert.equal(await chargeOverage(grow.deps, grow.shopId, 21n, "UTC"), "sent");
   assert.equal(grow.sent[0].amount, "0.09");
 });

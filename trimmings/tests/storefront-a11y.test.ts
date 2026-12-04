@@ -379,11 +379,19 @@ for (const c of CASES) {
 // 2026-12-03), so the announcement must come after the last redraw and focus move.
 // A focus move after we've spoken (a late redraw, or the theme focusing its own
 // button) must be followed by saying it again.
-const THEMES: { name: string; theme: Theme; says: RegExp }[] = [
+// `empties`: once spoken, the region is emptied, or NVDA re-reads the old message each
+// time the shopper comes back into the drawer.
+const THEMES: {
+  name: string;
+  theme: Theme;
+  says: RegExp;
+  empties?: boolean;
+}[] = [
   {
     name: "redraws at 150 and 300 ms",
     theme: { redrawAt: [150, 300] },
     says: /Canvas tote added to your cart/,
+    empties: true,
   },
   {
     name: "redraws late, at 1500 ms",
@@ -405,8 +413,13 @@ const THEMES: { name: string; theme: Theme; says: RegExp }[] = [
     theme: { redrawAt: [150, 300], fail: true },
     says: /Canvas tote could not be added/,
   },
+  {
+    name: "redraws before the add fails",
+    theme: { redrawAt: [150, 300], fail: true, addTakes: 400 },
+    says: /Canvas tote could not be added/,
+  },
 ];
-for (const { name, theme, says } of THEMES) {
+for (const { name, theme, says, empties } of THEMES) {
   test(
     `announcement after the theme ${name}`,
     { timeout: 60_000 },
@@ -434,21 +447,22 @@ for (const { name, theme, says } of THEMES) {
       // Record each time something is added to the region (what a screen reader speaks),
       // and every focus move.
       await evaluate(`(()=>{
-      window.__said=[];window.__focusAt=0;
+      window.__said=[];window.__primed=0;window.__focusAt=0;
       document.addEventListener('focusin',()=>{window.__focusAt=performance.now()},true);
-      new MutationObserver(ms=>{for(const m of ms)if(m.target.matches&&m.target.matches('[aria-modal=true] [aria-live=polite]')&&m.addedNodes.length)__said.push(performance.now())}).observe(document.body,{childList:true,subtree:true});
+      new MutationObserver(ms=>{for(const m of ms)if(m.target.matches&&m.target.matches('[aria-modal=true] [aria-live=polite]')&&m.addedNodes.length){if([...m.addedNodes].some(n=>n.textContent))__said.push(performance.now());else if(!__primed)__primed=performance.now()}}).observe(document.body,{childList:true,subtree:true});
       const b=document.querySelector('[data-trimmings] .trimmings__add');b.focus();b.click();
       ${theme.enterAgainAt ? `setTimeout(()=>{b.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));b.click()},${theme.enterAgainAt});` : ""}
     })()`);
       await sleep(Math.max(...theme.redrawAt, theme.focusAt ?? 0) + 2500);
       const r = await evaluate<{
         said: number[];
+        primed: number;
         focusAt: number;
         redrawAt: number;
         text: string;
         focused: string;
       }>(
-        `({said:__said,focusAt:__focusAt,redrawAt:window.__redrawAt||0,text:document.querySelector('[aria-modal=true] [aria-live=polite]').textContent,focused:document.activeElement.className})`,
+        `({said:__said,primed:__primed,focusAt:__focusAt,redrawAt:window.__redrawAt||0,text:document.querySelector('[aria-modal=true] [aria-live=polite]').textContent,focused:document.activeElement.className})`,
       );
       assert.match(r.text, says);
       assert.ok(r.redrawAt > 0, "the theme redrew the drawer");
@@ -461,9 +475,73 @@ for (const { name, theme, says } of THEMES) {
         `last said at ${Math.round(lastSaid)} ms, but the theme redrew at ${Math.round(r.redrawAt)} ms and focus moved at ${Math.round(r.focusAt)} ms`,
       );
       assert.ok(r.said.length <= 2, `said ${r.said.length} times`);
+      // NVDA in Dawn's drawer dropped the first update a region got after the drawer
+      // opened, so the card touches the region silently on Add, before any message.
+      assert.ok(
+        r.primed > 0 && r.primed < Math.min(...r.said),
+        `region primed at ${Math.round(r.primed)} ms, first message at ${Math.round(Math.min(...r.said))} ms`,
+      );
+      if (theme.fail) {
+        // Shown in words too, under the product, in the card as the theme redrew it.
+        const shown = await evaluate<string[]>(
+          `[...document.querySelectorAll('.trimmings__error')].map(e=>e.closest('.trimmings__card').querySelector('.trimmings__title').textContent+': '+e.textContent)`,
+        );
+        assert.deepEqual(shown, ["Canvas tote: Couldn't add. Try again."]);
+      }
+      if (empties) {
+        await sleep(8500 - (Math.max(...theme.redrawAt) + 2500));
+        assert.equal(
+          await evaluate<string>(
+            `document.querySelector('[aria-modal=true] [aria-live=polite]').textContent`,
+          ),
+          "",
+          "the region is emptied after the message was spoken",
+        );
+      }
     },
   );
 }
+
+test("a new add clears every card's error, after two adds failed at once", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  // Tall enough for more than one suggestion (drawerLimit in trimmings.js).
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const file = join(dir, "two-failures.html");
+  writeFileSync(
+    file,
+    page("row", "outline", false, { redrawAt: [], fail: true, addTakes: 200 }),
+  );
+  const href = pathToFileURL(file).href;
+  await send("Page.navigate", { url: href });
+  assert.ok(
+    await waitFor<boolean>(
+      `location.href === ${JSON.stringify(href)} && document.querySelectorAll('[data-trimmings] .trimmings__add').length > 1`,
+    ),
+    "two cards rendered",
+  );
+  await evaluate(
+    `document.querySelectorAll('[data-trimmings] .trimmings__add').forEach((b, i) => i < 2 && b.click())`,
+  );
+  assert.ok(
+    await waitFor<boolean>(
+      `document.querySelectorAll('.trimmings__error').length === 2`,
+    ),
+    "both failures shown",
+  );
+  const left = await evaluate<number>(
+    `(document.querySelector('[data-trimmings] .trimmings__add').click(), document.querySelectorAll('.trimmings__error').length)`,
+  );
+  assert.equal(left, 0, "no error left from the earlier adds");
+});
 
 // Themes without Shopify.actions reload the page after an add, and the card says it
 // worked on the new page. Screen readers don't speak a live region that arrives with

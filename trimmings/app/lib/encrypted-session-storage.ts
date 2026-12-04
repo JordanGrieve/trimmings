@@ -1,6 +1,11 @@
 import type { Session } from "@shopify/shopify-api";
 import type { SessionStorage } from "@shopify/shopify-app-session-storage";
-import { decryptToken, encryptToken, needsSealing, type Keyring } from "./token-crypto.ts";
+import {
+  decryptToken,
+  encryptToken,
+  needsSealing,
+  type Keyring,
+} from "./token-crypto.ts";
 
 interface TokenRow {
   id: string;
@@ -35,7 +40,10 @@ export async function sealStoredTokens(table: TokenTable, ring: Keyring) {
   for (const row of rows) {
     try {
       const data: Partial<Pick<TokenRow, "accessToken" | "refreshToken">> = {};
-      for (const [field, kind] of [["accessToken", "access"], ["refreshToken", "refresh"]] as const) {
+      for (const [field, kind] of [
+        ["accessToken", "access"],
+        ["refreshToken", "refresh"],
+      ] as const) {
         const value = row[field];
         if (!value || !needsSealing(ring, value)) continue;
         const aad = `${row.shop}|${kind}`;
@@ -64,15 +72,25 @@ export class EncryptedSessionStorage implements SessionStorage {
     this.ring = ring;
   }
 
-  private map(session: Session, fn: (v: string, aad: string) => string): Session {
-    const copy = Object.assign(Object.create(Object.getPrototypeOf(session)), session) as Session;
-    if (copy.accessToken) copy.accessToken = fn(copy.accessToken, `${copy.shop}|access`);
-    if (copy.refreshToken) copy.refreshToken = fn(copy.refreshToken, `${copy.shop}|refresh`);
+  private map(
+    session: Session,
+    fn: (v: string, aad: string) => string,
+  ): Session {
+    const copy = Object.assign(
+      Object.create(Object.getPrototypeOf(session)),
+      session,
+    ) as Session;
+    if (copy.accessToken)
+      copy.accessToken = fn(copy.accessToken, `${copy.shop}|access`);
+    if (copy.refreshToken)
+      copy.refreshToken = fn(copy.refreshToken, `${copy.shop}|refresh`);
     return copy;
   }
 
-  private seal = (s: Session) => this.map(s, (v, aad) => encryptToken(this.ring, v, aad));
-  private open = (s: Session) => this.map(s, (v, aad) => decryptToken(this.ring, v, aad));
+  private seal = (s: Session) =>
+    this.map(s, (v, aad) => encryptToken(this.ring, v, aad));
+  private open = (s: Session) =>
+    this.map(s, (v, aad) => decryptToken(this.ring, v, aad));
 
   storeSession(session: Session) {
     return this.inner.storeSession(this.seal(session));

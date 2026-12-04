@@ -20,12 +20,18 @@ export async function acceptOrderWebhook(opts: {
   try {
     shopId = await withShopDomain(opts.shop, async (tx, id) => {
       await tx.webhookInbox.create({
-        data: { webhookId: opts.webhookId, shopId: id, topic: opts.topic, resourceId: opts.orderId },
+        data: {
+          webhookId: opts.webhookId,
+          shopId: id,
+          topic: opts.topic,
+          resourceId: opts.orderId,
+        },
       });
       return id;
     });
   } catch (e) {
-    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002") return; // duplicate
+    if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002")
+      return; // duplicate
     throw e;
   }
   if (shopId === null) return;

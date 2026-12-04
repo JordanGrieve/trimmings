@@ -1,0 +1,3 @@
+# Formatting-only commits: git blame skips them (git config blame.ignoreRevsFile .git-blame-ignore-revs).
+# Prettier on the whole app, 2026-12-03
+53edf4493d09e0a76b639ce14f92d6471bff8c47

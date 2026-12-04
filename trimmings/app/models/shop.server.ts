@@ -1,11 +1,13 @@
 import { randomBytes } from "node:crypto";
 import type { authenticate } from "../shopify.server";
 import { withShop } from "../db.server";
+import { defaultConfig, type UpsellConfig } from "../lib/upsell-config";
 import {
-  defaultConfig,
-  type UpsellConfig,
-} from "../lib/upsell-config";
-import { BEST_SELLER_DAYS, rankBestSellers, type RecentOrder } from "../lib/best-sellers";
+  BEST_SELLER_DAYS,
+  rankBestSellers,
+  type RecentOrder,
+} from "../lib/best-sellers";
+import { handleBestEffortError } from "../lib/monitoring.server";
 
 export type Admin = Awaited<ReturnType<typeof authenticate.admin>>["admin"];
 
@@ -20,7 +22,9 @@ export class UserFacingError extends Error {}
  */
 export class StaleConfigError extends UserFacingError {
   constructor() {
-    super("These settings were changed somewhere else just now, so yours weren't saved. Save again to choose which to keep.");
+    super(
+      "These settings were changed somewhere else just now, so yours weren't saved. Save again to choose which to keep.",
+    );
   }
 }
 
@@ -28,15 +32,22 @@ export function gidToId(gid: string): bigint {
   return BigInt(gid.split("/").pop()!);
 }
 
-async function gql<T>(admin: Admin, query: string, variables?: Record<string, unknown>) {
+async function gql<T>(
+  admin: Admin,
+  query: string,
+  variables?: Record<string, unknown>,
+) {
   const res = await admin.graphql(query, variables ? { variables } : undefined);
   const json = (await res.json()) as { data?: T; errors?: unknown };
-  if (!json.data) throw new Error(`GraphQL error: ${JSON.stringify(json.errors)}`);
+  if (!json.data)
+    throw new Error(`GraphQL error: ${JSON.stringify(json.errors)}`);
   return json.data;
 }
 
 export interface ShopContext {
   shopId: bigint;
+  /** The myshopify domain, for error reports. */
+  shop: string;
   installationId: string;
   currency: string;
   timeZone: string;
@@ -56,7 +67,13 @@ export interface ShopContext {
  */
 export async function ensureShop(admin: Admin): Promise<ShopContext> {
   const data = await gql<{
-    shop: { id: string; myshopifyDomain: string; currencyCode: string; taxesIncluded: boolean; ianaTimezone: string };
+    shop: {
+      id: string;
+      myshopifyDomain: string;
+      currencyCode: string;
+      taxesIncluded: boolean;
+      ianaTimezone: string;
+    };
     currentAppInstallation: {
       id: string;
       config: { jsonValue: UpsellConfig; compareDigest: string } | null;
@@ -97,6 +114,7 @@ export async function ensureShop(admin: Admin): Promise<ShopContext> {
 
   return {
     shopId,
+    shop: data.shop.myshopifyDomain,
     installationId: data.currentAppInstallation.id,
     currency: data.shop.currencyCode,
     timeZone: data.shop.ianaTimezone || "UTC",
@@ -114,7 +132,9 @@ interface StockNode {
 }
 const STOCK_FIELDS = "id status totalInventory tracksInventory";
 const sellable = (p: StockNode | null): p is StockNode =>
-  !!p?.id && p.status === "ACTIVE" && (!p.tracksInventory || (p.totalInventory ?? 0) > 0);
+  !!p?.id &&
+  p.status === "ACTIVE" &&
+  (!p.tracksInventory || (p.totalInventory ?? 0) > 0);
 
 export interface ResolvedSource {
   ids: string[];
@@ -123,18 +143,26 @@ export interface ResolvedSource {
 }
 
 /** Top products for the upsell, best sellers first, active and in stock. */
-export async function resolveUpsellProducts(admin: Admin, config: UpsellConfig): Promise<string[]> {
-  return (await resolveUpsellSource(admin, config)).ids;
+export async function resolveUpsellProducts(
+  admin: Admin,
+  shop: string,
+  config: UpsellConfig,
+): Promise<string[]> {
+  return (await resolveUpsellSource(admin, shop, config)).ids;
 }
 
 export async function resolveUpsellSource(
   admin: Admin,
+  shop: string,
   config: UpsellConfig,
 ): Promise<ResolvedSource> {
-  if (config.source.mode === "products") return { ids: config.source.productIds, fallback: null };
-  if (config.source.mode === "bestsellers") return bestSellers(admin);
+  if (config.source.mode === "products")
+    return { ids: config.source.productIds, fallback: null };
+  if (config.source.mode === "bestsellers") return bestSellers(admin, shop);
   if (!config.source.collectionId) return { ids: [], fallback: null };
-  const data = await gql<{ collection: { products: { nodes: StockNode[] } } | null }>(
+  const data = await gql<{
+    collection: { products: { nodes: StockNode[] } } | null;
+  }>(
     admin,
     `#graphql
     query TrimmingsCollectionProducts($id: ID!) {
@@ -144,7 +172,12 @@ export async function resolveUpsellSource(
     }`,
     { id: config.source.collectionId },
   );
-  return { ids: (data.collection?.products.nodes ?? []).filter(sellable).map((p) => p.id), fallback: null };
+  return {
+    ids: (data.collection?.products.nodes ?? [])
+      .filter(sellable)
+      .map((p) => p.id),
+    fallback: null,
+  };
 }
 
 const MIN_BEST_SELLERS = 3;
@@ -154,8 +187,13 @@ const MIN_BEST_SELLERS = 3;
  * the last 60 days), active and in stock. Until there are enough sales (a new
  * store, or before order access is granted), the newest products fill the list.
  */
-async function bestSellers(admin: Admin): Promise<ResolvedSource> {
-  const since = new Date(Date.now() - BEST_SELLER_DAYS * 24 * 3600 * 1000).toISOString();
+async function bestSellers(
+  admin: Admin,
+  shop: string,
+): Promise<ResolvedSource> {
+  const since = new Date(
+    Date.now() - BEST_SELLER_DAYS * 24 * 3600 * 1000,
+  ).toISOString();
   const orders: RecentOrder[] = [];
   let after: string | null = null;
   for (let page = 0; page < 5; page++) {
@@ -172,13 +210,20 @@ async function bestSellers(admin: Admin): Promise<ResolvedSource> {
         { variables: { q: `created_at:>='${since}'`, after } },
       );
     } catch (e) {
-      // Auth responses must propagate; anything else (e.g. no order access yet, before
-      // protected customer data is approved) means "rank what we have".
-      if (e instanceof Response) throw e;
+      // Rank what we have. No order access yet (before protected customer data is
+      // approved) is expected; anything else is reported. Auth responses propagate.
+      handleBestEffortError(e, "best sellers: recent orders", shop, {
+        ordersAccessExpected: true,
+      });
       break;
     }
     const json = (await res.json()) as {
-      data?: { orders: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: RecentOrder[] } } | null;
+      data?: {
+        orders: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: RecentOrder[];
+        };
+      } | null;
     };
     // No order access yet (protected customer data) or an API error: rank what we have.
     if (!json.data?.orders) break;
@@ -198,7 +243,10 @@ async function bestSellers(admin: Admin): Promise<ResolvedSource> {
       }`,
       { ids: ranked },
     );
-    ids = data.nodes.filter(sellable).map((p) => p.id).slice(0, 25);
+    ids = data.nodes
+      .filter(sellable)
+      .map((p) => p.id)
+      .slice(0, 25);
   }
   if (ids.length >= MIN_BEST_SELLERS) return { ids, fallback: null };
 
@@ -211,7 +259,10 @@ async function bestSellers(admin: Admin): Promise<ResolvedSource> {
       }
     }`,
   );
-  const extra = newest.products.nodes.filter(sellable).map((p) => p.id).filter((id) => !ids.includes(id));
+  const extra = newest.products.nodes
+    .filter(sellable)
+    .map((p) => p.id)
+    .filter((id) => !ids.includes(id));
   return { ids: [...ids, ...extra].slice(0, 25), fallback: "newest" };
 }
 
@@ -231,7 +282,7 @@ export async function saveConfig(
   config: UpsellConfig,
   staffUserId: bigint | null,
 ): Promise<void> {
-  const productIds = await resolveUpsellProducts(admin, config);
+  const productIds = await resolveUpsellProducts(admin, ctx.shop, config);
   if (productIds.length === 0) {
     throw new UserFacingError(
       "None of those products are active and in stock. Pick another collection or products.",
@@ -240,7 +291,9 @@ export async function saveConfig(
   const finalConfig: UpsellConfig = { ...config, offerId: ctx.config.offerId };
 
   const data = await gql<{
-    metafieldsSet: { userErrors: { field: string[]; message: string; code: string | null }[] };
+    metafieldsSet: {
+      userErrors: { field: string[]; message: string; code: string | null }[];
+    };
   }>(
     admin,
     `#graphql
@@ -292,9 +345,15 @@ export async function saveConfig(
  * Daily job: re-rank the product list (best sellers change, items sell out) without
  * touching the merchant's settings. Skips shops that haven't finished setup.
  */
-export async function refreshProductList(admin: Admin): Promise<"updated" | "skipped"> {
+export async function refreshProductList(
+  admin: Admin,
+  shop: string,
+): Promise<"updated" | "skipped"> {
   const data = await gql<{
-    currentAppInstallation: { id: string; config: { jsonValue: UpsellConfig } | null };
+    currentAppInstallation: {
+      id: string;
+      config: { jsonValue: UpsellConfig } | null;
+    };
   }>(
     admin,
     `#graphql
@@ -308,7 +367,7 @@ export async function refreshProductList(admin: Admin): Promise<"updated" | "ski
   const config = data.currentAppInstallation.config?.jsonValue;
   if (!config) return "skipped";
 
-  const productIds = await resolveUpsellProducts(admin, config);
+  const productIds = await resolveUpsellProducts(admin, shop, config);
   if (productIds.length === 0) return "skipped"; // keep the last good list rather than blanking it
 
   const res = await gql<{
@@ -332,7 +391,9 @@ export async function refreshProductList(admin: Admin): Promise<"updated" | "ski
     },
   );
   if (res.metafieldsSet.userErrors.length) {
-    throw new Error(res.metafieldsSet.userErrors.map((e) => e.message).join("; "));
+    throw new Error(
+      res.metafieldsSet.userErrors.map((e) => e.message).join("; "),
+    );
   }
   return "updated";
 }
@@ -344,7 +405,10 @@ export async function refreshProductList(admin: Admin): Promise<"updated" | "ski
  * without it a merchant's save landing between our read and our write would be
  * overwritten with the old settings. On a clash, read again and retry once.
  */
-export async function setEnabled(admin: Admin, enabled: boolean): Promise<void> {
+export async function setEnabled(
+  admin: Admin,
+  enabled: boolean,
+): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     const data = await gql<{
       currentAppInstallation: {
@@ -363,7 +427,9 @@ export async function setEnabled(admin: Admin, enabled: boolean): Promise<void> 
     );
     const current = data.currentAppInstallation.config;
     if (!current || current.jsonValue.enabled === enabled) return;
-    const res = await gql<{ metafieldsSet: { userErrors: { message: string; code: string | null }[] } }>(
+    const res = await gql<{
+      metafieldsSet: { userErrors: { message: string; code: string | null }[] };
+    }>(
       admin,
       `#graphql
       mutation TrimmingsSetEnabled($metafields: [MetafieldsSetInput!]!) {

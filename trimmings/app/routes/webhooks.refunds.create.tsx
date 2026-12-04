@@ -5,7 +5,8 @@ import { acceptOrderWebhook } from "../models/webhooks.server";
 
 // refunds/create is unfiltered (low volume). Ignore refunds on orders we never counted.
 export const action = async ({ request }: ActionFunctionArgs) => {
-  const { shop, topic, payload, webhookId } = await authenticate.webhook(request);
+  const { shop, topic, payload, webhookId } =
+    await authenticate.webhook(request);
 
   const orderId = (payload as { order_id?: number }).order_id;
   if (!orderId) return new Response();

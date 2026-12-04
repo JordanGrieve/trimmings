@@ -1,71 +1,105 @@
-# App Store submission checklist (post-purchase + thank-you upsell app)
+# App Store submission checklist (Trimmings, cart upsell card)
 
-As of Nov 2026. Detail and citations: `research_notes/Preview and app review/app_review_checklist.md` and `preview_feasibility.md`. The binding rules are Shopify's numbered App Store requirements. The old "app requirements checklist" URL now serves a best-practices guide.
+As of 3 Dec 2026, for the app as built: a theme app extension (app embed for the cart
+drawer, app block for the cart page), Billing API plans, compliance webhooks. The
+earlier post-purchase/thank-you design is not built; its rules (5.6, 5.8) don't apply.
 
-## Before you build anything that depends on it
-- [ ] Request **post-purchase extension access** (beta; required for live stores). There are no published criteria or timeline.
-- [ ] Request **protected customer data Level 1** (orders, wallet detection). It can't be requested while the app is in review. Request Level 2 only if you need name, email, phone or address.
-- [ ] Choose hosting with **static outgoing IPs**: apps without an IP allowlist have been delisted since 20 Nov 2026.
-- [ ] Use **expiring offline tokens** with refresh (mandatory for new public apps since 1 Apr 2026).
+Sources: Shopify's [App Store requirements](https://shopify.dev/docs/apps/launch/shopify-app-store/app-store-requirements),
+[Pass app review](https://shopify.dev/docs/apps/launch/app-store-review/pass-app-review),
+[Submit your app](https://shopify.dev/docs/apps/launch/app-store-review/submit-app-for-review),
+[IP allowlist](https://shopify.dev/docs/apps/build/dev-dashboard/ip-allowlist).
+The code was checked with Shopify's AI self-review (Shopify AI Toolkit, `shopify`
+skill → `references/app-store-review.md`) on 3 Dec 2026: 31 likely passing, 1 failing
+and 2 to review, all three fixed in PR #22. Re-run it before submitting.
 
-## Install, auth, admin
-- [ ] OAuth runs immediately on install and reinstall, before any UI.
-- [ ] Embedded app with the latest App Bridge and session tokens. No third-party cookies or localStorage for auth.
-- [ ] GraphQL Admin API only.
-- [ ] Polaris web components (`s-app-nav`, `s-modal`), contextual save bar.
-- [ ] App home shows setup status and metrics (Built for Shopify).
+## 1. Account and access (you, in the Partner / Dev Dashboard)
+- [ ] **Partner registration** ($19) and **Public distribution** for "Trimmings"
+      (client_id `1a7e9c25090e1677839300fc23fb026e`, Waypoint Group org).
+- [ ] **Protected customer data, Level 1** (orders only; no names, emails, phones or
+      addresses). Request it *before* submitting: it can't be requested while the app is
+      in review. Until it's granted, Shopify refuses the Order object even on the dev
+      store, so sales counts, the Free 20-order limit and best-seller ranking can't work.
+- [ ] Then **uncomment the order webhooks** in `trimmings/shopify.app.toml`
+      (`orders/*`, `refunds/create`, marked TODO), release with
+      `shopify app deploy --config shopify.app.toml`, and check order sync on
+      `trimmings-test` with a test order.
+- [ ] **IP allowlist** (required for public apps since 20 Nov 2026; without one the app
+      is delisted and blocked from new installs). Railway's Hobby plan has no fixed
+      outgoing IPs and no guaranteed network (ASN), so the reliable route is Railway Pro
+      with Static Outbound IPs, then allowlist those IPs in the Dev Dashboard
+      (Settings → IP allowlist → Run test → Enforce). **A cost decision.**
+- [ ] **Emergency developer contact** (email and phone) on the Partner account.
+- [ ] **API contact email** without the word "Shopify".
+- [ ] **App icon** 1200 × 1200 px, JPEG or PNG.
 
-## Billing
-- [ ] All charges through Shopify App Pricing (usage events) or the Billing API. Merchants can change plan themselves.
-- [ ] The free plan is genuinely free. A competitor got complaints for a "free plan" that needed a trial sign-up.
-- [ ] Test charges work on dev stores. Self-enforce the usage cap, because App Pricing has no native caps.
-- [ ] Pick the billing path:
-  - **App Pricing:** usage via the App Events API (scope `write_global_api_app_events`, idempotency key ≤ 64 chars, negative corrections, no caps).
-  - **Legacy Billing API:** `appUsageRecordCreate` with a native `cappedAmount`; called legacy but not deprecated.
-  - Prototype the 1.5%-of-net-upsell meter on a dev store first.
+## 2. Already done in the code (keep it that way)
+- [x] Managed install and token exchange (`AppDistribution.AppStore`); no shop-domain
+      form anywhere (requirement 2.3.1, fixed in #22).
+- [x] Embedded app, App Bridge, session tokens; GraphQL Admin API only.
+- [x] Expiring offline tokens with refresh (`expiringOfflineAccessTokens: true`).
+- [x] Compliance webhooks (`customers/data_request`, `customers/redact`, `shop/redact`)
+      with HMAC checks (`webhooks.compliance.tsx`).
+- [x] `[network_access] allowed_sources = []` in every app config (required for apps
+      that run on the online store; the card talks only to Shopify).
+- [x] Theme app extension only, no theme code edits (5.1.1); deep links into the
+      theme editor from Setup and Home (5.1.3); no app branding or review requests in
+      the card (5.1.4).
+- [x] Storefront performance: card script under 10 KB, no calls to our server, lazy
+      120 × 120 images.
+- [x] Billing through the Billing API; merchants change plan themselves
+      ("Switch to"/"Upgrade to", 1.2.3); development stores always get **test
+      charges**, so reviewers can approve a plan (1.2.2, #22).
+- [x] Accessibility: WCAG 2.2 AA card, checked with real NVDA on Horizon and Dawn
+      (`scripts/sr-nvda-card.mjs store store-dawn`).
 
-## Privacy and data
-- [ ] `customers/data_request`, `customers/redact`, `shop/redact` webhooks: return 401 on a bad HMAC and complete within 30 days.
-- [ ] Privacy policy URL, data deletion on uninstall (`shop/redact` 48 h after uninstall).
+## 3. Listing (you)
+Copy for every field, the pricing table, screenshot list, screencast steps and reviewer
+instructions: `docs/app-store-listing.md`.
 
-## Post-purchase rules (5.8.x)
-- [ ] At most **3 consecutive offers**.
-- [ ] Accept "**Pay now · {total}**" / "Add now · Free" and decline "**Decline upsell offer**": merchants can't change these (translation only).
-- [ ] **Product title, price and image match the store.**
-- [ ] **One banner** at the top of the page. No order tracking on the page.
-- [ ] Ends by redirecting to the order confirmation page.
-- [ ] Listing and setup instructions tell merchants **orders may have multiple payments**.
+- [ ] App name ≤ 30 characters, not generic ("Trimmings" + a search phrase, e.g.
+      "Trimmings: Cart Upsell").
+- [ ] Subtitle and details: what it does, no statistics, revenue claims, reviews,
+      links or prices outside the pricing section.
+- [ ] Pricing section matching the Billing API exactly: Free (20 orders a month with a
+      card item), Free pay-as-you-go (2% of card sales past 20, capped at the store's
+      paid price), paid by the store's Shopify plan ($9.99 Basic/Starter, $19.99 Grow,
+      $39.99 Advanced/Plus). Say the price follows the store's Shopify plan.
+- [ ] Screenshots of the real UI (no browser frames, no duplicates), feature image.
+- [x] **Privacy policy page** at `/privacy` (`app/routes/privacy/route.tsx`), live on
+      production once it's released: https://trimmings-web-production.up.railway.app/privacy
+- [ ] Put that URL in the listing's **Privacy policy URL** field.
+- [ ] Give the page a contact email: set `CONTACT_EMAIL` in
+      `app/routes/privacy/route.tsx` (until then it points to the listing's support
+      option). Some laws also want a postal address: add one if yours do.
+- [ ] Demo screencast in English: install, Setup, enable the embed with the deep link,
+      a shopper adding a suggestion from the cart drawer, the Plans page.
 
-## Thank-you / order status rules (5.6.x)
-- [ ] **No countdown timers** and no self-promotion on these pages. Our design shows timers only on the post-purchase page, and only for real end dates.
+## 4. Reviewer instructions
+Reviewers install on their own development store, so the card needs a theme with a
+cart drawer and some products:
+- [ ] Steps: install → Setup (pick products, style) → "Open theme editor" deep link →
+      Save → storefront: add any product, open the cart drawer, press Add on a
+      suggestion.
+- [ ] Say that charges on development stores are test charges.
+- [ ] Say that sales counts need an order after protected customer data is granted,
+      and how long the stats take to update.
+- [ ] Test credentials: none needed (no external login).
 
-## Listing
-- [ ] App name ≤ 30 characters. Put the exact search phrase in it, e.g. "Post Purchase Upsell".
-- [ ] No pricing, revenue claims or reviews in images or text. Don't promise revenue gains (also a Built for Shopify rule).
-- [ ] Screencast in English or with English subtitles.
-- [ ] Test credentials without 2FA.
-- [ ] No Shopify trademark misuse.
-- [ ] No incentives for reviews (rules since 6 Jul 2026).
-
-## Reviewer instructions (the #1 rejection cause)
-Reviewers' test orders often don't show the offer because the page is skipped by design. Spell out a test order that **will** show it:
-- [ ] Domestic address, store's default currency, **card payment** (no wallet, PayPal, BNPL, gift card)
-- [ ] No local pickup or delivery, order ≥ $0.50
-- [ ] The product that triggers the offer, plus a screenshot of the expected page
-- [ ] A short video of the whole flow, in case their order still skips it
-
-## Built for Shopify (after launch)
-- [ ] ≥ 50 net installs from active stores on paid Shopify plans, ≥ 5 reviews, rating minimum (unpublished)
-- [ ] Admin p75: LCP ≤ 2.5 s, CLS ≤ 0.1, INP ≤ 200 ms
-- [ ] Storefront Lighthouse drop ≤ 10 points (only relevant if we add storefront code)
-- [ ] No trial countdowns, no unrelated pop-ups, no pressure tactics
-- [ ] `[network_access]` declaration in the app config: **mandatory from 1 Dec 2026 for public apps with a theme app extension (our cart v1)**. Deploys and submissions are rejected without it, and apps are delisted from 1 Jan 2027. Checkout-only apps are exempt. Source: `research_notes/Cart v1 architecture/review.md`.
+## 5. Before pressing Submit
+- [ ] Re-run the AI self-review (see the top of this file) on `main`.
+- [ ] **Real billing:** set `BILLING_TEST=false` on Railway production (it is `true` today,
+      so every store gets test charges). Development stores, reviewers' included, still
+      get test charges, and test subscriptions on other stores stop counting (#31).
+- [ ] Production release of `staging` → `main` done and healthy (release-trimmings
+      skill), Shopify app version released from `main`.
+- [ ] Fresh install and reinstall on `trimmings-test` from the production app: OAuth
+      screen first, then the app, no errors.
+- [ ] No errors in Sentry project `trimmings` after the checks above.
 
 ## Timeline
-- No official review time. Developers report 1–4 weeks to first feedback. Fixes re-enter the queue, and about 3 failed rounds trigger a cooldown. **Plan 3–6 weeks to listing.**
-- Since Nov 2026, an organisation can have **one new app in review at a time**. This comes from a third-party report, not confirmed with Shopify.
+No official review time; developers report 1–4 weeks to first feedback, and failed
+rounds re-enter the queue. Plan 3–6 weeks to listing.
 
-## Still unconfirmed
-- Built for Shopify minimum rating.
-- A reported 1 May 2027 deadline for Built for Shopify apps to adopt the new admin look.
-- Whether App Pricing usage meters cover this billing model (see Billing).
+## After launch: Built for Shopify
+≥ 50 net installs from paid-plan stores, ≥ 5 reviews, admin p75 LCP ≤ 2.5 s, CLS ≤ 0.1,
+INP ≤ 200 ms, storefront Lighthouse drop ≤ 10 points, no pressure tactics.

@@ -1,18 +1,28 @@
 import { useEffect } from "react";
-import type { ActionFunctionArgs, HeadersFunction, LoaderFunctionArgs } from "react-router";
+import type {
+  ActionFunctionArgs,
+  HeadersFunction,
+  LoaderFunctionArgs,
+} from "react-router";
 import { useFetcher, useLoaderData, useSearchParams } from "react-router";
 import { useAppBridge } from "@shopify/app-bridge-react";
 import { boundary } from "@shopify/shopify-app-react-router/server";
 import { authenticate } from "../shopify.server";
 import { reportError } from "../lib/monitoring.server";
 import { ensureShop } from "../models/shop.server";
-import { billingIsTest, enforceFreeLimit, planSummary, syncSubscription } from "../models/billing.server";
+import {
+  billingIsTest,
+  enforceFreeLimit,
+  planSummary,
+  syncSubscription,
+} from "../models/billing.server";
 import {
   ALL_PLAN_NAMES,
   FREE_ORDER_LIMIT,
   PAYG,
   TIER_KEYS,
   TIERS,
+  planChangeVerb,
   tierForShopPlan,
   type ShopifyPlan,
 } from "../lib/pricing";
@@ -52,7 +62,6 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, billing, session } = await authenticate.admin(request);
   const ctx = await ensureShop(admin);
   const intent = (await request.formData()).get("intent");
-  const isTest = billingIsTest();
 
   try {
     if (intent === "upgrade" || intent === "payg") {
@@ -61,58 +70,93 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         `#graphql
         query TrimmingsShopPlanForUpgrade { shop { plan { publicDisplayName shopifyPlus partnerDevelopment } } }`,
       );
-      const json = (await res.json()) as { data?: { shop: { plan: ShopifyPlan } } };
-      const tier = tierForShopPlan(json.data?.shop.plan);
+      const json = (await res.json()) as {
+        data?: { shop: { plan: ShopifyPlan } };
+      };
+      const shopPlan = json.data?.shop.plan;
+      const tier = tierForShopPlan(shopPlan);
       // Throws a redirect to Shopify's approval page; the merchant comes back here.
+      // Pay-as-you-go usage charges go on this subscription's line item, so they are
+      // test charges exactly when it is (appUsageRecordCreate has no test flag).
       await billing.request({
         plan: intent === "upgrade" ? TIERS[tier].name : PAYG[tier].name,
-        isTest,
+        isTest: billingIsTest(shopPlan),
         returnUrl: `https://${session.shop}/admin/apps/${process.env.SHOPIFY_API_KEY}/app/plans?upgraded=1`,
       });
     }
     if (intent === "downgrade") {
-      const { appSubscriptions } = await billing.check({ plans: ALL_PLAN_NAMES, isTest });
+      // isTest: true finds test subscriptions as well as real ones (false skips test
+      // ones), so Free cancels everything syncSubscription counts, whichever way it
+      // was charged. Cancelling doesn't depend on the flag.
+      const { appSubscriptions } = await billing.check({
+        plans: ALL_PLAN_NAMES,
+        isTest: true,
+      });
       for (const sub of appSubscriptions) {
-        await billing.cancel({ subscriptionId: sub.id, isTest, prorate: true });
+        await billing.cancel({ subscriptionId: sub.id, prorate: true });
       }
       await syncSubscription(admin, ctx.shopId);
-      await enforceFreeLimit(admin, ctx.shopId, ctx.timeZone, ctx.config.enabled);
-      return { ok: true, message: "You're on the Free plan, without pay-as-you-go" };
+      await enforceFreeLimit(
+        admin,
+        ctx.shopId,
+        ctx.timeZone,
+        ctx.config.enabled,
+      );
+      return {
+        ok: true,
+        message: "You're on the Free plan, without pay-as-you-go",
+      };
     }
   } catch (e) {
     if (e instanceof Response) throw e;
     const detail =
-      (e as { errorData?: { message?: string }[] })?.errorData?.map((d) => d.message).join(" ") ||
-      (e instanceof Error ? e.message : String(e));
-    reportError(new Error(`plan change failed: ${detail}`), "plan change", { shop: session.shop });
-    return { ok: false, message: "Shopify couldn't change your plan just now. Please try again." };
+      (e as { errorData?: { message?: string }[] })?.errorData
+        ?.map((d) => d.message)
+        .join(" ") || (e instanceof Error ? e.message : String(e));
+    reportError(new Error(`plan change failed: ${detail}`), "plan change", {
+      shop: session.shop,
+    });
+    return {
+      ok: false,
+      message: "Shopify couldn't change your plan just now. Please try again.",
+    };
   }
   return { ok: false, message: "Unknown request" };
 };
 
 export default function Plans() {
-  const { summary, yourTier, shopifyPlanName, locale } = useLoaderData<typeof loader>();
+  const { summary, yourTier, shopifyPlanName, locale } =
+    useLoaderData<typeof loader>();
   const fetcher = useFetcher<typeof action>();
   const shopify = useAppBridge();
   const [params] = useSearchParams();
   const busy = fetcher.state !== "idle";
 
   const usd = (cents: number) =>
-    new Intl.NumberFormat(locale, { style: "currency", currency: "USD" }).format(cents / 100);
-  const resets = new Intl.DateTimeFormat(locale, { day: "numeric", month: "long", timeZone: "UTC" }).format(
-    new Date(`${summary.resetsOn}T00:00:00Z`),
-  );
+    new Intl.NumberFormat(locale, {
+      style: "currency",
+      currency: "USD",
+    }).format(cents / 100);
+  const resets = new Intl.DateTimeFormat(locale, {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+  }).format(new Date(`${summary.resetsOn}T00:00:00Z`));
   const onFree = summary.plan === "free";
   const yours = TIERS[yourTier];
 
   useEffect(() => {
     if (params.get("upgraded") !== "1") return;
-    if (!onFree) shopify.toast.show(`You're on ${TIERS[summary.plan as keyof typeof TIERS].label}`);
+    if (!onFree)
+      shopify.toast.show(
+        `You're on ${TIERS[summary.plan as keyof typeof TIERS].label}`,
+      );
     else if (summary.payg) shopify.toast.show("Pay-as-you-go is on");
   }, [params, onFree, summary.plan, summary.payg, shopify]);
   const cap = PAYG[yourTier].capCents;
   useEffect(() => {
-    if (fetcher.data?.message) shopify.toast.show(fetcher.data.message, { isError: !fetcher.data.ok });
+    if (fetcher.data?.message)
+      shopify.toast.show(fetcher.data.message, { isError: !fetcher.data.ok });
   }, [fetcher.data, shopify]);
 
   const submit = (intent: "upgrade" | "downgrade" | "payg") => {
@@ -129,7 +173,10 @@ export default function Plans() {
           </s-banner>
         )}
         {summary.limitPaused && onFree && (
-          <s-banner tone="warning" heading={`Your card is paused until ${resets}`}>
+          <s-banner
+            tone="warning"
+            heading={`Your card is paused until ${resets}`}
+          >
             <s-paragraph>
               {`You've had ${FREE_ORDER_LIMIT} orders with a product from the card this month, the Free plan's limit. Turn on pay-as-you-go or upgrade to switch it back on now.`}
             </s-paragraph>
@@ -146,7 +193,11 @@ export default function Plans() {
               <s-progress
                 value={Math.min(summary.ordersThisMonth, FREE_ORDER_LIMIT)}
                 max={FREE_ORDER_LIMIT}
-                tone={summary.ordersThisMonth >= FREE_ORDER_LIMIT ? "warning" : "auto"}
+                tone={
+                  summary.ordersThisMonth >= FREE_ORDER_LIMIT
+                    ? "warning"
+                    : "auto"
+                }
                 accessibilityLabel={`${summary.ordersThisMonth} of ${FREE_ORDER_LIMIT} orders used this month`}
               />
               <s-text color="subdued">
@@ -167,14 +218,19 @@ export default function Plans() {
         <s-section heading="Plans">
           <s-stack direction="block" gap="base">
             <s-paragraph>
-              Every plan has every feature. Paid plans are unlimited, and the price is set by
-              your store&apos;s Shopify plan, so it stays the same however many sales the card
-              brings in.
+              Every plan has every feature. Paid plans are unlimited, and the
+              price is set by your store&apos;s Shopify plan, so it stays the
+              same however many sales the card brings in. You can choose only
+              the plan for your store&apos;s Shopify plan; the others are for
+              stores on other Shopify plans.
             </s-paragraph>
             <s-query-container>
               {/* Four across on wide screens, one per row on narrow ones (two-up squeezed
                   the buttons out of their cards at 320px). */}
-              <s-grid gridTemplateColumns="@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr" gap="base">
+              <s-grid
+                gridTemplateColumns="@container (inline-size > 720px) 1fr 1fr 1fr 1fr, 1fr"
+                gap="base"
+              >
                 <PlanCard
                   title="Free"
                   price={usd(0)}
@@ -182,11 +238,17 @@ export default function Plans() {
                   current={onFree}
                   action={
                     !onFree ? (
-                      <s-button onClick={() => submit("downgrade")}>{busy ? "Switching…" : "Switch to Free"}</s-button>
+                      <s-button onClick={() => submit("downgrade")}>
+                        {busy ? "Switching…" : "Switch to Free"}
+                      </s-button>
                     ) : summary.payg ? (
-                      <s-button onClick={() => submit("downgrade")}>{busy ? "Turning off…" : "Turn off pay-as-you-go"}</s-button>
+                      <s-button onClick={() => submit("downgrade")}>
+                        {busy ? "Turning off…" : "Turn off pay-as-you-go"}
+                      </s-button>
                     ) : (
-                      <s-button onClick={() => submit("payg")}>{busy ? "Opening Shopify…" : "Turn on pay-as-you-go"}</s-button>
+                      <s-button onClick={() => submit("payg")}>
+                        {busy ? "Opening Shopify…" : "Turn on pay-as-you-go"}
+                      </s-button>
                     )
                   }
                 />
@@ -203,8 +265,13 @@ export default function Plans() {
                       yours={isYours}
                       action={
                         isYours && summary.plan !== k ? (
-                          <s-button variant="primary" onClick={() => submit("upgrade")}>
-                            {busy ? "Opening Shopify…" : `Upgrade to ${t.label}`}
+                          <s-button
+                            variant="primary"
+                            onClick={() => submit("upgrade")}
+                          >
+                            {busy
+                              ? "Opening Shopify…"
+                              : `${planChangeVerb(summary.plan, k)} to ${t.label}`}
                           </s-button>
                         ) : null
                       }
@@ -239,11 +306,26 @@ function PlanCard({
   action: React.ReactNode;
 }) {
   return (
-    <s-box padding="base" borderWidth="base" borderRadius="base" background={yours || current ? "subdued" : "base"}>
+    <s-box
+      padding="base"
+      borderWidth="base"
+      borderRadius="base"
+      background={yours || current ? "subdued" : "base"}
+    >
       <s-stack direction="block" gap="small-200">
         <s-stack direction="inline" gap="small-200" alignItems="center">
           {/* h3: each plan sits under the "Plans" section heading (h2). */}
-          <h3 style={{ margin: 0, fontSize: 14, lineHeight: "20px", fontWeight: 650, color: "#303030" }}>{title}</h3>
+          <h3
+            style={{
+              margin: 0,
+              fontSize: 14,
+              lineHeight: "20px",
+              fontWeight: 650,
+              color: "#303030",
+            }}
+          >
+            {title}
+          </h3>
           {current && <s-badge tone="success">Current plan</s-badge>}
           {yours && !current && <s-badge tone="info">Your store</s-badge>}
         </s-stack>

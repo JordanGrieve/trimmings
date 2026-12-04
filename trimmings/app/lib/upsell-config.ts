@@ -11,7 +11,11 @@ export interface UpsellConfig {
   v: 1;
   enabled: boolean;
   offerId: string;
-  source: { mode: SourceMode; collectionId: string | null; productIds: string[] };
+  source: {
+    mode: SourceMode;
+    collectionId: string | null;
+    productIds: string[];
+  };
   style: CardStyle;
   heading: string;
   buttonText: string;
@@ -50,31 +54,39 @@ export function validateConfig(input: unknown): {
 } {
   const errors: Record<string, string> = {};
   const c = input as Partial<UpsellConfig> | null;
-  if (!c || typeof c !== "object") return { errors: { form: "Invalid settings" } };
+  if (!c || typeof c !== "object")
+    return { errors: { form: "Invalid settings" } };
 
   const text = (v: unknown, max: number) =>
     typeof v === "string" ? v.trim().slice(0, max) : "";
 
-  const style = (["row", "carousel", "grid"] as const).includes(c.style as CardStyle)
+  const style = (["row", "carousel", "grid"] as const).includes(
+    c.style as CardStyle,
+  )
     ? (c.style as CardStyle)
     : null;
   if (!style) errors.style = "Choose a card style";
 
-  const mode: SourceMode = (["bestsellers", "collection", "products"] as const).includes(
-    c.source?.mode as SourceMode,
-  )
+  const mode: SourceMode = (
+    ["bestsellers", "collection", "products"] as const
+  ).includes(c.source?.mode as SourceMode)
     ? (c.source!.mode as SourceMode)
     : "bestsellers";
   const collectionId =
-    typeof c.source?.collectionId === "string" && GID.test(c.source.collectionId)
+    typeof c.source?.collectionId === "string" &&
+    GID.test(c.source.collectionId)
       ? c.source.collectionId
       : null;
   const productIds = Array.isArray(c.source?.productIds)
-    ? c.source!.productIds.filter((id) => typeof id === "string" && GID.test(id))
+    ? c.source!.productIds.filter(
+        (id) => typeof id === "string" && GID.test(id),
+      )
     : [];
 
-  if (mode === "collection" && !collectionId) errors.source = "Pick a collection";
-  if (mode === "products" && productIds.length === 0) errors.source = "Pick at least one product";
+  if (mode === "collection" && !collectionId)
+    errors.source = "Pick a collection";
+  if (mode === "products" && productIds.length === 0)
+    errors.source = "Pick at least one product";
   if (productIds.length > MAX_PICKED_PRODUCTS)
     errors.source = `Pick up to ${MAX_PICKED_PRODUCTS} products`;
 
@@ -90,7 +102,8 @@ export function validateConfig(input: unknown): {
     : "auto";
   // Only a plain CSS selector; it is used with querySelector, never as HTML.
   const selector = text(c.drawer?.selector, 120).replace(/[<>{}]/g, "");
-  if (drawerMode === "selector" && !selector) errors.selector = "Enter a CSS selector";
+  if (drawerMode === "selector" && !selector)
+    errors.selector = "Enter a CSS selector";
 
   if (Object.keys(errors).length) return { errors };
 
@@ -100,13 +113,20 @@ export function validateConfig(input: unknown): {
       v: 1,
       enabled: c.enabled === true,
       offerId: text(c.offerId, 16),
-      source: { mode, collectionId, productIds: productIds.slice(0, MAX_PICKED_PRODUCTS) },
+      source: {
+        mode,
+        collectionId,
+        productIds: productIds.slice(0, MAX_PICKED_PRODUCTS),
+      },
       style: style!,
       heading,
       buttonText,
       buttonStyle: c.buttonStyle === "filled" ? "filled" : "outline",
       showCompareAt: c.showCompareAt !== false,
-      maxItems: Math.min(Math.max(Number(c.maxItems) || 3, 1), style === "row" ? 3 : 8),
+      maxItems: Math.min(
+        Math.max(Number(c.maxItems) || 3, 1),
+        style === "row" ? 3 : 8,
+      ),
       drawer: { mode: drawerMode, selector },
     },
   };

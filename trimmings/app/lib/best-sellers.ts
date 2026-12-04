@@ -7,7 +7,9 @@ export const BEST_SELLER_DAYS = 60;
 
 export interface RecentOrder {
   cancelledAt: string | null;
-  lineItems: { nodes: { currentQuantity: number; product: { id: string } | null }[] };
+  lineItems: {
+    nodes: { currentQuantity: number; product: { id: string } | null }[];
+  };
 }
 
 /**
@@ -21,7 +23,10 @@ export function rankBestSellers(orders: RecentOrder[]): string[] {
     if (order.cancelledAt) continue;
     for (const line of order.lineItems.nodes) {
       if (!line.product || line.currentQuantity <= 0) continue;
-      units.set(line.product.id, (units.get(line.product.id) ?? 0) + line.currentQuantity);
+      units.set(
+        line.product.id,
+        (units.get(line.product.id) ?? 0) + line.currentQuantity,
+      );
     }
   }
   return [...units.entries()]

@@ -27,17 +27,15 @@ jobs:
       run:
         working-directory: trimmings
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: trimmings/package-lock.json
       - run: npm ci
+      # No database variables, as in the Docker build: prisma.config.ts must not need them.
       - run: npx prisma generate && npx prisma validate
-        env:
-          APP_DATABASE_URL: postgresql://ci:ci@localhost/ci
-          DATABASE_URL_UNPOOLED: postgresql://ci:ci@localhost/ci
       # typecheck, lint, tests (incl. axe on the storefront card in headless Chrome), build
       - run: npm run check
         env:

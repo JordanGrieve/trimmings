@@ -3,7 +3,9 @@ import { toMinor } from "./money.ts";
 
 export const UPSELL_PROPERTY = "_upsell";
 
-interface Money { shopMoney: { amount: string } }
+interface Money {
+  shopMoney: { amount: string };
+}
 
 /** The order shape we fetch from the Admin API (see TrimmingsOrder query). */
 export interface ShopifyOrder {
@@ -27,7 +29,12 @@ export interface ShopifyOrder {
   };
   refunds: {
     refundLineItems: {
-      nodes: { quantity: number; lineItem: { id: string }; subtotalSet: Money; totalTaxSet: Money }[];
+      nodes: {
+        quantity: number;
+        lineItem: { id: string };
+        subtotalSet: Money;
+        totalTaxSet: Money;
+      }[];
     };
   }[];
 }
@@ -70,12 +77,17 @@ export const gidToId = (gid: string): bigint => BigInt(gid.split("/").pop()!);
  * theme that happens to use a `_upsell` property isn't billed. Returns null if no
  * line matches.
  */
-export function summariseOrder(order: ShopifyOrder, offerId?: string): OrderSummary | null {
+export function summariseOrder(
+  order: ShopifyOrder,
+  offerId?: string,
+): OrderSummary | null {
   const cur = order.currencyCode;
   const upsell = order.lineItems.nodes
     .map((li) => ({
       li,
-      offerId: li.customAttributes.find((a) => a.key === UPSELL_PROPERTY)?.value || null,
+      offerId:
+        li.customAttributes.find((a) => a.key === UPSELL_PROPERTY)?.value ||
+        null,
     }))
     .filter((x) => x.offerId && (!offerId || x.offerId === offerId));
   if (upsell.length === 0) return null;
@@ -85,10 +97,13 @@ export function summariseOrder(order: ShopifyOrder, offerId?: string): OrderSumm
     for (const rli of r.refundLineItems.nodes) {
       const prev = refunds.get(rli.lineItem.id) ?? { qty: 0, minor: 0n };
       // Display only (net comes from Shopify): tax-inclusive refund subtotals include tax.
-      const tax = order.taxesIncluded ? toMinor(rli.totalTaxSet.shopMoney.amount, cur) : 0n;
+      const tax = order.taxesIncluded
+        ? toMinor(rli.totalTaxSet.shopMoney.amount, cur)
+        : 0n;
       refunds.set(rli.lineItem.id, {
         qty: prev.qty + rli.quantity,
-        minor: prev.minor + toMinor(rli.subtotalSet.shopMoney.amount, cur) - tax,
+        minor:
+          prev.minor + toMinor(rli.subtotalSet.shopMoney.amount, cur) - tax,
       });
     }
   }
@@ -96,7 +111,10 @@ export function summariseOrder(order: ShopifyOrder, offerId?: string): OrderSumm
   let gross = 0n;
   let refunded = 0n;
   const lines = upsell.map(({ li }) => {
-    const net = toMinor(li.priceAfterAllDiscountsBeforeTaxesSet.shopMoney.amount, cur);
+    const net = toMinor(
+      li.priceAfterAllDiscountsBeforeTaxesSet.shopMoney.amount,
+      cur,
+    );
     const amount = net < 0n ? 0n : net;
     const refund = refunds.get(li.id);
     const refundMinor = refund && refund.minor > 0n ? refund.minor : 0n;

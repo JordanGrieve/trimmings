@@ -11,7 +11,11 @@
   var dataEl = doc.getElementById("trimmings-data");
   if (!dataEl) return;
   var data;
-  try { data = JSON.parse(dataEl.textContent); } catch (e) { return; }
+  try {
+    data = JSON.parse(dataEl.textContent);
+  } catch (e) {
+    return;
+  }
   var cfg = data.config || {};
   if (!cfg.enabled) return;
 
@@ -26,10 +30,22 @@
    * Horizon: verified against the theme's snippets/cart-drawer.liquid (Nov 2026).
    * The items list scrolls while the summary stays fixed, so we join the list. */
   var REGISTRY = [
-    { name: "Horizon", root: "cart-drawer-component", into: ".cart-drawer__items" },
+    {
+      name: "Horizon",
+      root: "cart-drawer-component",
+      into: ".cart-drawer__items",
+    },
     { name: "Dawn", root: "cart-drawer", before: ".drawer__footer" },
-    { name: "Dawn (legacy id)", root: "#CartDrawer", before: ".drawer__footer" },
-    { name: "Generic", root: "[id*='CartDrawer'], [class*='cart-drawer'], [data-cart-drawer]", before: "[class*='footer'], footer" }
+    {
+      name: "Dawn (legacy id)",
+      root: "#CartDrawer",
+      before: ".drawer__footer",
+    },
+    {
+      name: "Generic",
+      root: "[id*=CartDrawer],[class*=cart-drawer],[data-cart-drawer]",
+      before: "[class*=footer],footer",
+    },
   ];
 
   /* Full cart pages, used when the theme has no app block slot (e.g. vintage themes).
@@ -38,10 +54,18 @@
     { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
     { name: "Debut", root: "form.cart", before: ".cart__footer" },
     { name: "Dawn", root: "cart-items", before: null },
-    { name: "Generic", root: "form[action$='/cart'], form[action*='/cart?']", before: "[class*='footer'], [class*='subtotal']" }
+    {
+      name: "Generic",
+      root: "form[action$='/cart'],form[action*='/cart?']",
+      before: "[class*=footer],[class*=subtotal]",
+    },
   ];
 
   var inCart = {};
+  var BUSY = "aria-disabled"; // not `disabled`, which would drop keyboard focus
+  var SLOTS = "[data-trimmings-slot=cart-page]"; // cart-page block placeholders
+  // The product whose last add failed: its card says so, even redrawn, until the next add.
+  var failedId = 0;
   var status = "not checked";
   var cartStatus = "not checked";
 
@@ -60,9 +84,13 @@
     // checkout button stays near the top of the drawer. The cart page keeps them all.
     if (place === "drawer") max = Math.min(max, drawerLimit());
     return (data.products || [])
-      .filter(function (p) { return p.available && !inCart[p.id]; })
+      .filter(function (p) {
+        return p.available && !inCart[p.id];
+      })
       .map(function (p) {
-        var v = (p.variants || []).filter(function (x) { return x.available; });
+        var v = (p.variants || []).filter(function (x) {
+          return x.available;
+        });
         return v.length ? { p: p, variants: v } : null;
       })
       .filter(Boolean)
@@ -76,11 +104,12 @@
   // Any dialog, open or not: themes like Horizon build the card into the drawer's
   // <dialog> while it's still closed, and the region must already be there (a live
   // region is only announced if it existed before its text changed).
-  var MODAL = "[aria-modal='true'], dialog";
+  var MODAL = "[aria-modal=true],dialog";
   function liveRegion(host) {
     host = host && host.isConnected ? host : doc.body;
     for (var i = 0; i < host.children.length; i++) {
-      if (host.children[i].classList.contains("trimmings-status")) return host.children[i];
+      if (host.children[i].classList.contains("trimmings-status"))
+        return host.children[i];
     }
     // aria-live, not role=status, and the text swapped for a new node in one go: in
     // Horizon's drawer NVDA said nothing for a role=status <p> emptied and refilled
@@ -95,6 +124,7 @@
     var r = liveRegion(host);
     r.textContent = "";
     r.append(el("span", null, msg));
+    return r;
   }
 
   /* Say it once the page is still. After an add, themes redraw the drawer and focus
@@ -106,27 +136,52 @@
    * button), say it once more. A newer message replaces one still waiting (two
    * quick adds: only the latest is said). Screen-reader keys that never reach the
    * page (browse-mode arrows, VoiceOver swipes) look like a theme's move, so the
-   * shopper may hear it a second time: at most once more, by design. */
+   * shopper may hear it a second time: at most once more, by design. Afterwards the
+   * region is emptied, or NVDA reads the old "added" again whenever the shopper
+   * comes back into the drawer (2026-12-03); emptying it is never announced. */
   var WINDOW = 6000; // how long after an add we keep speaking and putting focus back
-  var changedAt = 0, movedAt = 0, inputAt = 0, saying = 0; // kept by the watchers in start()
-  function now() { return Date.now(); }
-  function section(where) { return doc.querySelector("[data-trimmings='" + where + "']"); }
+  var changedAt = 0,
+    movedAt = 0,
+    inputAt = 0,
+    saying = 0; // kept by the watchers in start()
+  function now() {
+    return Date.now();
+  }
+  // Quoted: `where` is "" after a reload, and [data-trimmings=] would throw.
+  function section(where) {
+    return doc.querySelector("[data-trimmings='" + where + "']");
+  }
   function sayWhenStill(msg, where, host) {
-    var id = ++saying, t0 = now(), saidAt = 0, says = 0;
+    var id = ++saying,
+      t0 = now(),
+      saidAt = 0,
+      says = 0,
+      r;
     (function tick() {
       var t = now();
       if (id !== saying) return;
-      if ((!saidAt || movedAt > saidAt) && (t - Math.max(changedAt, t0) >= 400 || t - t0 >= 3000) && says++ < 2) {
+      if (
+        (!saidAt || movedAt > saidAt) &&
+        (t - Math.max(changedAt, t0) >= 400 || t - t0 >= 3000) &&
+        says++ < 2
+      ) {
         // The card may have been rebuilt, or moved into another dialog: speak from where it is now.
         var s = section(where);
-        announce(msg, (s && s.closest(MODAL)) || host);
+        r = announce(msg, (s && s.closest(MODAL)) || host);
         saidAt = t;
       }
       if (t - t0 < WINDOW) setTimeout(tick, 100);
+      // 2 s on, so speech already queued is never cut short.
+      else
+        setTimeout(function () {
+          if (id === saying && r) r.textContent = "";
+        }, 2000);
     })();
   }
 
-  function vh(text) { return el("span", "trimmings-vh", text); }
+  function vh(text) {
+    return el("span", "trimmings-vh", text);
+  }
 
   function drawerLimit() {
     var h = window.innerHeight || 800;
@@ -138,31 +193,46 @@
     var items = candidates(place);
     var wrap = el("section", "trimmings trimmings--" + (cfg.style || "row"));
     wrap.setAttribute("data-trimmings", place);
-    if (!items.length) { wrap.hidden = true; return wrap; }
+    if (!items.length) {
+      wrap.hidden = true;
+      return wrap;
+    }
 
     // In a drawer the theme's own title is usually an h2, so ours sits below it.
-    var h = el(place === "drawer" ? "h3" : "h2", "trimmings__heading", cfg.heading || "You may also like");
-    h.id = "trimmings-h-" + place + "-" + (++uid);
+    var h = el(
+      place === "drawer" ? "h3" : "h2",
+      "trimmings__heading",
+      cfg.heading || "You may also like",
+    );
+    h.id = "trimmings-h-" + place + "-" + ++uid;
     h.tabIndex = -1; // focus target if the list empties after an add
     wrap.setAttribute("aria-labelledby", h.id);
     wrap.append(h);
     var list = el("ul", "trimmings__list");
-    items.forEach(function (it) { list.append(card(it)); });
+    items.forEach(function (it) {
+      list.append(card(it));
+    });
     wrap.append(list);
     return wrap;
   }
 
   function card(it) {
-    var p = it.p, v = it.variants[0];
+    var p = it.p,
+      v = it.variants[0];
     var li = el("li", "trimmings__card");
     if (p.image) {
       // Decorative: the product name is the link right next to it.
       var img = el("img", "trimmings__img");
-      img.src = p.image; img.alt = ""; img.loading = "lazy"; img.width = 120; img.height = 120;
+      img.src = p.image;
+      img.alt = "";
+      img.loading = "lazy";
+      img.width = 120;
+      img.height = 120;
       li.append(img);
     }
     var info = el("div", "trimmings__info");
-    var a = el("a", "trimmings__title", p.title); a.href = p.url;
+    var a = el("a", "trimmings__title", p.title);
+    a.href = p.url;
     info.append(a);
 
     var price = el("p", "trimmings__price");
@@ -183,36 +253,51 @@
 
     var select = null;
     if (it.variants.length > 1) {
-      var sid = "trimmings-v-" + p.id + "-" + (++uid);
+      var sid = "trimmings-v-" + p.id + "-" + ++uid;
       // Visible label: the product's own option names ("Size", "Size / Colour").
       // Screen readers also hear the product: "Size for Silk scarf".
-      var names = (p.options || []).filter(function (o) { return o && o !== "Title"; });
-      var lab = el("label", "trimmings__label", names.length ? names.join(" / ") : "Option");
+      var names = (p.options || []).filter(function (o) {
+        return o && o !== "Title";
+      });
+      var lab = el(
+        "label",
+        "trimmings__label",
+        names.length ? names.join(" / ") : "Option",
+      );
       lab.append(vh(" for " + p.title));
       lab.htmlFor = sid;
       select = el("select", "trimmings__variant");
       select.id = sid;
       it.variants.forEach(function (x) {
-        var o = el("option", null, x.title); o.value = x.id; select.append(o);
+        var o = el("option", null, x.title);
+        o.value = x.id;
+        select.append(o);
       });
       select.addEventListener("change", function () {
-        var x = it.variants.filter(function (y) { return String(y.id) === select.value; })[0];
+        var x = it.variants.filter(function (y) {
+          return String(y.id) === select.value;
+        })[0];
         if (x) showPrice(x);
       });
       info.append(lab);
       info.append(select);
     }
+    if (failedId === p.id) showAddError(info);
     li.append(info);
 
     // Visible text first, product name added for screen readers. Voice control
     // users can say the visible word ("Add"); the accessible name starts with it.
-    var btn = el("button", "trimmings__add trimmings__add--" + (cfg.buttonStyle || "outline"), cfg.buttonText || "Add");
+    var btn = el(
+      "button",
+      "trimmings__add trimmings__add--" + (cfg.buttonStyle || "outline"),
+      cfg.buttonText || "Add",
+    );
     btn.type = "button";
     btn.append(vh(" " + p.title));
     btn.addEventListener("click", function () {
       // A press on a busy Add isn't the shopper moving on: keep putting focus back.
-      if (btn.getAttribute("aria-disabled") === "true") return inputAt = 0;
-      add(select ? select.value : v.id, btn, p.title);
+      if (btn.getAttribute(BUSY) === "true") return (inputAt = 0);
+      add(select ? select.value : v.id, btn, p, info);
     });
     li.append(btn);
     return li;
@@ -228,80 +313,154 @@
     var s = btn.closest("[data-trimmings]");
     if (!s) return;
     var cards = [].slice.call(s.querySelectorAll(".trimmings__card"));
-    pendingFocus = { where: s.getAttribute("data-trimmings"), index: cards.indexOf(btn.closest(".trimmings__card")), at: now(), until: now() + 8000 };
+    pendingFocus = {
+      where: s.getAttribute("data-trimmings"),
+      index: cards.indexOf(btn.closest(".trimmings__card")),
+      at: now(),
+      until: now() + 8000,
+    };
   }
   function restoreFocus() {
     var f = pendingFocus;
     if (!f) return;
     // Expired, or the shopper has pressed a key or clicked since: they're in charge.
-    if (now() > f.until || inputAt > f.at) { pendingFocus = null; return; }
+    if (now() > f.until || inputAt > f.at) {
+      pendingFocus = null;
+      return;
+    }
     var a = doc.activeElement;
     if (a && a !== doc.body && a.isConnected) return;
     var s = section(f.where);
-    if (!s || s.hidden || !s.getClientRects().length ||
-        getComputedStyle(s).visibility === "hidden") return;
+    if (
+      !s ||
+      s.hidden ||
+      !s.getClientRects().length ||
+      getComputedStyle(s).visibility === "hidden"
+    )
+      return;
     var btns = s.querySelectorAll(".trimmings__add");
-    var target = btns[Math.min(Math.max(f.index, 0), btns.length - 1)] || s.querySelector(".trimmings__heading");
+    var target =
+      btns[Math.min(Math.max(f.index, 0), btns.length - 1)] ||
+      s.querySelector(".trimmings__heading");
     if (target) target.focus();
   }
 
-  function add(variantId, btn, title) {
-    btn.setAttribute("aria-disabled", "true");
+  // Shown as well as said: not everyone uses a screen reader. Not a live region (the
+  // failure is already spoken), so it is read once, in place.
+  function showAddError(info) {
+    info.append(el("p", "trimmings__error", "Couldn't add. Try again."));
+  }
+
+  function add(variantId, btn, p, info) {
+    var title = p.title;
+    failedId = 0;
+    // Every card's, not just the last: two adds can fail at once.
+    doc.querySelectorAll(".trimmings__error").forEach((n) => n.remove());
+    btn.setAttribute(BUSY, "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
     // Captured now, while the button is still in the page: the theme may re-render the
     // drawer (removing it) before the add resolves.
     var host = btn.closest(MODAL);
     var where = btn.closest("[data-trimmings]").getAttribute("data-trimmings");
-    if (doc.activeElement === btn || btn.contains(doc.activeElement)) rememberFocus(btn);
+    // Wake the region with a silent change now. In Dawn's drawer NVDA dropped the
+    // first update a region got after the drawer opened, so "added" went unsaid
+    // (trimmings-test, 2026-12-03); with this, the real message is the second.
+    liveRegion(host).append(el("span"));
+    if (btn.contains(doc.activeElement)) rememberFocus(btn); // contains() includes btn itself
+    var idle = function () {
+      btn.removeAttribute(BUSY);
+      btn.classList.remove("is-busy");
+    };
     var ok = function () {
       sayWhenStill(title + " added to your cart.", where, host);
       // Themes may redraw well after the add on a slow network: keep putting focus back.
       if (pendingFocus) pendingFocus.until = now() + WINDOW;
-      btn.removeAttribute("aria-disabled");
-      btn.classList.remove("is-busy");
+      idle();
       refreshCart();
     };
     var fail = function () {
-      sayWhenStill("Sorry, " + title + " could not be added. Please try again.", where, host);
-      btn.removeAttribute("aria-disabled");
-      btn.classList.remove("is-busy");
+      sayWhenStill(
+        "Sorry, " + title + " could not be added. Please try again.",
+        where,
+        host,
+      );
+      idle();
+      failedId = p.id;
+      // The theme may have rebuilt the card while the add was pending: then rebuild ours.
+      if (info.isConnected) showAddError(info);
+      else renderAll();
     };
     var A = window.Shopify && Shopify.actions;
     if (A && typeof A.updateCart === "function") {
       A.updateCart(
-        { lines: [{ merchandiseId: "gid://shopify/ProductVariant/" + variantId, quantity: 1, attributes: attrs }] },
-        { event: { context: "dialog" } }
-      ).then(function (r) { if (r && r.userErrors && r.userErrors.length) fail(); else ok(); }, fail);
+        {
+          lines: [
+            {
+              merchandiseId: "gid://shopify/ProductVariant/" + variantId,
+              quantity: 1,
+              attributes: attrs,
+            },
+          ],
+        },
+        { event: { context: "dialog" } },
+      ).then(function (r) {
+        if (r && r.userErrors && r.userErrors.length) fail();
+        else ok();
+      }, fail);
       return;
     }
     fetch(ROOT + "cart/add.js", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({ items: [{ id: Number(variantId), quantity: 1, properties: { _upsell: attrs[0].value } }] })
+      headers: { "Content-Type": "application/json" }, // .js endpoints always answer JSON
+      body: JSON.stringify({
+        items: [
+          {
+            id: Number(variantId),
+            quantity: 1,
+            properties: { _upsell: attrs[0].value },
+          },
+        ],
+      }),
     }).then(function (res) {
-      if (!res.ok) { fail(); return; }
+      if (!res.ok) {
+        fail();
+        return;
+      }
       // No standard way to refresh an unknown theme's drawer: reload is ugly but
       // correct. Carry the message and the keyboard position across the reload.
       try {
-        sessionStorage.setItem(AFTER_RELOAD, JSON.stringify({
-          msg: title + " added to your cart.",
-          focus: pendingFocus ? { where: pendingFocus.where, index: pendingFocus.index } : null
-        }));
-      } catch (e) { /* private mode: the reload still works */ }
+        sessionStorage.setItem(
+          AFTER_RELOAD,
+          JSON.stringify({
+            msg: title + " added to your cart.",
+            focus: pendingFocus
+              ? { where: pendingFocus.where, index: pendingFocus.index }
+              : null,
+          }),
+        );
+      } catch (e) {
+        /* private mode: the reload still works */
+      }
       location.reload();
     }, fail);
   }
 
   function refreshCart() {
-    return fetch(ROOT + "cart.js", { headers: { Accept: "application/json" } })
-      .then(function (r) { return r.json(); })
+    return fetch(ROOT + "cart.js")
+      .then(function (r) {
+        return r.json();
+      })
       .then(function (cart) {
         inCart = {};
-        (cart.items || []).forEach(function (i) { inCart[i.product_id] = true; });
+        (cart.items || []).forEach(function (i) {
+          inCart[i.product_id] = true;
+        });
         renderAll();
       })
-      .catch(function () { renderAll(); });
+      .catch(function () {
+        renderAll();
+      });
   }
 
   /* Take the theme's own text and background colours from where the card sits, so
@@ -322,16 +481,20 @@
   function applyThemeColors(section) {
     if (!section.parentElement) return;
     section.style.setProperty("--trm-fg", getComputedStyle(section).color);
-    section.style.setProperty("--trm-bg", solidBackground(section.parentElement));
+    section.style.setProperty(
+      "--trm-bg",
+      solidBackground(section.parentElement),
+    );
   }
 
   function place(container, where, mode) {
-    var scope = where === "drawer" ? doc : (mode === "append" ? container : doc);
-    var old = scope.querySelector("[data-trimmings='" + where + "']");
+    var scope = where === "drawer" ? doc : mode === "append" ? container : doc;
+    var old = scope.querySelector("[data-trimmings=" + where + "]");
     var fresh = build(where);
     if (old) old.replaceWith(fresh);
     else if (mode === "append") container.append(fresh);
-    else if (mode === "after") container.parentNode.insertBefore(fresh, container.nextSibling);
+    else if (mode === "after")
+      container.parentNode.insertBefore(fresh, container.nextSibling);
     else container.parentNode.insertBefore(fresh, container);
     applyThemeColors(fresh);
     liveRegion(fresh.closest(MODAL));
@@ -342,24 +505,42 @@
    * drawers must find their `before` element. */
   function locate(list, drawer) {
     for (var i = 0; i < list.length; i++) {
-      var r = list[i], root;
-      try { root = doc.querySelector(r.root); } catch (e) { continue; }
+      var r = list[i],
+        root;
+      try {
+        root = doc.querySelector(r.root);
+      } catch (e) {
+        continue;
+      }
       if (!root) continue;
-      var spot = r.into ? root.querySelector(r.into) : r.before ? root.querySelector(r.before) : null;
-      if (spot) return { el: spot, mode: r.into ? "append" : "before", name: r.name };
+      var spot = r.into
+        ? root.querySelector(r.into)
+        : r.before
+          ? root.querySelector(r.before)
+          : null;
+      if (spot)
+        return { el: spot, mode: r.into ? "append" : "before", name: r.name };
       if (!drawer && !r.into) return { el: root, mode: "after", name: r.name };
     }
     return null;
   }
 
   function findDrawer() {
-    if (cfg.drawer && cfg.drawer.mode === "off") { status = "off (cart page only)"; return null; }
+    if (cfg.drawer && cfg.drawer.mode === "off") {
+      status = "off (cart page only)";
+      return null;
+    }
     if (cfg.drawer && cfg.drawer.mode === "selector" && cfg.drawer.selector) {
       try {
         var t = doc.querySelector(cfg.drawer.selector);
-        status = t ? "found via your selector" : "your selector matched nothing";
+        status = t
+          ? "found via your selector"
+          : "your selector matched nothing";
         return t ? { el: t, mode: "before" } : null;
-      } catch (e) { status = "your selector is invalid"; return null; }
+      } catch (e) {
+        status = "your selector is invalid";
+        return null;
+      }
     }
     var spot = locate(REGISTRY, true);
     status = spot ? "found (" + spot.name + ")" : "not found";
@@ -373,8 +554,9 @@
   }
 
   function renderAll() {
-    var slots = doc.querySelectorAll("[data-trimmings-slot='cart-page']");
-    for (var i = 0; i < slots.length; i++) place(slots[i], "cart-page", "append");
+    var slots = doc.querySelectorAll(SLOTS);
+    for (var i = 0; i < slots.length; i++)
+      place(slots[i], "cart-page", "append");
     if (data.template === "cart" && !slots.length) {
       var spot = findCartPage();
       if (spot) place(spot.el, "cart-page", spot.mode);
@@ -394,18 +576,31 @@
    * print them, so shoppers would see "_upsell: abc". Hide just that line. Checkout
    * hides it already, and the property still reaches the order. */
   var PROP_RE = /^_upsell\s*:?\s*\S*$/;
-  var norm = function (t) { return String(t || "").replace(/\s+/g, " ").trim(); };
+  var norm = function (t) {
+    return String(t || "")
+      .replace(/\s+/g, " ")
+      .trim();
+  };
   function hideUpsellProperties() {
+    // Cart forms, and every drawer the registry knows.
     var scopes = doc.querySelectorAll(
-      "form[action*='/cart'], cart-drawer, cart-drawer-component, #CartDrawer, [data-cart-drawer], [class*='cart-drawer'], [id*='CartDrawer']"
+      "form[action*='/cart']," +
+        REGISTRY.map(function (r) {
+          return r.root;
+        }).join(),
     );
     for (var i = 0; i < scopes.length; i++) {
-      var w = doc.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT), n;
+      var w = doc.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT),
+        n;
       while ((n = w.nextNode())) {
         if (n.nodeValue.indexOf("_upsell") === -1) continue;
         var el = n.parentElement;
         if (!el || el.closest("[data-trimmings]")) continue;
-        while (el.parentElement && el.parentElement !== scopes[i] && PROP_RE.test(norm(el.parentElement.textContent))) {
+        while (
+          el.parentElement &&
+          el.parentElement !== scopes[i] &&
+          PROP_RE.test(norm(el.parentElement.textContent))
+        ) {
           el = el.parentElement;
         }
         if (PROP_RE.test(norm(el.textContent))) el.style.display = "none";
@@ -418,9 +613,10 @@
     b.id = "trimmings-debug";
     b.className = "trimmings-debug";
     b.setAttribute("role", "status");
-    b.textContent = data.template === "cart"
-      ? "Trimmings cart page: " + cartStatus
-      : "Trimmings drawer: " + status + " (open the drawer to re-check)";
+    b.textContent =
+      data.template === "cart"
+        ? "Trimmings cart page: " + cartStatus
+        : "Trimmings drawer: " + status + " (open the drawer to re-check)";
     if (!b.parentNode) doc.body.append(b);
   }
 
@@ -434,18 +630,33 @@
     // re-rendered in the background would otherwise stay without the card.
     setTimeout(function () {
       queued = false;
-      var drawerOk = data.template === "cart" || !findDrawer() || section("drawer");
+      var drawerOk =
+        data.template === "cart" || !findDrawer() || section("drawer");
       var slotsOk = true;
-      var slots = doc.querySelectorAll("[data-trimmings-slot='cart-page']");
-      for (var i = 0; i < slots.length; i++) if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
-      if (data.template === "cart" && !slots.length && cartStatus.indexOf("found") === 0 &&
-          !section("cart-page")) slotsOk = false;
+      var slots = doc.querySelectorAll(SLOTS);
+      for (var i = 0; i < slots.length; i++)
+        if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
+      if (
+        data.template === "cart" &&
+        !slots.length &&
+        cartStatus.indexOf("found") === 0 &&
+        !section("cart-page")
+      )
+        slotsOk = false;
       if (!drawerOk || !slotsOk) renderAll();
-      else { hideUpsellProperties(); restoreFocus(); }
+      else {
+        hideUpsellProperties();
+        restoreFocus();
+      }
     }, 30);
   }
 
-  ["shopify:cart:lines-update", "cart:updated", "cart:refresh", "cart:change"].forEach(function (ev) {
+  [
+    "shopify:cart:lines-update",
+    "cart:updated",
+    "cart:refresh",
+    "cart:change",
+  ].forEach(function (ev) {
     doc.addEventListener(ev, refreshCart);
   });
 
@@ -453,7 +664,10 @@
   // Re-renders only when the limit itself changes, so no debounce is needed.
   var lastLimit = drawerLimit();
   window.addEventListener("resize", function () {
-    if (drawerLimit() !== lastLimit) { lastLimit = drawerLimit(); renderAll(); }
+    if (drawerLimit() !== lastLimit) {
+      lastLimit = drawerLimit();
+      renderAll();
+    }
   });
 
   function start() {
@@ -468,20 +682,39 @@
         // text already in it isn't spoken).
         liveRegion();
         sayWhenStill(after.msg, "");
-        if (after.focus) pendingFocus = { where: after.focus.where, index: after.focus.index, at: now(), until: now() + 8000 };
+        if (after.focus)
+          pendingFocus = {
+            where: after.focus.where,
+            index: after.focus.index,
+            at: now(),
+            until: now() + 8000,
+          };
       }
-    } catch (e) { /* ignore */ }
+    } catch (e) {
+      /* ignore */
+    }
     refreshCart();
     // For sayWhenStill: when the page last changed, when focus last moved without a
     // key or pointer press just before it (so not the shopper), and when they pressed one.
-    var changed = function () { changedAt = now(); };
-    var moved = function () { changed(); if (changedAt - inputAt > 300) movedAt = changedAt; };
-    var input = function () { inputAt = now(); };
-    new MutationObserver(function () { changed(); ensure(); }).observe(doc.body, { childList: true, subtree: true });
+    var changed = function () {
+      changedAt = now();
+    };
+    var moved = function () {
+      changed();
+      if (changedAt - inputAt > 300) movedAt = changedAt;
+    };
+    var input = function () {
+      inputAt = now();
+    };
+    new MutationObserver(function () {
+      changed();
+      ensure();
+    }).observe(doc.body, { childList: true, subtree: true });
     ["focusin", "focusout", "keydown", "pointerdown"].forEach(function (ev, i) {
       doc.addEventListener(ev, i < 2 ? moved : input, true);
     });
   }
-  if ("requestIdleCallback" in window) requestIdleCallback(start, { timeout: 2000 });
+  if ("requestIdleCallback" in window)
+    requestIdleCallback(start, { timeout: 2000 });
   else setTimeout(start, 200);
 })();

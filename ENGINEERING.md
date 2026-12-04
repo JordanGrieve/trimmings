@@ -13,7 +13,7 @@ rest of the repo is research and business material.
 
 | Path | What |
 |---|---|
-| `trimmings/app/routes/` | React Router 7 flat routes. `app.*` = admin pages (embedded in Shopify admin), `webhooks.*` = Shopify webhooks, `auth.*`, `healthz`, `_index` (public page) |
+| `trimmings/app/routes/` | React Router 7 flat routes. `app.*` = admin pages (embedded in Shopify admin), `webhooks.*` = Shopify webhooks, `auth.*`, `healthz`, `_index` (public page), `privacy` (the privacy policy the App Store listing links to) |
 | `trimmings/app/lib/` | Framework-free logic (pricing, overage, money, stats, config validation, crypto, Sentry scrubbing). Unit-tested directly |
 | `trimmings/app/models/*.server.ts` | Admin API + database access, per shop |
 | `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh |
@@ -21,30 +21,33 @@ rest of the repo is research and business material.
 | `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`) |
 | `trimmings/extensions/trimmings-cart/` | Theme app extension: Liquid blocks + **generated** `assets/` (never edit by hand) |
 | `trimmings/prisma/` | Schema and SQL migrations (row-level security lives in the SQL) |
+| `trimmings/db/`, `trimmings/compose.yaml` | Database roles SQL (production and local) and the local dev Postgres (Docker) |
 | `trimmings/tests/` | `node:test` tests |
 | `trimmings/.railway/railway.ts` | Railway infrastructure as code |
 | `docs/`, `reports/`, `research_notes/`, `models/` | Design, research, financial models. Not shipped |
 
 **Stack:** Node 22 (≥22.18, which runs the `.ts` tests natively; `engines` and
 `trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
-(`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 6 on Postgres with row-level
-security (RLS), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
-card. Package manager: **npm** (`package-lock.json`).
+(`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 7 on Postgres with row-level
+security (RLS) (the app connects through `@prisma/adapter-pg`; the CLI reads
+`trimmings/prisma.config.ts`), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
+card. Production is served by `trimmings/server.mjs` (Express, as `react-router-serve`
+but with a path-only access log). Package manager: **npm** (`package-lock.json`).
 
 **Commands** (all from `trimmings/`):
 
 | Do | Command |
 |---|---|
 | Install | `npm ci` |
-| Everything | `npm run check` (typecheck → lint → tests incl. axe → build, ~25 s). CI also runs `prisma validate` and fails if `extensions/trimmings-cart/assets` differs from a fresh build. Without Chrome the axe tests **skip** locally: check the output says `# skipped 0` |
+| Everything | `npm run check` (format → typecheck → lint → tests incl. axe → build, ~25 s). CI also runs `prisma validate` and fails if `extensions/trimmings-cart/assets` differs from a fresh build. Without Chrome the axe tests **skip** locally: check the output says `# skipped 0` |
 | Types / lint | `npm run typecheck` / `npm run lint` |
 | All tests | `npm test` |
 | One test file | `node --test tests/pricing.test.ts` |
 | One test by name | `node --test --test-name-pattern="sealing moves tokens" tests/token-crypto.test.ts` (`npm test -- --test-name-pattern` does **not** filter) |
 | Storefront axe check | `npm run test:a11y` (needs Chrome; set `CHROME=/path` if not found) |
 | Coverage (ad hoc) | `node --test --experimental-test-coverage "tests/**/*.test.ts"` |
-| Formatting report | `npm run format:check` (not enforced yet: 58 files unformatted, see §12). Format new files with `npx prettier --write <file>` |
-| Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs a local Postgres in `.env`, see `trimmings/README.md`) |
+| Formatting | `npm run format:check` (part of `npm run check`). Fix with `npx prettier --write .` |
+| Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs the local Postgres: `docker compose up -d --wait` (`compose.yaml`, `127.0.0.1:15432`) and its URLs from `.env.example` in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
 | Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; runs before each Railway deploy and in `npm run dev`) |
 
@@ -201,8 +204,11 @@ written in the PR.
 - Always rethrow Shopify's auth/redirect `Response`s:
   `if (e instanceof Response) throw e;`.
 - `admin.graphql` **throws** on top-level GraphQL errors (e.g. `ACCESS_DENIED`).
-  Optional data goes in try/catch with a fallback. Mutations must check
-  `userErrors`.
+  Optional data goes in try/catch with a fallback, and the catch calls
+  `handleBestEffortError(e, "<where>", shop)` (`app/lib/monitoring.server.ts`). It
+  rethrows Shopify's auth `Response` (401 or redirect), stays quiet only for an
+  expected error (no order access yet, with `ordersAccessExpected`), and reports
+  the rest, other HTTP errors included. Mutations must check `userErrors`.
 - Jobs: let errors throw so pg-boss retries (`eachJob` in `queue.server.ts` reports
   and rethrows). Charges and order writes must be idempotent: keyed by order, with
   Shopify `idempotencyKey`.
@@ -233,7 +239,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,963 bytes).
+  (9,994 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
@@ -251,7 +257,9 @@ written in the PR.
   in order (h3 next), with a comment naming the level, as in
   `app/routes/app._index.tsx`. Never skip a level.
 - **Public pages** we own: one `<main>`, one h1, `lang="en"` (set in `app/root.tsx`).
-  `routes/_index` does this; `auth.login` doesn't yet (§12).
+  `routes/_index` and `privacy` do this in plain HTML. `auth.login` does it with
+  `<s-page>`: outside the admin, polaris.js renders it as the `<main>` and its
+  `heading` as the h1.
 - **Storefront card:** a `<section>` labelled by its own heading (`aria-labelledby`).
   The heading is h3 in drawers (under the theme's h2 title) and h2 on the cart page.
   Products are a `<ul>` of `<li>`.
@@ -303,6 +311,12 @@ written in the PR.
     region's content with a new node in one step, once the page has stopped changing
     (`sayWhenStill()`). NVDA on Horizon ignored a `role="status"` paragraph that was
     emptied and refilled a moment later, and it drops speech whenever focus moves.
+    On Add the region first gets a silent change: in Dawn's drawer NVDA dropped the
+    first update a region got after the drawer opened.
+    Afterwards the region is emptied, or NVDA re-reads the old message when the
+    shopper comes back into the drawer.
+  - Storefront failures are also shown in words under the product (`showAddError()`), so
+    they don't rely on a screen reader.
   - Admin: a hidden `aria-live` paragraph.
   - Form errors: an error summary that takes focus, with a "Go to step" button for
     errors on other steps (`app.setup.tsx`), and Polaris `error=` on the field.
@@ -339,7 +353,8 @@ written in the PR.
 - **Agents on Windows, for storefront card changes:** `node scripts/sr-nvda-card.mjs`
   runs a real NVDA through the card (H, Tab, arrows, Enter, a failed add, D, Escape)
   in local Horizon- and Dawn-style drawers and checks what NVDA says; add `store` to
-  run it on the Horizon preview theme on `trimmings-test`. Setup is a scratch install
+  run it on the Horizon preview theme on `trimmings-test`, and `store-dawn` for the
+  store's live Dawn-based theme (its app embed decides which app's card loads). Setup is a scratch install
   described in the script's header (no repo dependencies). It needs a Windows desktop,
   so it is not in `npm run check` or CI. Put its output in the PR; it covers the NVDA
   storefront steps below.
@@ -387,8 +402,8 @@ written in the PR.
 - **Not covered by automated tests yet:** routes, `app/models/*`, jobs, webhooks,
   and the card's behaviour on real themes. These need the real app: run `npm run dev`
   against `trimmings-test` and exercise them, and say in the PR what you did. (That
-  needs a local Postgres; none is set up right now, see §12. If you can't run it,
-  say so in the PR.) When you change one of them, move its logic into `app/lib` and
+  needs the local Postgres from `compose.yaml`, see `trimmings/README.md`. If you
+  can't run it, say so in the PR.) When you change one of them, move its logic into `app/lib` and
   test it there.
 - **UI in a browser:**
   - Admin: the dev store's admin with the `run` or `agent-browser` skill.
@@ -410,10 +425,16 @@ written in the PR.
 - **Customer data:** we promise merchants we keep none. Don't store customer names,
   emails, addresses or IPs, and don't request new scopes or protected data without the
   user's decision. Compliance webhooks are in `webhooks.compliance.tsx`.
+- **Privacy policy:** `app/routes/privacy/route.tsx` (`/privacy`) says exactly what we
+  store, why, who processes it (Railway, Sentry) and when it is deleted. A PR that
+  changes any of those (a new column or table, scope, log field, processor or region)
+  updates that page and its date too.
 - **Logs and Sentry:** never log request bodies, headers, tokens or customer
   fields. Sentry events pass through `app/lib/sentry-scrub.ts`. Log errors with
   `reportError` (it prints only the scrubbed stack, `formatErrorForLog`), never
   `console.error(err)`. If you add a new data source, extend the scrubber and its test.
+  The access log (`server.mjs`) prints method, path, status and time, never the query
+  string, where Shopify puts `id_token`, `hmac` and `session` (`app/lib/request-log.ts`).
 - **Input at the boundaries:**
   - Admin form input is parsed with allow-lists (`validateConfig` in
     `app/lib/upsell-config.ts`, `intent` checks).
@@ -428,8 +449,9 @@ written in the PR.
 - **Auth:**
   - Every `app.*` loader and action calls `authenticate.admin(request)`.
   - Every `webhooks.*` route calls `authenticate.webhook(request)`.
-  - Public routes (`healthz`, `_index`) return no shop data.
-- **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in `trimmings/README.md`):
+  - Public routes (`healthz`, `_index`, `privacy`) return no shop data.
+- **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in
+  `trimmings/db/roles.sql`, the only copy; `compose.yaml` runs it for the local database):
   - `trimmings_owner` (`DATABASE_URL_UNPOOLED`) owns everything and runs only the
     deploy-time migrations (`npm run migrate`: Prisma, then `scripts/migrate-jobs.mjs`
     for pg-boss's schema, grants and index rebuilds). The running app never uses it.
@@ -459,14 +481,16 @@ written in the PR.
     the PR.
   - **Dependabot** (`.github/dependabot.yml`) opens monthly version-update PRs into
     `staging` with a 30-day cooldown, minor and patch grouped, react-router and
-    prisma packages each moving together. Dependabot alerts and security updates
+    prisma packages each moving together. It skips majors of react-router (8 needs
+    React 19, which Shopify's React Router package doesn't support yet) and
+    `@types/node` (it follows the Node 22 runtime, by hand). Dependabot alerts and security updates
     are off in the repo settings; if turned on, security PRs go to `main` with no
     cooldown, so retarget them to `staging` unless the fix is urgent.
 
 ## 9. Performance
 
 - **Storefront card:**
-  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.1 KB CSS
+  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.2 KB CSS
     minified (`extensions/trimmings-cart/assets/`), so any addition must pay for itself
     or remove something.
   - No network calls to us, no dependencies, no layout thrash on open.
@@ -534,34 +558,31 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
-- `app/routes/auth.login/route.tsx`: `<s-page>` has no `heading`, so there is no h1.
-- `app/components/SalesChart.tsx:20-21`: `outline:none` with a box-shadow focus ring,
-  which disappears in forced-colors mode.
-- `app/routes/app._index.tsx:330`, `:536`: elements that are both focus targets
-  (`tabIndex={-1}`) and `aria-live` regions.
-- `storefront/trimmings.js` `add()` (its `fail`): a failed add is only announced,
-  with no visible message.
-- Best-effort catches that hide every failure from Sentry, real outages included:
-  the orders-count query in `homeStats` (`app/models/stats.server.ts`) and the
-  published-theme query in the `app.setup.tsx` loader (these two also swallow
-  Shopify's auth `Response`), and the best-sellers loop in `app/models/shop.server.ts`. Fallbacks are
-  fine; report unexpected errors with `reportError` and rethrow `Response`.
 - Railway runs the pre-deploy migrations in the web service, so the owner URL
   (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
   runtime code connects with it. Fix: run migrations from a separate service or job
   that alone holds the owner URL.
-- `app/routes/app.setup.tsx`: the preview's `fetcher.load` still lands on the error
-  page if the request fails while the browser thinks it's online (offline, it waits for
-  the connection). The local draft survives it. Fix with a non-throwing preview fetch.
 - Tooling:
-  - Prettier isn't enforced (58 files). Fix: one formatting-only PR, then add
-    `format:check` to `npm run check`.
-  - ESLint skips `*.mjs`.
-  - No local dev database since Neon was deleted.
-  - Old majors with open advisories, each waiting on its own upgrade PR: Prisma 6
-    (`deepmerge-ts` high via `@prisma/config`, CLI only; fixed in Prisma 7; drop the
-    `effect` override in `package.json` with that move) and
-    ESLint 8 (end of life; `cross-spawn` critical, dev only; needs the flat-config move).
+  - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
+    once nothing asks for a vulnerable version:
+    - `effect` 3.22.4: `@prisma/config` 7.10.1 still pins 3.20.0 (GHSA-7589-6fvf-x4pw,
+      high, fixed in 3.22.1).
+    - `cross-spawn` 7.1.0: `@prisma/dev` → `foreground-child` brought the critical
+      GHSA-ghv9-86vm-4v8m (Windows only) into the production tree, so the oldest fix
+      (2026-11-28) was taken under the §8 exception on 2026-12-03. It covers ESLint's
+      copy too.
+  - Shopify's `@shopify/shopify-app-session-storage-prisma` (11.0.x) still declares
+    Prisma `^6.19` peers: `package.json` `overrides` let it accept Prisma 7, and
+    `schema.prisma` keeps the deprecated `prisma-client-js` generator, because the
+    package imports `Prisma` from `@prisma/client`. Move to the `prisma-client`
+    generator and drop the override once it supports Prisma 7.
+  - Dev-only advisory under ESLint 10.14, waiting on the release-age rule (§8):
+    `minimatch` moderate (fixed in 11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so
+    take ESLint ≥ 10.16 from 2026-12-27).
+  - `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` don't
+    support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
+    (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop
+    both once each plugin declares ESLint 10 support.
 
 ## 13. Resilience: what survives a failure
 
@@ -573,6 +594,7 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 | Failure | What happens |
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
+| Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
 | Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |

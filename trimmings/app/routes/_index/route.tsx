@@ -55,6 +55,9 @@ export default function App() {
             plan.
           </li>
         </ul>
+        <p className={styles.footer}>
+          <a href="/privacy">Privacy policy</a>
+        </p>
       </div>
     </main>
   );

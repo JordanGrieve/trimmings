@@ -4,6 +4,7 @@ import { setEnabled } from "./shop.server";
 import {
   FREE_ORDER_LIMIT,
   TIERS,
+  countedSubscriptions,
   isPaygName,
   isTestCharge,
   limitAction,
@@ -75,6 +76,7 @@ async function refreshFxRates(): Promise<void> {
 // ── Subscription ─────────────────────────────────────────────────────────────
 
 interface ActiveSubs {
+  shop: { plan: ShopifyPlan };
   currentAppInstallation: {
     activeSubscriptions: {
       id: string;
@@ -102,6 +104,7 @@ export async function syncSubscription(
   const res = await admin.graphql(
     `#graphql
     query TrimmingsSubscription {
+      shop { plan { publicDisplayName shopifyPlus partnerDevelopment } }
       currentAppInstallation {
         activeSubscriptions {
           id name status test currentPeriodEnd
@@ -111,13 +114,13 @@ export async function syncSubscription(
     }`,
   );
   const { data } = (await res.json()) as { data?: ActiveSubs };
-  const subs = (data?.currentAppInstallation.activeSubscriptions ?? []).filter(
-    (s) => s.status === "ACTIVE",
-  );
+  const active = (
+    data?.currentAppInstallation.activeSubscriptions ?? []
+  ).filter((s) => s.status === "ACTIVE");
 
   const notCancelled = await cancelLegacySubscriptions(
     (query, opts) => admin.graphql(query, opts),
-    subs,
+    active,
   );
   // Report and carry on: the plan below must still be mirrored, and the next sync
   // (the plans page or the daily job) tries the cancel again.
@@ -131,6 +134,9 @@ export async function syncSubscription(
     );
   }
 
+  // A test subscription left over from when the store was a development store doesn't
+  // count once it's a real store (see countedSubscriptions).
+  const subs = countedSubscriptions(active, billingIsTest(data?.shop.plan));
   const paid = subs.find((s) => planForSubscriptionName(s.name) !== "free");
   const payg = paid ? undefined : subs.find((s) => isPaygName(s.name));
   const plan = planForSubscriptionName(paid?.name);

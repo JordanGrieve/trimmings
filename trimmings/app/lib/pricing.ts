@@ -106,6 +106,22 @@ export function isTestCharge(
 }
 
 /**
+ * The subscriptions that decide a store's plan. A test subscription counts only where
+ * a new charge would be a test charge too (`testChargesAllowed`, from isTestCharge):
+ * on a development store, or where the environment bills in test mode. Anywhere else
+ * it was approved while the store was a development store, which has since been
+ * handed to a merchant on a paid Shopify plan: Shopify says to charge for real from
+ * then on (https://shopify.dev/docs/apps/launch/billing/manual-pricing/subscription-billing/offer-free-trials,
+ * "Set up free testing"), so the store is on Free until it approves a real plan.
+ */
+export function countedSubscriptions<S extends { test: boolean }>(
+  subs: S[],
+  testChargesAllowed: boolean,
+): S[] {
+  return testChargesAllowed ? subs : subs.filter((s) => !s.test);
+}
+
+/**
  * The verb on the button that moves a store to its tier. A store's tier follows its
  * Shopify plan, so it can be cheaper than the plan it pays for now (after moving to a
  * smaller Shopify plan): that is a switch, not an upgrade (requirement 1.2.3).

@@ -11,10 +11,9 @@ export default defineRailway(() => {
 
   const trimmingsWeb = service("trimmings-web", {
     build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
-    // Migrations run as the database owner before each deploy goes live: Prisma's, then
-    // pg-boss's schema and the trimmings_jobs grants (scripts/migrate-jobs.mjs). The app
-    // itself connects as app_rw, and its job queue as trimmings_jobs.
-    preDeployCommand: ["npm run migrate"],
+    // No pre-deploy migrations here: trimmings-migrate runs them (below), so this service
+    // never holds the owner URL. The app connects as app_rw, its job queue as
+    // trimmings_jobs.
     // 200 only when the database answers (app/routes/healthz.tsx), so a broken deploy
     // never takes traffic.
     healthcheckPath: "/healthz",
@@ -29,8 +28,19 @@ export default defineRailway(() => {
     replicas: { "europe-west4-drams3a": 1 },
   });
 
+  // Runs the deploy-time migrations once per deploy, then exits: `npm run migrate` as the
+  // database owner (Prisma's, then pg-boss's schema and the trimmings_jobs grants). It is
+  // the only service with the owner URL (DATABASE_URL_UNPOOLED), so the web process never
+  // holds it. The Deploy workflow runs it to a clean exit before deploying trimmings-web.
+  const trimmingsMigrate = service("trimmings-migrate", {
+    build: { builder: "DOCKERFILE", dockerfilePath: "Dockerfile" },
+    startCommand: "npm run migrate",
+    deploy: { restartPolicyType: "NEVER" },
+    replicas: { "europe-west4-drams3a": 1 },
+  });
+
   return project("trimmings", {
     variables: { managed: false },
-    resources: [db, trimmingsWeb],
+    resources: [db, trimmingsWeb, trimmingsMigrate],
   });
 });

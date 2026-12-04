@@ -4,6 +4,7 @@ import {
   FREE_ORDER_LIMIT,
   PAYG,
   TIERS,
+  countedSubscriptions,
   isPaygName,
   isTestCharge,
   overageFeeCents,
@@ -81,6 +82,52 @@ test("other stores follow BILLING_TEST: a real store in production with false ge
       plan("Basic"),
     ),
     false,
+  );
+});
+
+test("a test subscription stops counting once the development store is a real store", () => {
+  const prodReal = { NODE_ENV: "production", BILLING_TEST: "false" };
+  const testGrow = { name: TIERS.grow.name, test: true };
+  const realBasic = { name: TIERS.basic.name, test: false };
+  const counted = (
+    shopPlan: ReturnType<typeof plan>,
+    subs: { name: string; test: boolean }[],
+  ) =>
+    countedSubscriptions(subs, isTestCharge(prodReal, shopPlan)).map(
+      (s) => s.name,
+    );
+
+  // Still a development store: its test subscription is its plan.
+  assert.deepEqual(counted(plan("Development", false, true), [testGrow]), [
+    TIERS.grow.name,
+  ]);
+  // Handed to a merchant on a paid Shopify plan: Free until a real plan is approved.
+  assert.deepEqual(counted(plan("Grow"), [testGrow]), []);
+  // A real subscription always counts.
+  assert.deepEqual(counted(plan("Grow"), [testGrow, realBasic]), [
+    TIERS.basic.name,
+  ]);
+  // A real pay-as-you-go subscription next to a leftover test plan: Free with pay-as-you-go.
+  const realPayg = { name: PAYG.grow.name, test: false };
+  const subs = countedSubscriptions(
+    [testGrow, realPayg],
+    isTestCharge(prodReal, plan("Grow")),
+  );
+  assert.equal(
+    subs.find((s) => planForSubscriptionName(s.name) !== "free"),
+    undefined,
+  );
+  assert.equal(subs.find((s) => isPaygName(s.name))?.name, PAYG.grow.name);
+  // Staging bills in test mode, so its test subscriptions count on any store.
+  assert.deepEqual(
+    countedSubscriptions(
+      [testGrow],
+      isTestCharge(
+        { NODE_ENV: "production", BILLING_TEST: "true" },
+        plan("Grow"),
+      ),
+    ),
+    [testGrow],
   );
 });
 

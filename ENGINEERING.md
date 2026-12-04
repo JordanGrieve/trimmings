@@ -558,12 +558,6 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
-- `syncSubscription` (`app/models/billing.server.ts`) counts any active subscription,
-  test or not. Development stores get test subscriptions (`isTestCharge`), so if one
-  were ever handed over to a merchant with its test subscription still active, it
-  would keep a paid tier unbilled. Check Shopify's rules for transferred stores; if it
-  can happen, treat a test subscription on a store that isn't a development store as
-  Free.
 - Railway runs the pre-deploy migrations in the web service, so the owner URL
   (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
   runtime code connects with it. Fix: run migrations from a separate service or job

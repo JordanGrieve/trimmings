@@ -107,6 +107,17 @@ test("a test subscription stops counting once the development store is a real st
   assert.deepEqual(counted(plan("Grow"), [testGrow, realBasic]), [
     TIERS.basic.name,
   ]);
+  // A real pay-as-you-go subscription next to a leftover test plan: Free with pay-as-you-go.
+  const realPayg = { name: PAYG.grow.name, test: false };
+  const subs = countedSubscriptions(
+    [testGrow, realPayg],
+    isTestCharge(prodReal, plan("Grow")),
+  );
+  assert.equal(
+    subs.find((s) => planForSubscriptionName(s.name) !== "free"),
+    undefined,
+  );
+  assert.equal(subs.find((s) => isPaygName(s.name))?.name, PAYG.grow.name);
   // Staging bills in test mode, so its test subscriptions count on any store.
   assert.deepEqual(
     countedSubscriptions(

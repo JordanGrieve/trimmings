@@ -87,6 +87,9 @@ cart drawer and some products:
 
 ## 5. Before pressing Submit
 - [ ] Re-run the AI self-review (see the top of this file) on `main`.
+- [ ] **Real billing:** set `BILLING_TEST=false` on Railway production (it is `true` today,
+      so every store gets test charges). Development stores, reviewers' included, still
+      get test charges, and test subscriptions on other stores stop counting (#31).
 - [ ] Production release of `staging` → `main` done and healthy (release-trimmings
       skill), Shopify app version released from `main`.
 - [ ] Fresh install and reinstall on `trimmings-test` from the production app: OAuth

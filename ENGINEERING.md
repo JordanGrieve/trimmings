@@ -481,7 +481,9 @@ written in the PR.
     the PR.
   - **Dependabot** (`.github/dependabot.yml`) opens monthly version-update PRs into
     `staging` with a 30-day cooldown, minor and patch grouped, react-router and
-    prisma packages each moving together. Dependabot alerts and security updates
+    prisma packages each moving together. It skips majors of react-router (8 needs
+    React 19, which Shopify's React Router package doesn't support yet) and
+    `@types/node` (it follows the Node 22 runtime, by hand). Dependabot alerts and security updates
     are off in the repo settings; if turned on, security PRs go to `main` with no
     cooldown, so retarget them to `staging` unless the fix is urgent.
 

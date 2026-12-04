@@ -15,6 +15,17 @@ updates:
     cooldown:
       default-days: 30
     open-pull-requests-limit: 5
+    ignore:
+      # React Router 8 needs React 19, and @shopify/shopify-app-react-router (4.0.5,
+      # 2026-12-04) still only accepts react-router ^7. Remove once it supports 8.
+      - dependency-name: react-router
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@react-router/*"
+        update-types: ["version-update:semver-major"]
+      # Types must match the Node major we run (22: Dockerfile, .nvmrc, CI), or code
+      # can use APIs production doesn't have. Move with the runtime, by hand.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
       # Every react-router package must stay on the same exact version, majors too,
       # so they always move together in one PR. First matching group wins.

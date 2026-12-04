@@ -70,7 +70,8 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
   CI passes on a push to `staging` or `main`, that exact commit is deployed to its
   environment. The `trimmings-migrate` service runs the migrations first and must exit
   cleanly (`scripts/wait-for-migrate.mjs`), then `trimmings-web` is deployed, and the
-  job fails unless `/healthz` answers.
+  job fails unless `/healthz` answers. A new environment needs `trimmings-migrate`
+  created and given the owner URL before its first deploy (`release-trimmings` skill §3).
   Each Railway token is scoped to one Railway environment and stored as a secret of
   the matching GitHub environment (`staging`, `production`). Only a push to `staging`
   or `main` of this repo, after CI passed, can use them: never a pull request or fork.

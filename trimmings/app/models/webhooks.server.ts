@@ -1,4 +1,4 @@
-import { Prisma } from "@prisma/client";
+import { Prisma } from "../generated/prisma/client.ts";
 import { withShop, withShopDomain } from "../db.server";
 import { enqueueOrder } from "../jobs/queue.server";
 

@@ -30,7 +30,8 @@ rest of the repo is research and business material.
 `trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 7 on Postgres with row-level
 security (RLS) (the app connects through `@prisma/adapter-pg`; the CLI reads
-`trimmings/prisma.config.ts`), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
+`trimmings/prisma.config.ts`; `npx prisma generate` writes the client to the gitignored
+`app/generated/prisma`; Shopify sessions use our `app/lib/db-session-storage.ts`), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
 card. Production is served by `trimmings/server.mjs` (Express, as `react-router-serve`
 but with a path-only access log). Package manager: **npm** (`package-lock.json`).
 
@@ -571,11 +572,6 @@ own PR, then delete the line here.
       GHSA-ghv9-86vm-4v8m (Windows only) into the production tree, so the oldest fix
       (2026-11-28) was taken under the §8 exception on 2026-12-03. It covers ESLint's
       copy too.
-  - Shopify's `@shopify/shopify-app-session-storage-prisma` (11.0.x) still declares
-    Prisma `^6.19` peers: `package.json` `overrides` let it accept Prisma 7, and
-    `schema.prisma` keeps the deprecated `prisma-client-js` generator, because the
-    package imports `Prisma` from `@prisma/client`. Move to the `prisma-client`
-    generator and drop the override once it supports Prisma 7.
   - Dev-only advisory under ESLint 10.14, waiting on the release-age rule (§8):
     `minimatch` moderate (fixed in 11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so
     take ESLint ≥ 10.16 from 2026-12-27).

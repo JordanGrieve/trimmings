@@ -17,3 +17,24 @@ export function migrateRunState(d: MigrateDeployment): MigrateRunState {
   if (d.status === "SUCCESS" && d.deploymentStopped) return "done";
   return "running";
 }
+
+export interface ListedDeployment extends MigrateDeployment {
+  id: string;
+  createdAt: string;
+}
+
+/**
+ * This workflow's own migrate run: the one pinned on an earlier poll, or else the
+ * oldest created since the upload started (a later one is someone else's redeploy and
+ * must not stand in for ours). Undefined until it appears.
+ */
+export function ourMigrateRun(
+  listed: ListedDeployment[],
+  since: number,
+  pinnedId: string | undefined,
+): ListedDeployment | undefined {
+  if (pinnedId) return listed.find((d) => d.id === pinnedId);
+  return listed
+    .filter((d) => Date.parse(d.createdAt) >= since - 5000)
+    .sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))[0];
+}

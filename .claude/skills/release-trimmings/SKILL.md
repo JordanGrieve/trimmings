@@ -55,6 +55,19 @@ Two separate things get released. Work out which changed:
 
 ## 3. Infrastructure config (`.railway/railway.ts`)
 
+**New environment (or one without `trimmings-migrate` yet), before its first Deploy
+run:** the Deploy workflow fails at the migrate step if the service is missing. Create
+it and give it the owner URL first:
+
+```bash
+cd trimmings
+railway config apply --environment <env> --yes   # creates trimmings-migrate
+# copy the owner URL from the database's owner role (never print it), e.g.:
+railway variable set DATABASE_URL_UNPOOLED --stdin --service trimmings-migrate --environment <env> --skip-deploys < <file or pipe holding the URL>
+```
+
+`trimmings-web` must not have `DATABASE_URL_UNPOOLED` (it never needs it).
+
 The Deploy workflow ships code, not Railway settings. If a release changes
 `.railway/railway.ts` (e.g. a service's start command, health check, replicas), apply it to
 each environment **after** that code is live there:
@@ -107,7 +120,10 @@ machine; if `railway` won't start, `npm i @railway/cli` in a scratch folder and 
   pipeline deploys the revert. Faster in an emergency: **Rollback** on the previous
   deployment in the Railway dashboard (then still revert on `main`, or the next deploy
   brings the bad code back).
-- **Pipeline down:** from a clean checkout of `main`,
+- **Pipeline down:** from a clean checkout of `main`, migrations first, then the web:
+  `railway up --ci --service trimmings-migrate --environment production`, wait until
+  its deployment shows as stopped with `SUCCESS` in the dashboard (logs end with
+  `job queue grants applied`), then
   `railway up --service trimmings-web --environment production --detach`.
 
 ## 6. Report

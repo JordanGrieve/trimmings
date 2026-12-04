@@ -2,7 +2,7 @@
 // cleanly before trimmings-web is deployed. Exits 1 if it failed or took over 10 min.
 // Env: RAILWAY_TOKEN (the environment's project token), SINCE (ISO time the upload
 // started). Usage: node scripts/wait-for-migrate.mjs
-import { migrateRunState } from "../app/lib/deploy-status.ts";
+import { migrateRunState, ourMigrateRun } from "../app/lib/deploy-status.ts";
 
 const API = "https://backboard.railway.com/graphql/v2";
 const SERVICE = "trimmings-migrate";
@@ -39,15 +39,21 @@ const serviceId = environment.serviceInstances.edges
   .find((n) => n.serviceName === SERVICE)?.serviceId;
 if (!serviceId) throw new Error(`no ${SERVICE} service in this environment`);
 
+let pinned;
 for (let i = 0; i < 60; i++) {
   const { deployments } = await gql(
-    "query($s: String!, $e: String!) { deployments(first: 5, input: { serviceId: $s, environmentId: $e }) { edges { node { id createdAt status deploymentStopped } } } }",
+    "query($s: String!, $e: String!) { deployments(first: 10, input: { serviceId: $s, environmentId: $e }) { edges { node { id createdAt status deploymentStopped } } } }",
     { s: serviceId, e: environmentId },
   );
-  const run = deployments.edges
-    .map((e) => e.node)
-    .filter((d) => Date.parse(d.createdAt) >= since - 5000)
-    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))[0];
+  const listed = deployments.edges.map((e) => e.node);
+  const run = ourMigrateRun(listed, since, pinned);
+  // Once pinned, only that deployment decides. If it drops off the list it was
+  // replaced, so its migrations can't be vouched for.
+  if (pinned && !run) {
+    console.log(`::error::migrate run ${pinned.slice(0, 8)} was replaced`);
+    process.exit(1);
+  }
+  pinned = run?.id;
   const state = run ? migrateRunState(run) : "running";
   console.log(
     `migrate: ${run ? `${run.id.slice(0, 8)} ${run.status}${run.deploymentStopped ? " stopped" : ""}` : "waiting"}`,

@@ -12,3 +12,13 @@ test("the Deploy workflow sets no RAILWAY_ variable but the token", () => {
   );
   assert.deepEqual([...new Set(names)], ["RAILWAY_TOKEN"]);
 });
+
+// The owner URL lives only in trimmings-migrate (ENGINEERING.md §8), so migrations
+// run there, to a clean exit, before trimmings-web is deployed.
+test("the Deploy workflow runs the migrations before deploying the web service", () => {
+  const workflow = readFileSync("../.github/workflows/deploy.yml", "utf8");
+  const migrate = workflow.indexOf("up --ci --service trimmings-migrate");
+  const wait = workflow.indexOf("node scripts/wait-for-migrate.mjs");
+  const web = workflow.indexOf("up --ci --service trimmings-web");
+  assert.ok(migrate > 0 && wait > migrate && web > wait);
+});

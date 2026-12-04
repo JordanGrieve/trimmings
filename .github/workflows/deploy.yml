@@ -2,9 +2,9 @@ name: Deploy
 
 # Deploys a branch to its Railway environment only after "Trimmings CI" passed on a push
 # to it: staging → Railway `staging`, main → Railway `production`. Never runs for pull
-# requests (so forks can't reach the secrets). Railway runs migrations before the new
-# version takes traffic (.railway/railway.ts preDeployCommand) and only switches over
-# once /healthz passes. Shopify app/extension releases stay manual (release-trimmings skill).
+# requests (so forks can't reach the secrets). The trimmings-migrate service runs the
+# migrations to a clean exit first (it alone holds the database owner URL), then
+# trimmings-web is deployed, and Railway only switches over once /healthz passes. Shopify app/extension releases stay manual (release-trimmings skill).
 on:
   workflow_run:
     workflows: ["Trimmings CI"]
@@ -69,6 +69,18 @@ jobs:
           else
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Run the migrations (trimmings-migrate)
+        if: steps.tip.outputs.current == 'true'
+        env:
+          DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
+          DEPLOY_TITLE: ${{ github.event.workflow_run.display_title }}
+        run: |
+          # Before the web deploy, so the new code never runs on an old schema. Migrations
+          # must still work with the previous version, which keeps serving meanwhile.
+          since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          npx -y @railway/cli@5.71.0 up --ci --service trimmings-migrate --environment "$TARGET_ENV" \
+            --message "migrate ${DEPLOY_SHA:0:7} ${DEPLOY_TITLE:0:70}"
+          SINCE="$since" node scripts/wait-for-migrate.mjs
       - name: Upload and build on Railway
         if: steps.tip.outputs.current == 'true'
         env:

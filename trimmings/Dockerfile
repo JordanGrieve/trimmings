@@ -14,7 +14,8 @@ COPY --from=build /app ./
 EXPOSE 3000
 # Node runs as PID 1 directly (not via npm/sh) so SIGTERM reaches it on deploys and the
 # job queue can stop gracefully. Migrations run before each deploy as the database owner
-# (`npm run migrate` in .railway/railway.ts preDeployCommand; locally: `npm run setup`).
+# (`npm run migrate`, the trimmings-migrate service in .railway/railway.ts, which the
+# Deploy workflow runs first; locally: `npm run setup`).
 # The app connects as app_rw, its job queue as trimmings_jobs.
 # --import loads Sentry before the app, so startup crashes are reported (instrument.server.mjs).
 # server.mjs is the HTTP server; its access log never prints query strings.

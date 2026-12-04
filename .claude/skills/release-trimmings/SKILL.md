@@ -56,7 +56,7 @@ Two separate things get released. Work out which changed:
 ## 3. Infrastructure config (`.railway/railway.ts`)
 
 The Deploy workflow ships code, not Railway settings. If a release changes
-`.railway/railway.ts` (e.g. `preDeployCommand`, health check, replicas), apply it to
+`.railway/railway.ts` (e.g. a service's start command, health check, replicas), apply it to
 each environment **after** that code is live there:
 
 ```bash
@@ -66,16 +66,18 @@ railway config apply --environment staging --yes
 ```
 
 Applying triggers a redeploy of the current code with the new settings, so applying
-before the code that needs it (e.g. a new npm script in `preDeployCommand`) makes that
+before the code that needs it (e.g. a new npm script in a start command) makes that
 redeploy fail. Railway keeps the old deployment serving if it does. Variables are
 unmanaged: set them with `railway variable set KEY --stdin`, before the deploy that
 needs them.
 
 ## 3a. Migrations
 
-Railway runs `preDeployCommand` (`.railway/railway.ts`) as the database owner before
-the new version takes traffic, and the old version keeps serving for
-`overlapSeconds: 20`. So a migration must work with both old and new code: add columns
+The Deploy workflow first runs the `trimmings-migrate` service (`npm run migrate` as the
+database owner; the only service with `DATABASE_URL_UNPOOLED`) and waits for it to exit
+cleanly (`scripts/wait-for-migrate.mjs`), then deploys `trimmings-web`. The old version
+keeps serving throughout, and for `overlapSeconds: 20` after. If the migrate run fails,
+the web deploy doesn't happen: read the `trimmings-migrate` logs on Railway. So a migration must work with both old and new code: add columns
 nullable or with a default; never rename or drop in the same release as the code that
 stops using them. A migration that already ran is not rolled back: write a forward fix.
 

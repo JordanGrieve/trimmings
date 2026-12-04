@@ -1,5 +1,5 @@
 import { PrismaPg } from "@prisma/adapter-pg";
-import { Prisma, PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "./generated/prisma/client.ts";
 
 /**
  * A Prisma client for one database URL, through node-postgres (Prisma 7 has no

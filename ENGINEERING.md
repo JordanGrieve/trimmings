@@ -30,7 +30,8 @@ rest of the repo is research and business material.
 `trimmings/.nvmrc` say so), TypeScript strict, React 18, React Router 7.18 (Shopify app template), Polaris web components
 (`<s-page>`, `<s-section>`, …) + App Bridge, Prisma 7 on Postgres with row-level
 security (RLS) (the app connects through `@prisma/adapter-pg`; the CLI reads
-`trimmings/prisma.config.ts`), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
+`trimmings/prisma.config.ts`; `npx prisma generate` writes the client to the gitignored
+`app/generated/prisma`; Shopify sessions use our `app/lib/db-session-storage.ts`), pg-boss, Sentry (`@sentry/react-router`), esbuild for the storefront
 card. Production is served by `trimmings/server.mjs` (Express, as `react-router-serve`
 but with a path-only access log). Package manager: **npm** (`package-lock.json`).
 
@@ -49,7 +50,7 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
 | Formatting | `npm run format:check` (part of `npm run check`). Fix with `npx prettier --write .` |
 | Local dev | `npm run dev` (Shopify CLI, `shopify.app.dev.toml`, dev store `trimmings-test`; needs the local Postgres: `docker compose up -d --wait` (`compose.yaml`, `127.0.0.1:15432`) and its URLs from `.env.example` in `.env`, see `trimmings/README.md`) |
 | Build | `npm run build` (runs `build:storefront`, then `react-router build`) |
-| Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; runs before each Railway deploy and in `npm run dev`) |
+| Migrate | `npm run migrate` (as the owner: `prisma migrate deploy`, then pg-boss's schema and the `trimmings_jobs` grants; on Railway it is the `trimmings-migrate` service, which the Deploy workflow runs before each web deploy; locally in `npm run dev`) |
 
 **Branches and environments**
 
@@ -67,7 +68,10 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
 
 - **Railway deploys automatically** (`.github/workflows/deploy.yml`): after Trimmings
   CI passes on a push to `staging` or `main`, that exact commit is deployed to its
-  environment, migrations run first, and the job fails unless `/healthz` answers.
+  environment. The `trimmings-migrate` service runs the migrations first and must exit
+  cleanly (`scripts/wait-for-migrate.mjs`), then `trimmings-web` is deployed, and the
+  job fails unless `/healthz` answers. A new environment needs `trimmings-migrate`
+  created and given the owner URL before its first deploy (`release-trimmings` skill §3).
   Each Railway token is scoped to one Railway environment and stored as a secret of
   the matching GitHub environment (`staging`, `production`). Only a push to `staging`
   or `main` of this repo, after CI passed, can use them: never a pull request or fork.
@@ -454,7 +458,8 @@ written in the PR.
   `trimmings/db/roles.sql`, the only copy; `compose.yaml` runs it for the local database):
   - `trimmings_owner` (`DATABASE_URL_UNPOOLED`) owns everything and runs only the
     deploy-time migrations (`npm run migrate`: Prisma, then `scripts/migrate-jobs.mjs`
-    for pg-boss's schema, grants and index rebuilds). The running app never uses it.
+    for pg-boss's schema, grants and index rebuilds). On Railway only the
+    `trimmings-migrate` service has its URL; the web service never does.
   - `app_rw` (`APP_DATABASE_URL`): the app, held back by RLS.
   - `trimmings_jobs` (`JOBS_DATABASE_URL`): the pg-boss queue. DML on the `pgboss`
     schema only, no access to any app table. pg-boss starts with `migrate: false`, so a
@@ -558,10 +563,6 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
-- Railway runs the pre-deploy migrations in the web service, so the owner URL
-  (`DATABASE_URL_UNPOOLED`) is still in the web process's environment, although no
-  runtime code connects with it. Fix: run migrations from a separate service or job
-  that alone holds the owner URL.
 - Tooling:
   - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
     once nothing asks for a vulnerable version:
@@ -571,11 +572,6 @@ own PR, then delete the line here.
       GHSA-ghv9-86vm-4v8m (Windows only) into the production tree, so the oldest fix
       (2026-11-28) was taken under the §8 exception on 2026-12-03. It covers ESLint's
       copy too.
-  - Shopify's `@shopify/shopify-app-session-storage-prisma` (11.0.x) still declares
-    Prisma `^6.19` peers: `package.json` `overrides` let it accept Prisma 7, and
-    `schema.prisma` keeps the deprecated `prisma-client-js` generator, because the
-    package imports `Prisma` from `@prisma/client`. Move to the `prisma-client`
-    generator and drop the override once it supports Prisma 7.
   - Dev-only advisory under ESLint 10.14, waiting on the release-age rule (§8):
     `minimatch` moderate (fixed in 11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so
     take ESLint ≥ 10.16 from 2026-12-27).

@@ -55,8 +55,21 @@ Two separate things get released. Work out which changed:
 
 ## 3. Infrastructure config (`.railway/railway.ts`)
 
+**New environment (or one without `trimmings-migrate` yet), before its first Deploy
+run:** the Deploy workflow fails at the migrate step if the service is missing. Create
+it and give it the owner URL first:
+
+```bash
+cd trimmings
+railway config apply --environment <env> --yes   # creates trimmings-migrate
+# copy the owner URL from the database's owner role (never print it), e.g.:
+railway variable set DATABASE_URL_UNPOOLED --stdin --service trimmings-migrate --environment <env> --skip-deploys < <file or pipe holding the URL>
+```
+
+`trimmings-web` must not have `DATABASE_URL_UNPOOLED` (it never needs it).
+
 The Deploy workflow ships code, not Railway settings. If a release changes
-`.railway/railway.ts` (e.g. `preDeployCommand`, health check, replicas), apply it to
+`.railway/railway.ts` (e.g. a service's start command, health check, replicas), apply it to
 each environment **after** that code is live there:
 
 ```bash
@@ -66,16 +79,18 @@ railway config apply --environment staging --yes
 ```
 
 Applying triggers a redeploy of the current code with the new settings, so applying
-before the code that needs it (e.g. a new npm script in `preDeployCommand`) makes that
+before the code that needs it (e.g. a new npm script in a start command) makes that
 redeploy fail. Railway keeps the old deployment serving if it does. Variables are
 unmanaged: set them with `railway variable set KEY --stdin`, before the deploy that
 needs them.
 
 ## 3a. Migrations
 
-Railway runs `preDeployCommand` (`.railway/railway.ts`) as the database owner before
-the new version takes traffic, and the old version keeps serving for
-`overlapSeconds: 20`. So a migration must work with both old and new code: add columns
+The Deploy workflow first runs the `trimmings-migrate` service (`npm run migrate` as the
+database owner; the only service with `DATABASE_URL_UNPOOLED`) and waits for it to exit
+cleanly (`scripts/wait-for-migrate.mjs`), then deploys `trimmings-web`. The old version
+keeps serving throughout, and for `overlapSeconds: 20` after. If the migrate run fails,
+the web deploy doesn't happen: read the `trimmings-migrate` logs on Railway. So a migration must work with both old and new code: add columns
 nullable or with a default; never rename or drop in the same release as the code that
 stops using them. A migration that already ran is not rolled back: write a forward fix.
 
@@ -105,7 +120,10 @@ machine; if `railway` won't start, `npm i @railway/cli` in a scratch folder and 
   pipeline deploys the revert. Faster in an emergency: **Rollback** on the previous
   deployment in the Railway dashboard (then still revert on `main`, or the next deploy
   brings the bad code back).
-- **Pipeline down:** from a clean checkout of `main`,
+- **Pipeline down:** from a clean checkout of `main`, migrations first, then the web:
+  `railway up --ci --service trimmings-migrate --environment production`, wait until
+  its deployment shows as stopped with `SUCCESS` in the dashboard (logs end with
+  `job queue grants applied`), then
   `railway up --service trimmings-web --environment production --detach`.
 
 ## 6. Report

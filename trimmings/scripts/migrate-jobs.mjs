@@ -8,7 +8,7 @@
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "@prisma/client";
+import { PrismaClient } from "../app/generated/prisma/client.ts";
 
 const owner = process.env.DATABASE_URL_UNPOOLED;
 if (!owner)

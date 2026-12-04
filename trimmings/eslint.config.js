@@ -22,7 +22,12 @@ const scoped = (files, configs) =>
 export default [
   includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url))),
   // Generated (minified) from storefront/trimmings.js
-  { ignores: ["extensions/trimmings-cart/assets/trimmings.js"] },
+  {
+    ignores: [
+      "extensions/trimmings-cart/assets/trimmings.js",
+      "app/generated/**",
+    ],
+  },
 
   // Base config
   js.configs.recommended,

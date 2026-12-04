@@ -5,8 +5,8 @@ import {
   BillingInterval,
   shopifyApp,
 } from "@shopify/shopify-app-react-router/server";
-import { PrismaSessionStorage } from "@shopify/shopify-app-session-storage-prisma";
 import prisma from "./db.server";
+import { DbSessionStorage } from "./lib/db-session-storage";
 import { EncryptedSessionStorage } from "./lib/encrypted-session-storage";
 import { parseKeyring } from "./lib/token-crypto";
 import { PAYG, TIERS } from "./lib/pricing";
@@ -23,7 +23,7 @@ const shopify = shopifyApp({
   authPathPrefix: "/auth",
   // Tokens are encrypted before they reach the database (TOKEN_KEYS, see .env.example).
   sessionStorage: new EncryptedSessionStorage(
-    new PrismaSessionStorage(prisma),
+    new DbSessionStorage(prisma.session),
     tokenKeyring,
   ),
   distribution: AppDistribution.AppStore,

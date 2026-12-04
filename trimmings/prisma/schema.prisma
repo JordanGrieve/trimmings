@@ -3,11 +3,15 @@
 // Every tenant table is keyed by shopId and protected by Postgres row-level security
 // (see prisma/migrations/*_rls). Runtime must connect as a role that cannot bypass RLS.
 
-// prisma-client-js (deprecated in Prisma 7, not removed) rather than the new
-// prisma-client generator: Shopify's PrismaSessionStorage imports `Prisma` from
-// @prisma/client, which only resolves to a client generated into node_modules.
+// Prisma 7's client generator: TypeScript generated into app/generated/prisma
+// (gitignored; `prisma generate` runs in npm ci's postinstall, the Dockerfile and CI).
+// Imports keep their .ts suffix so Node runs the scripts in scripts/ without a build.
 generator client {
-  provider = "prisma-client-js"
+  provider            = "prisma-client"
+  output              = "../app/generated/prisma"
+  runtime             = "nodejs"
+  moduleFormat        = "esm"
+  importFileExtension = "ts"
 }
 
 // Prisma 7 takes no URLs here. Migrations connect as the owner (DATABASE_URL_UNPOOLED,

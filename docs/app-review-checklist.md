@@ -53,6 +53,9 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
       (`scripts/sr-nvda-card.mjs store store-dawn`).
 
 ## 3. Listing (you)
+Copy for every field, the pricing table, screenshot list, screencast steps and reviewer
+instructions: `docs/app-store-listing.md`.
+
 - [ ] App name ≤ 30 characters, not generic ("Trimmings" + a search phrase, e.g.
       "Trimmings: Cart Upsell").
 - [ ] Subtitle and details: what it does, no statistics, revenue claims, reviews,
@@ -62,9 +65,12 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
       paid price), paid by the store's Shopify plan ($9.99 Basic/Starter, $19.99 Grow,
       $39.99 Advanced/Plus). Say the price follows the store's Shopify plan.
 - [ ] Screenshots of the real UI (no browser frames, no duplicates), feature image.
-- [ ] **Privacy policy URL.** There is no privacy page yet: write one (we keep no
-      customer data; what we store per shop; deletion on uninstall via `shop/redact`)
-      and host it, e.g. as a public route on the app.
+- [x] **Privacy policy page** at `/privacy` (`app/routes/privacy/route.tsx`), live on
+      production once it's released: https://trimmings-web-production.up.railway.app/privacy
+- [ ] Put that URL in the listing's **Privacy policy URL** field.
+- [ ] Give the page a contact email: set `CONTACT_EMAIL` in
+      `app/routes/privacy/route.tsx` (until then it points to the listing's support
+      option). Some laws also want a postal address: add one if yours do.
 - [ ] Demo screencast in English: install, Setup, enable the embed with the deep link,
       a shopper adding a suggestion from the cart drawer, the Plans page.
 

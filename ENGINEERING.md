@@ -13,7 +13,7 @@ rest of the repo is research and business material.
 
 | Path | What |
 |---|---|
-| `trimmings/app/routes/` | React Router 7 flat routes. `app.*` = admin pages (embedded in Shopify admin), `webhooks.*` = Shopify webhooks, `auth.*`, `healthz`, `_index` (public page) |
+| `trimmings/app/routes/` | React Router 7 flat routes. `app.*` = admin pages (embedded in Shopify admin), `webhooks.*` = Shopify webhooks, `auth.*`, `healthz`, `_index` (public page), `privacy` (the privacy policy the App Store listing links to) |
 | `trimmings/app/lib/` | Framework-free logic (pricing, overage, money, stats, config validation, crypto, Sentry scrubbing). Unit-tested directly |
 | `trimmings/app/models/*.server.ts` | Admin API + database access, per shop |
 | `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh |
@@ -257,8 +257,9 @@ written in the PR.
   in order (h3 next), with a comment naming the level, as in
   `app/routes/app._index.tsx`. Never skip a level.
 - **Public pages** we own: one `<main>`, one h1, `lang="en"` (set in `app/root.tsx`).
-  `routes/_index` and `auth.login` do this (outside the admin, polaris.js renders
-  `<s-page>` as the `<main>` and its `heading` as the h1).
+  `routes/_index` and `privacy` do this in plain HTML. `auth.login` does it with
+  `<s-page>`: outside the admin, polaris.js renders it as the `<main>` and its
+  `heading` as the h1.
 - **Storefront card:** a `<section>` labelled by its own heading (`aria-labelledby`).
   The heading is h3 in drawers (under the theme's h2 title) and h2 on the cart page.
   Products are a `<ul>` of `<li>`.
@@ -424,6 +425,10 @@ written in the PR.
 - **Customer data:** we promise merchants we keep none. Don't store customer names,
   emails, addresses or IPs, and don't request new scopes or protected data without the
   user's decision. Compliance webhooks are in `webhooks.compliance.tsx`.
+- **Privacy policy:** `app/routes/privacy/route.tsx` (`/privacy`) says exactly what we
+  store, why, who processes it (Railway, Sentry) and when it is deleted. A PR that
+  changes any of those (a new column or table, scope, log field, processor or region)
+  updates that page and its date too.
 - **Logs and Sentry:** never log request bodies, headers, tokens or customer
   fields. Sentry events pass through `app/lib/sentry-scrub.ts`. Log errors with
   `reportError` (it prints only the scrubbed stack, `formatErrorForLog`), never
@@ -444,7 +449,7 @@ written in the PR.
 - **Auth:**
   - Every `app.*` loader and action calls `authenticate.admin(request)`.
   - Every `webhooks.*` route calls `authenticate.webhook(request)`.
-  - Public routes (`healthz`, `_index`) return no shop data.
+  - Public routes (`healthz`, `_index`, `privacy`) return no shop data.
 - **Database roles:** three, all NOSUPERUSER NOBYPASSRLS (SQL in
   `trimmings/db/roles.sql`, the only copy; `compose.yaml` runs it for the local database):
   - `trimmings_owner` (`DATABASE_URL_UNPOOLED`) owns everything and runs only the

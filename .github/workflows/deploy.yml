@@ -51,7 +51,7 @@ jobs:
         with:
           # Deploy exactly the commit CI checked, not whatever the branch points at now.
           ref: ${{ github.event.workflow_run.head_sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
       - name: Skip if a newer commit has landed on the branch

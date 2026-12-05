@@ -41,17 +41,15 @@ jobs:
       # here (tests/deploy-workflow.test.ts).
       TARGET_ENV: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
       APP_URL: ${{ github.event.workflow_run.head_branch == 'main' && 'https://trimmings-web-production.up.railway.app' || 'https://trimmings-web-staging.up.railway.app' }}
-      # Project token scoped to this one Railway environment.
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
     defaults:
       run:
         working-directory: trimmings
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Deploy exactly the commit CI checked, not whatever the branch points at now.
           ref: ${{ github.event.workflow_run.head_sha }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - name: Skip if a newer commit has landed on the branch
@@ -72,6 +70,10 @@ jobs:
       - name: Run the migrations (trimmings-migrate)
         if: steps.tip.outputs.current == 'true'
         env:
+          # The Railway token (a project token scoped to this one Railway environment)
+          # is given only to the three steps that call Railway, never to the
+          # third-party actions above.
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
           DEPLOY_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
@@ -84,6 +86,7 @@ jobs:
       - name: Upload and build on Railway
         if: steps.tip.outputs.current == 'true'
         env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           # Passed through env, never interpolated into the script (commit titles are text).
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
           DEPLOY_TITLE: ${{ github.event.workflow_run.display_title }}
@@ -93,6 +96,8 @@ jobs:
             --message "${DEPLOY_SHA:0:7} ${DEPLOY_TITLE:0:80}"
       - name: Wait for the new deployment to go live
         if: steps.tip.outputs.current == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: |
           since=$(cat "$RUNNER_TEMP/deploy-started")
           for i in $(seq 1 60); do

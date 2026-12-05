@@ -16,7 +16,7 @@ rest of the repo is research and business material.
 | `trimmings/app/routes/` | React Router 7 flat routes. `app.*` = admin pages (embedded in Shopify admin), `webhooks.*` = Shopify webhooks, `auth.*`, `healthz`, `_index` (public page), `privacy` (the privacy policy the App Store listing links to) |
 | `trimmings/app/lib/` | Framework-free logic (pricing, overage, money, stats, config validation, crypto, Sentry scrubbing). Unit-tested directly |
 | `trimmings/app/models/*.server.ts` | Admin API + database access, per shop |
-| `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh |
+| `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh, daily retention sweep |
 | `trimmings/app/components/` | Admin React components (`CardPreview`, `SalesChart`) |
 | `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`) |
 | `trimmings/extensions/trimmings-cart/` | Theme app extension: Liquid blocks + **generated** `assets/` (never edit by hand) |
@@ -428,7 +428,18 @@ written in the PR.
   deploying; never remove the old key until the log shows `0 unreadable`.
 - **Customer data:** we promise merchants we keep none. Don't store customer names,
   emails, addresses or IPs, and don't request new scopes or protected data without the
-  user's decision. Compliance webhooks are in `webhooks.compliance.tsx`.
+  user's decision. We do keep card sales by order ID (Shopify counts order data as
+  protected customer data, Level 1), so:
+  - Compliance webhooks (`webhooks.compliance.tsx`): `customers/redact` deletes the
+    named orders' card sales and inbox rows. `customers/data_request` is reported to
+    Sentry and stays open (`gdpr_requests.completed_at` empty) when we hold card sales
+    for the named orders: a person sends them to the store owner within 30 days.
+    `shop/redact` deletes the shop only if it is still uninstalled.
+  - Retention (the daily `retention` job): webhook inbox rows after 30 days, and every
+    trace of a shop uninstalled over 30 days ago whose `shop/redact` never came.
+    pg-boss deletes finished jobs after 7 days and unstarted ones after 14.
+  - Failed jobs throw only the scrubbed error (`scrubbedError`), since pg-boss stores
+    it.
 - **Privacy policy:** `app/routes/privacy/route.tsx` (`/privacy`) says exactly what we
   store, why, who processes it (Railway, Sentry) and when it is deleted. A PR that
   changes any of those (a new column or table, scope, log field, processor or region)
@@ -571,6 +582,17 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
+- Data protection (security audit, 2026-12-05):
+  - The `Session` table still has the unused staff columns of online sessions. They
+    left `schema.prisma` on 2026-12-05; drop them with a migration in the next
+    release, once no running version selects them.
+  - Local development (`shopify.app.dev.toml`) uses the production app's client ID,
+    so `npm run dev` runs with the production API secret, which is also the webhook
+    HMAC key. Fix: a separate "Trimmings Dev" app in the Dev Dashboard (like
+    Staging), then point the dev config at it.
+  - Encryption at rest of the Railway database volume and its backups is not
+    confirmed in writing (Railway's docs don't say). Only Shopify tokens are
+    encrypted by our code.
 - Tooling:
   - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
     once nothing asks for a vulnerable version:

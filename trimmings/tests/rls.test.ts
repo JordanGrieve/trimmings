@@ -135,6 +135,28 @@ test("resolve_shop and active_shops work without a shop context", async () => {
   assert.equal(all.rows.length, 2);
 });
 
+test("uninstalled_shops lists only shops uninstalled longer ago than asked", async () => {
+  // As the owner (bypasses RLS): one shop uninstalled 40 days ago, one 2 days ago.
+  await db.exec("begin");
+  try {
+    await db.query(
+      `insert into shops (shop_id, domain, currency, offer_id, status, uninstalled_at)
+       values (3003, 'old.myshopify.com', 'GBP', 'x', 'uninstalled', now() - interval '40 days'),
+              (4004, 'new.myshopify.com', 'GBP', 'x', 'uninstalled', now() - interval '2 days')`,
+    );
+    await db.exec("set local role app_rw");
+    const r = await db.query<{ shop_id: bigint; domain: string }>(
+      "select * from uninstalled_shops(30)",
+    );
+    assert.deepEqual(
+      r.rows.map((x) => [BigInt(x.shop_id), x.domain]),
+      [[3003n, "old.myshopify.com"]],
+    );
+  } finally {
+    await db.exec("rollback");
+  }
+});
+
 test("the app can append to the billing ledger but never edit or delete it", async () => {
   const insert = () =>
     db.query(
@@ -225,6 +247,12 @@ test("the jobs role cannot read or write any app table, or call the shop lookups
   );
   await assert.rejects(
     asRole("trimmings_jobs", () => db.query("select * from active_shops()")),
+    /permission denied/,
+  );
+  await assert.rejects(
+    asRole("trimmings_jobs", () =>
+      db.query("select * from uninstalled_shops(30)"),
+    ),
     /permission denied/,
   );
   await assert.rejects(

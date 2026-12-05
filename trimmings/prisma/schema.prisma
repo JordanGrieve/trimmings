@@ -33,14 +33,10 @@ model Session {
   scope               String?
   expires             DateTime?
   accessToken         String
-  userId              BigInt?
-  firstName           String?
-  lastName            String?
-  email               String?
-  accountOwner        Boolean   @default(false)
-  locale              String?
-  collaborator        Boolean?  @default(false)
-  emailVerified       Boolean?  @default(false)
+  // The table still has the staff columns of online sessions (userId, firstName,
+  // lastName, email, accountOwner, locale, collaborator, emailVerified). The app is
+  // offline-only and never writes them; they are dropped in the next release, once no
+  // running version selects them (ENGINEERING.md §12).
   refreshToken        String?
   refreshTokenExpires DateTime?
 }

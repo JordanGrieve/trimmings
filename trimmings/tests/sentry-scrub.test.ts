@@ -7,6 +7,7 @@ import {
   scrubEvent,
   scrubText,
   stripQuery,
+  scrubbedError,
 } from "../app/lib/sentry-scrub.ts";
 
 const JWT =
@@ -130,4 +131,30 @@ test("scrubBreadcrumb scrubs console messages", () => {
     scrubBreadcrumb({ category: "console", message: `saw ${JWT}` })!.message,
     "saw [Filtered]",
   );
+});
+
+test("scrubbedError hands pg-boss only the scrubbed message and stack", () => {
+  // Regression: failed jobs stored the whole error in pgboss.job.output for up to
+  // two weeks, and Shopify's errors carry the response body and headers.
+  const err = Object.assign(
+    new Error("Admin API failed for shpat_0123456789abcdef0123"),
+    {
+      body: { errors: "response body marker" },
+      response: {
+        headers: { "x-shopify-access-token": "shpat_x0123456789abcdef" },
+      },
+    },
+  );
+  const out = scrubbedError(err);
+  assert.equal(out.message, "Admin API failed for [Filtered]");
+  assert.deepEqual(Object.keys(out), ["name"]); // no body, response or headers
+  assert.doesNotMatch(
+    JSON.stringify({ message: out.message, stack: out.stack }),
+    /shpat_|response body marker|x-shopify-access-token/,
+  );
+  assert.match(
+    out.stack ?? "",
+    /^Error: Admin API failed for \[Filtered\]\n\s+at /,
+  );
+  assert.equal(scrubbedError("plain text").message, "plain text");
 });

@@ -40,6 +40,20 @@ export function formatErrorForLog(err: unknown): string {
   return scrubText(String(err));
 }
 
+/**
+ * A plain Error carrying only the scrubbed message and stack, for code that stores
+ * errors: pg-boss keeps a failed job's error in its `output`, and Shopify's errors
+ * carry the response body and headers as their own properties.
+ */
+export function scrubbedError(err: unknown): Error {
+  const out = new Error(
+    scrubText(err instanceof Error ? err.message : String(err)),
+  );
+  if (err instanceof Error) out.name = err.name;
+  out.stack = formatErrorForLog(err);
+  return out;
+}
+
 /** Drops the query string and fragment: Shopify puts id_token, hmac and session there. */
 export function stripQuery(url: string): string;
 export function stripQuery(url: string | undefined): string | undefined;

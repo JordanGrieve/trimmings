@@ -9,3 +9,5 @@ node_modules
 .shopify
 .neon
 .react-router
+# Decrypts any shop's token with the production keys: a laptop tool, never shipped.
+scripts/admin.mjs

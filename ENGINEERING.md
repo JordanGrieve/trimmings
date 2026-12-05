@@ -16,7 +16,7 @@ rest of the repo is research and business material.
 | `trimmings/app/routes/` | React Router 7 flat routes. `app.*` = admin pages (embedded in Shopify admin), `webhooks.*` = Shopify webhooks, `auth.*`, `healthz`, `_index` (public page), `privacy` (the privacy policy the App Store listing links to) |
 | `trimmings/app/lib/` | Framework-free logic (pricing, overage, money, stats, config validation, crypto, Sentry scrubbing). Unit-tested directly |
 | `trimmings/app/models/*.server.ts` | Admin API + database access, per shop |
-| `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh |
+| `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh, daily retention sweep |
 | `trimmings/app/components/` | Admin React components (`CardPreview`, `SalesChart`) |
 | `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`) |
 | `trimmings/extensions/trimmings-cart/` | Theme app extension: Liquid blocks + **generated** `assets/` (never edit by hand) |
@@ -428,7 +428,44 @@ written in the PR.
   deploying; never remove the old key until the log shows `0 unreadable`.
 - **Customer data:** we promise merchants we keep none. Don't store customer names,
   emails, addresses or IPs, and don't request new scopes or protected data without the
-  user's decision. Compliance webhooks are in `webhooks.compliance.tsx`.
+  user's decision. We do keep card sales by order ID (Shopify counts order data as
+  protected customer data, Level 1), so:
+  - Compliance webhooks (`webhooks.compliance.tsx`, decisions in
+    `app/lib/compliance.ts`):
+    - `customers/redact` deletes the named orders' card sales and inbox rows.
+    - `customers/data_request`: when we hold card sales for the named orders, their
+      IDs go on the request (`gdpr_requests.order_ids`), a Sentry issue opens (one per
+      request), and the request stays open until answered (below).
+    - `shop/redact` deletes the shop in one transaction, and only while it is still
+      uninstalled. If our record says installed, it asks Shopify: a refused token
+      means the app is gone (delete); an accepted one means a reinstall (keep, and a
+      Sentry issue); no answer means 500, so Shopify retries.
+  - **Answering a data request** (Shopify's deadline: 30 days). In Railway, open
+    `trimmings-db` → Data, which queries the database in the browser, never from a
+    laptop:
+    1. Find the open ones:
+       `select webhook_id, shop_id, order_ids from gdpr_requests where completed_at is null and topic = 'CUSTOMERS_DATA_REQUEST'`.
+    2. Get the store's address and the card sales:
+       `select domain from shops where shop_id = …`, then
+       `select order_name, currency, gross_minor, refunded_minor, lines from upsell_orders where shop_id = … and order_id = any('{…}')`.
+    3. Email them to the store owner (Shopify admin → the store's contact email).
+    4. Close it:
+       `update gdpr_requests set completed_at = now(), order_ids = '{}' where webhook_id = '…'`.
+       Then resolve the Sentry issue.
+  - **An undecided or refused `shop/redact`** (Sentry: "shop redact undecided" or
+    "refused") leaves its `gdpr_requests` row open
+    (`… where completed_at is null and topic = 'SHOP_REDACT'`). Check in the Dev
+    Dashboard whether the store still has the app. If not, mark it uninstalled
+    (`update shops set status = 'uninstalled', uninstalled_at = now() - interval '28 days' where shop_id = …`)
+    and the next retention run deletes it. Then close the row as above.
+  - Retention (the daily `retention` job, rules in `app/lib/retention.ts`):
+    - every shop's webhook inbox rows go after 30 days;
+    - every trace of a shop uninstalled over 28 days ago whose `shop/redact` never
+      came is deleted, so a late or retried run still lands within Shopify's 30 days;
+    - one shop failing is reported and the rest go on;
+    - pg-boss deletes finished jobs after 7 days and unstarted ones after 14.
+  - Failed jobs throw only the scrubbed error (`scrubbedError`), since pg-boss stores
+    it.
 - **Privacy policy:** `app/routes/privacy/route.tsx` (`/privacy`) says exactly what we
   store, why, who processes it (Railway, Sentry) and when it is deleted. A PR that
   changes any of those (a new column or table, scope, log field, processor or region)
@@ -571,6 +608,28 @@ The same list is in `.github/pull_request_template.md`.
 Existing code that breaks this standard. Don't use it as a pattern. Fix it in its
 own PR, then delete the line here.
 
+- Data protection (security audit, 2026-12-05):
+  - The `Session` table still has the unused staff columns of online sessions. They
+    left `schema.prisma` on 2026-12-05; drop them with a migration in the next
+    release, once no running version selects them.
+  - Local development (`shopify.app.dev.toml`) uses the production app's client ID,
+    so `npm run dev` runs with the production API secret, which is also the webhook
+    HMAC key. Fix: a separate "Trimmings Dev" app in the Dev Dashboard (like
+    Staging), then point the dev config at it.
+  - Encryption at rest of the Railway database volume and its backups is not
+    confirmed in writing (Railway's docs don't say). Only Shopify tokens are
+    encrypted by our code.
+  - Unverified (re-review, 2026-12-05): `authenticate.webhook` refreshes an expired
+    offline token before our handler runs, and answers 500 if the refresh fails. If
+    Shopify refuses refreshes once the app is uninstalled, `app/uninstalled` and
+    `shop/redact` would fail whenever the stored token is over an hour old, and the
+    shop would only be cleaned up by hand (§8). Test: uninstall from
+    `trimmings-test` with a token over an hour old and read the webhook's status in
+    the Railway log. If it is a 500, verify the HMAC ourselves in those two routes.
+  - When the order webhooks are turned on: an `orders/paid` or `orders/cancelled`
+    for an order already redacted by `customers/redact` re-syncs it, which re-creates
+    its card-sale row. Check what Shopify still sends for a redacted order's customer
+    and skip it before enabling them.
 - Tooling:
   - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
     once nothing asks for a vulnerable version:

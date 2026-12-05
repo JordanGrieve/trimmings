@@ -6,9 +6,9 @@ import styles from "./styles.module.css";
 // stores, which scopes it asks for, where it is hosted or who processes its data,
 // update this page and its date in the same PR. Checked against prisma/schema.prisma,
 // the webhooks, storefront/trimmings.js, app/lib/sentry-scrub.ts and
-// app/lib/request-log.ts on 4 Dec 2026.
+// app/lib/request-log.ts and the retention job (app/jobs/queue.server.ts) on 5 Dec 2026.
 
-const UPDATED = "4 December 2026";
+const UPDATED = "5 December 2026";
 
 // Set to the public privacy/support address once it exists (docs/app-review-checklist.md).
 const CONTACT_EMAIL: string | null = null;
@@ -43,13 +43,16 @@ export default function Privacy() {
           <h2>In short</h2>
           <ul>
             <li>
-              We don&apos;t store personal information about your customers: no
-              names, email addresses, postal addresses, phone numbers, IP
-              addresses or customer IDs.
+              We don&apos;t store your customers&apos; names, email addresses,
+              postal addresses, phone numbers, IP addresses or customer IDs. For
+              orders that include a product added from the card, we keep the
+              order&apos;s ID and number and the card products (see below).
             </li>
             <li>
               We keep only what the app needs to work for your store, and delete
-              it when Shopify asks us to, 48 hours after you uninstall.
+              it when Shopify asks us to, 48 hours after you uninstall (always
+              within 30 days). Logs and error reports expire on their own
+              schedule, below.
             </li>
             <li>
               We don&apos;t sell or share your data, and we don&apos;t use it
@@ -153,13 +156,14 @@ export default function Privacy() {
           </ul>
           <p>
             When Shopify passes on a customer&apos;s request to delete their
-            data, we delete the card sales we keep for the orders it names.
-            Records of pay-as-you-go charges keep those order IDs and amounts as
-            our record of what we charged, until your store&apos;s data is
-            deleted. When Shopify passes on a customer&apos;s request for their
-            data, we hold nothing about the customer; for the orders it names we
-            hold only the card products and amounts, which you can see on the
-            app&apos;s Home page, and we send you a copy if you ask.
+            data, we delete the card sales and order notification records we
+            keep for the orders it names. Records of pay-as-you-go charges keep
+            those order IDs and amounts as our record of what we charged, until
+            your store&apos;s data is deleted. When Shopify passes on a
+            customer&apos;s request for their data, we hold nothing about the
+            customer themselves. If we hold card sales for the orders it names
+            (the card products and amounts), we send them to you within 30 days
+            so you can include them in your reply.
           </p>
         </section>
 
@@ -184,12 +188,20 @@ export default function Privacy() {
             </li>
             <li>
               Our background jobs (order counting, product list updates) keep
-              your store&apos;s address and the order IDs they work on.
+              your store&apos;s address and the order IDs they work on. If a job
+              fails, its record keeps the error message, with access tokens
+              removed.
+            </li>
+            <li>
+              When Shopify tells us about an order, we record the order&apos;s
+              ID and when the notification arrived, so it isn&apos;t counted
+              twice.
             </li>
           </ul>
           <p>
-            These are deleted automatically: job records within 3 weeks, logs
-            and error reports within 90 days.
+            These are deleted automatically: job records within 3 weeks, order
+            notification records after 30 days, logs and error reports within 90
+            days.
           </p>
         </section>
 
@@ -238,9 +250,10 @@ export default function Privacy() {
               We keep the rest (settings history, card sales, billing records
               and records of Shopify&apos;s notifications) for 48 hours in case
               you reinstall. When Shopify sends its deletion request 48 hours
-              after uninstall, we delete all of it. We keep only a record that
-              the request was received and done: your store&apos;s ID number and
-              the dates.
+              after uninstall, we delete all of it; if that request never
+              arrives, we delete it within 30 days of your uninstall. We keep
+              only a record that the request was received and done: your
+              store&apos;s ID number and the dates.
             </li>
             <li>
               Logs, error reports and job records that mention your store expire

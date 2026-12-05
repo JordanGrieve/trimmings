@@ -477,15 +477,23 @@ written in the PR.
   `npm outdated` + `npm audit` at least monthly. Fix high-severity issues in
   production dependencies promptly, in their own PR. Keep all `react-router` /
   `@react-router/*` packages on the same exact version.
-  - **Release age:** never adopt a brand-new release. Take the newest version
-    published 1–3 months ago (`npm view <pkg> time --json`); if none is newer than
-    ours, leave the package alone. That includes transitive packages a change pulls
-    in: `npm install --before=<date one month ago>` resolves them inside the rule.
-    The one exception is a high/critical advisory in a production dependency whose
-    only fixes are under a month old: take the oldest fixed version and say so in
-    the PR.
+  - **Release age:** never adopt a brand-new release. We stay about six weeks behind,
+    so only stable releases reach merchants:
+    - Take the newest version published **6 weeks to 3 months** ago
+      (`npm view <pkg> time --json`). If none is newer than ours, leave the package
+      alone.
+    - That includes the transitive packages a change pulls in:
+      `npm install --before=<date 6 weeks ago>` resolves them inside the rule.
+    - Check the whole tree, not just `package.json`: `node scripts/dependency-age.mjs`
+      (from `trimmings/`) lists every locked package under 6 weeks old, and the
+      direct dependencies with an eligible newer version.
+    - Exceptions, each named in the PR and in §12:
+      - A high or critical advisory in a production dependency whose only fixes
+        are newer than that: take the oldest fixed version.
+      - Never go back below a version that fixes a known advisory, or below a
+        version whose database schema is already installed (pg-boss).
   - **Dependabot** (`.github/dependabot.yml`) opens monthly version-update PRs into
-    `staging` with a 30-day cooldown, minor and patch grouped, react-router and
+    `staging` with a 45-day cooldown, minor and patch grouped, react-router and
     prisma packages each moving together. It skips majors of react-router (8 needs
     React 19, which Shopify's React Router package doesn't support yet) and
     `@types/node` (it follows the Node 22 runtime, by hand). Dependabot alerts and security updates
@@ -579,8 +587,24 @@ own PR, then delete the line here.
     - In the production tree through `@react-router/fs-routes` 7.18.5, which pins
       `minimatch` ^9. It only matches our own route file names at build time, never
       request input. Wait for a React Router release that moves to 11.x.
-    - Dev-only under ESLint 10.14, waiting on the release-age rule (§8): ESLint 10.16
-      moves to `^11`, so take ESLint ≥ 10.16 from 2026-12-27.
+    - Dev-only under ESLint 10.13, waiting on the release-age rule (§8): ESLint 10.16
+      (2026-11-27) moves to `^11`, so take it from 2027-01-08.
+  - `glob` moderate advisories (GHSA-3g3m-2fjr-6pw4, GHSA-qxr8-q827-836c,
+    GHSA-c6wh-w8c3-cv3g; fixed in 14.0.6): `@sentry/react-router` 11.9.0 brings
+    `glob` 13.0.6 for its Vite build plugins, which we don't use (`vite.config.ts`).
+    Take the first Sentry release whose plugins use `glob` ≥ 14.0.6 once it is 6
+    weeks old.
+  - Packages younger than 6 weeks, kept on purpose (§8 exceptions), as of 2026-12-05:
+    - `react-router` and `@react-router/*` 7.18.5 (2026-10-27): fixed an
+      unauthenticated denial of service. Inside the rule from 2026-12-08.
+    - `pg-boss` 12.39.0 (2026-11-21) and the versions it requires
+      (`rrule-temporal` 2.3.0, `cron-parser` 5.10.6, `serialize-error` 13.1.0): its
+      schema version 47 is already installed in staging and production, and an older
+      pg-boss refuses a newer schema. Inside the rule from 2027-01-02.
+    - `cross-spawn` 7.1.1 (above).
+    - `ws` 8.23.0 (2026-11-12), dev-only through the GraphQL codegen tools: fixes the
+      high GHSA-37g9-w4hg-h9qr and was already installed. Inside the rule from
+      2026-12-24.
   - `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` don't
     support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
     (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop

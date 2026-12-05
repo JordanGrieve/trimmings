@@ -568,13 +568,19 @@ own PR, then delete the line here.
     once nothing asks for a vulnerable version:
     - `effect` 3.22.4: `@prisma/config` 7.10.1 still pins 3.20.0 (GHSA-7589-6fvf-x4pw,
       high, fixed in 3.22.1).
-    - `cross-spawn` 7.1.0: `@prisma/dev` → `foreground-child` brought the critical
+    - `cross-spawn` 7.1.1: `@prisma/dev` → `foreground-child` brought the critical
       GHSA-ghv9-86vm-4v8m (Windows only) into the production tree, so the oldest fix
-      (2026-11-28) was taken under the §8 exception on 2026-12-03. It covers ESLint's
-      copy too.
-  - Dev-only advisory under ESLint 10.14, waiting on the release-age rule (§8):
-    `minimatch` moderate (fixed in 11.0.8, 2026-11-11; ESLint 10.16 moves to `^11`, so
-    take ESLint ≥ 10.16 from 2026-12-27).
+      (7.1.0, 2026-11-28) was taken under the §8 exception on 2026-12-03. 7.1.0 then
+      turned out to have its own high Windows-only command injection
+      (GHSA-w3gc-668g-rf8f, published 2026-12-04), so the oldest fix for that, 7.1.1
+      (2026-11-28), was taken the same way on 2026-12-05. It covers ESLint's copy too.
+  - `minimatch` moderate advisories (GHSA-g3hv-75wg-m249, GHSA-c859-jr93-m5j4; fixed
+    only in 11.x):
+    - In the production tree through `@react-router/fs-routes` 7.18.5, which pins
+      `minimatch` ^9. It only matches our own route file names at build time, never
+      request input. Wait for a React Router release that moves to 11.x.
+    - Dev-only under ESLint 10.14, waiting on the release-age rule (§8): ESLint 10.16
+      moves to `^11`, so take ESLint ≥ 10.16 from 2026-12-27.
   - `eslint-plugin-react`, `eslint-plugin-jsx-a11y` and `eslint-plugin-import` don't
     support ESLint 10 yet: `eslint.config.js` wraps them in `fixupConfigRules`
     (`@eslint/compat`), and `package.json` `overrides` let them accept ESLint 10. Drop

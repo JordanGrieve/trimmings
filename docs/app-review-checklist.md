@@ -31,7 +31,9 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
       warning). Shopify checks every Admin API call made with the app's tokens (our
       server and jobs; not webhooks). Calls from unlisted IPs get a 403. Railway's Hobby
       plan has no fixed outgoing IPs, and Railway says no ASN list reliably covers it.
-      **A cost decision**, checked 5 Dec 2026:
+      **A cost decision**, checked 5 Dec 2026 ([Railway pricing](https://docs.railway.com/pricing/plans),
+      [static outbound IPs](https://docs.railway.com/networking/static-outbound-ips),
+      [Shopify's changelog](https://shopify.dev/changelog/posts/ip-allowlists-are-now-required-for-public-apps)):
       - **Railway Pro (recommended): $20 a month per workspace**, including $20 of usage
         (seats unlimited). Today's usage, about $12–14 for both environments, fits
         inside it, so roughly **$15 a month more than Hobby**. Static Outbound IPs come

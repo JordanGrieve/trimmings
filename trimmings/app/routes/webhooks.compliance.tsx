@@ -48,14 +48,17 @@ export const action = async ({ request }: ActionFunctionArgs) => {
             select: { orderId: true },
           });
           const ids = rows.map((r) => r.orderId);
-          if (ids.length)
-            await tx.gdprRequest.update({
-              where: { webhookId },
-              data: { orderIds: ids },
-            });
-          return ids;
+          if (!ids.length) return ids;
+          // Only while the request is open: a repeat delivery after a person closed
+          // it must not reopen it.
+          const { count } = await tx.gdprRequest.updateMany({
+            where: { webhookId, completedAt: null },
+            data: { orderIds: ids },
+          });
+          return count ? ids : null;
         })
       : [];
+    if (held === null) return new Response(); // already answered and closed
     if (held.length) {
       open = true;
       reportError(
@@ -80,6 +83,26 @@ export const action = async ({ request }: ActionFunctionArgs) => {
         await tx.webhookInbox.deleteMany({
           where: { shopId, resourceId: { in: orderIds } },
         });
+        // An open data request can no longer be answered for these orders: take
+        // them off it, and close it if none are left.
+        const openRequests = await tx.gdprRequest.findMany({
+          where: {
+            shopId,
+            completedAt: null,
+            orderIds: { hasSome: orderIds },
+          },
+          select: { webhookId: true, orderIds: true },
+        });
+        for (const r of openRequests) {
+          const left = r.orderIds.filter((id) => !orderIds.includes(id));
+          await tx.gdprRequest.update({
+            where: { webhookId: r.webhookId },
+            data: {
+              orderIds: left,
+              ...(left.length ? {} : { completedAt: new Date() }),
+            },
+          });
+        }
       });
     }
   }
@@ -90,7 +113,16 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     const installed = uninstalled ? false : await stillInstalled(shop);
     const decision = shopRedactAction(found.status, installed);
     if (decision === "retry") {
-      // Shopify or the network failed while we checked: Shopify sends it again.
+      // We couldn't tell (Shopify or the network failed, or our token expired and
+      // couldn't be refreshed): Shopify sends it again. Reported, because if every
+      // retry ends here a person must settle it (ENGINEERING.md §8).
+      reportError(
+        new Error(
+          `shop/redact: couldn't tell whether the app is still installed; nothing deleted yet (gdpr_requests ${webhookId})`,
+        ),
+        "compliance webhook: shop redact undecided",
+        { shop, fingerprint: ["shop-redact-undecided", webhookId] },
+      );
       return new Response(null, { status: 500 });
     }
     const deleted =

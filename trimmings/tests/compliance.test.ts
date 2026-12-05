@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  installedFrom,
   ordersRequested,
   ordersToRedact,
   shopRedactAction,
@@ -43,4 +44,14 @@ test("shop/redact: delete only what Shopify or our record says is uninstalled", 
   assert.equal(shopRedactAction("active", true), "keep");
   // Couldn't tell (Shopify or the network failed): let Shopify send it again.
   assert.equal(shopRedactAction("active", "unknown"), "retry");
+});
+
+test("only a missing session or a 401 counts as uninstalled", () => {
+  assert.equal(installedFrom("ok"), true);
+  assert.equal(installedFrom("no-session"), false);
+  assert.equal(installedFrom(401), false);
+  // Regression: a failed token refresh arrives as a 500 and must never read as
+  // uninstalled, or a transient failure would delete a live shop.
+  for (const transient of [500, 502, 429, 403, 402, "error"] as const)
+    assert.equal(installedFrom(transient), "unknown");
 });

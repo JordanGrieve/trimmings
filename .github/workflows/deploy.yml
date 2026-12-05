@@ -70,7 +70,8 @@ jobs:
       - name: Install the Railway CLI
         if: steps.tip.outputs.current == 'true'
         # Before any step has the token: npm runs the CLI's install script and resolves
-        # its dependencies here, so none of that code ever sees RAILWAY_TOKEN.
+        # its dependencies here, in a step without RAILWAY_TOKEN. Not full isolation
+        # (the install runs on the same runner as the later steps).
         run: npm install --global --no-audit --no-fund @railway/cli@5.71.0
       - name: Run the migrations (trimmings-migrate)
         if: steps.tip.outputs.current == 'true'

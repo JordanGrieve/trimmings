@@ -44,6 +44,21 @@ export function shopRedactAction(
   return installed === true ? "keep" : "retry";
 }
 
+/**
+ * Reads the result of one Admin API call made to see whether the app is still
+ * installed: "ok", "no-session" (we hold no token), or the HTTP status Shopify
+ * answered. Only a missing session or a 401 means uninstalled. Everything else,
+ * including a failed token refresh (the library reports that as a 500 and hides the
+ * reason), is "unknown": a transient failure must never delete a live shop.
+ */
+export function installedFrom(
+  outcome: "ok" | "no-session" | "error" | number,
+): Installed {
+  if (outcome === "ok") return true;
+  if (outcome === "no-session" || outcome === 401) return false;
+  return "unknown";
+}
+
 /** Webhook inbox rows are kept this long (Shopify retries deliveries for 48 hours). */
 export const INBOX_RETENTION_DAYS = 30;
 /**

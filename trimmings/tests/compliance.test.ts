@@ -33,9 +33,14 @@ test("customers/data_request: the requested orders, parsed the same way", () => 
   assert.deepEqual(ordersToRedact({ orders_requested: [1] }), []);
 });
 
-test("shop/redact deletes only a shop that is still uninstalled", () => {
-  assert.equal(shopRedactAction("uninstalled"), "delete");
-  // Reinstalled within the 48 hours (or a forged request): keep everything.
-  assert.equal(shopRedactAction("active"), "keep");
-  assert.equal(shopRedactAction(""), "keep");
+test("shop/redact: delete only what Shopify or our record says is uninstalled", () => {
+  // Our record says uninstalled: delete, whatever Shopify says.
+  assert.equal(shopRedactAction("uninstalled", false), "delete");
+  assert.equal(shopRedactAction("uninstalled", "unknown"), "delete");
+  // app/uninstalled never arrived, but Shopify refuses our token: the app is gone.
+  assert.equal(shopRedactAction("active", false), "delete");
+  // Shopify still accepts our token: the store reinstalled, keep everything.
+  assert.equal(shopRedactAction("active", true), "keep");
+  // Couldn't tell (Shopify or the network failed): let Shopify send it again.
+  assert.equal(shopRedactAction("active", "unknown"), "retry");
 });

@@ -11,7 +11,8 @@ import {
 import { reportError } from "../lib/monitoring.server";
 import { reportable } from "../lib/best-effort";
 import { scrubbedError } from "../lib/sentry-scrub";
-import { RETENTION_DAYS } from "../lib/compliance";
+import { SHOP_RETENTION_DAYS } from "../lib/compliance";
+import { runRetention } from "../lib/retention";
 import { deleteShopData, pruneWebhookInbox } from "../models/shop-data.server";
 
 /**
@@ -121,7 +122,7 @@ async function start(): Promise<PgBoss> {
       await retention();
     } catch (err) {
       reportError(err, `job ${Q.retention}`);
-      throw scrubbedError(reportable(err));
+      throw jobFailure(err);
     }
   });
 
@@ -157,27 +158,35 @@ function eachJob<T extends ShopJob>(fn: (data: T) => Promise<unknown>) {
           shop: job.data.shop,
           tags: { queue: job.name },
         });
-        throw scrubbedError(reportable(err));
+        throw jobFailure(err);
       }
     }
   };
 }
 
-/**
- * Deletes what we no longer need (privacy policy, "How long we keep it"): webhook
- * dedupe rows after RETENTION_DAYS, and every trace of a shop uninstalled more than
- * RETENTION_DAYS ago whose shop/redact never arrived.
- */
-async function retention() {
-  const before = new Date(Date.now() - RETENTION_DAYS * 86_400_000);
-  for (const s of await activeShops())
-    await pruneWebhookInbox(s.shopId, before);
-  for (const s of await uninstalledShops(RETENTION_DAYS)) {
-    console.log(
-      `[trimmings] retention: deleting ${s.domain}, uninstalled over ${RETENTION_DAYS} days ago`,
-    );
-    await deleteShopData(s.shopId, s.domain);
-  }
+const jobFailure = (err: unknown) => scrubbedError(reportable(err));
+
+/** The daily sweep (app/lib/retention.ts) with the real database behind it. */
+function retention() {
+  return runRetention({
+    allShops: async () => [
+      ...(await activeShops()),
+      ...(await uninstalledShops(0)),
+    ],
+    uninstalledShops,
+    pruneInbox: pruneWebhookInbox,
+    // The cutoff again inside the delete: a shop reinstalled (and uninstalled again)
+    // since the list was read is left alone.
+    deleteShop: (s) =>
+      deleteShopData(s.shopId, s.domain, {
+        uninstalledBefore: new Date(
+          Date.now() - SHOP_RETENTION_DAYS * 86_400_000,
+        ),
+      }),
+    report: (err, shop) => reportError(err, `job ${Q.retention}`, { shop }),
+    log: (message) => console.log(`[trimmings] ${message}`),
+    now: () => new Date(),
+  });
 }
 
 // ── Producers ───────────────────────────────────────────────────────────────

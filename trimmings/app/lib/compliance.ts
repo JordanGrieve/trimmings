@@ -23,14 +23,32 @@ export const ordersToRedact = (payload: unknown) =>
 export const ordersRequested = (payload: unknown) =>
   orderIds(payload, "orders_requested");
 
+/** Whether the app can still reach the store: "unknown" when Shopify didn't say. */
+export type Installed = boolean | "unknown";
+
 /**
- * shop/redact comes 48 hours after an uninstall. Delete only a shop that is still
- * uninstalled: one that was reinstalled since (or a forged request, if the app secret
- * ever leaked) keeps its data, and the request is reported for a person to check.
+ * What shop/redact (sent 48 hours after an uninstall) does with a shop:
+ * - delete: our record says uninstalled, or Shopify refuses our token, so the app is
+ *   gone even if our app/uninstalled webhook never arrived;
+ * - keep: Shopify still accepts our token, so the store reinstalled (a person checks);
+ * - retry: we couldn't tell (Shopify or the network failed), so answer 500 and let
+ *   Shopify send it again.
+ * This doesn't stop a forged request from someone holding the app secret: they could
+ * forge app/uninstalled first.
  */
-export function shopRedactAction(status: string): "delete" | "keep" {
-  return status === "uninstalled" ? "delete" : "keep";
+export function shopRedactAction(
+  status: string,
+  installed: Installed,
+): "delete" | "keep" | "retry" {
+  if (status === "uninstalled" || installed === false) return "delete";
+  return installed === true ? "keep" : "retry";
 }
 
-/** How long we keep webhook dedupe rows, and data of shops whose shop/redact never came. */
-export const RETENTION_DAYS = 30;
+/** Webhook inbox rows are kept this long (Shopify retries deliveries for 48 hours). */
+export const INBOX_RETENTION_DAYS = 30;
+/**
+ * A shop whose shop/redact never came is deleted after this many days, so the daily
+ * sweep (which can run up to a day late, and retries a failed day the next day) still
+ * finishes within Shopify's 30 days of uninstall.
+ */
+export const SHOP_RETENTION_DAYS = 28;

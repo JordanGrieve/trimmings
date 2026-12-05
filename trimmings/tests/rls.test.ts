@@ -152,6 +152,17 @@ test("uninstalled_shops lists only shops uninstalled longer ago than asked", asy
       r.rows.map((x) => [BigInt(x.shop_id), x.domain]),
       [[3003n, "old.myshopify.com"]],
     );
+    // 0 lists every uninstalled shop (the inbox prune); a negative count acts as 0.
+    for (const days of [0, -5]) {
+      const all = await db.query<{ shop_id: bigint }>(
+        "select shop_id from uninstalled_shops($1)",
+        [days],
+      );
+      assert.deepEqual(
+        all.rows.map((x) => BigInt(x.shop_id)),
+        [3003n, 4004n],
+      );
+    }
   } finally {
     await db.exec("rollback");
   }

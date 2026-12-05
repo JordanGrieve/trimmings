@@ -430,14 +430,34 @@ written in the PR.
   emails, addresses or IPs, and don't request new scopes or protected data without the
   user's decision. We do keep card sales by order ID (Shopify counts order data as
   protected customer data, Level 1), so:
-  - Compliance webhooks (`webhooks.compliance.tsx`): `customers/redact` deletes the
-    named orders' card sales and inbox rows. `customers/data_request` is reported to
-    Sentry and stays open (`gdpr_requests.completed_at` empty) when we hold card sales
-    for the named orders: a person sends them to the store owner within 30 days.
-    `shop/redact` deletes the shop only if it is still uninstalled.
-  - Retention (the daily `retention` job): webhook inbox rows after 30 days, and every
-    trace of a shop uninstalled over 30 days ago whose `shop/redact` never came.
-    pg-boss deletes finished jobs after 7 days and unstarted ones after 14.
+  - Compliance webhooks (`webhooks.compliance.tsx`, decisions in
+    `app/lib/compliance.ts`):
+    - `customers/redact` deletes the named orders' card sales and inbox rows.
+    - `customers/data_request`: when we hold card sales for the named orders, their
+      IDs go on the request (`gdpr_requests.order_ids`), a Sentry issue opens (one per
+      request), and the request stays open until answered (below).
+    - `shop/redact` deletes the shop in one transaction, and only while it is still
+      uninstalled. If our record says installed, it asks Shopify: a refused token
+      means the app is gone (delete); an accepted one means a reinstall (keep, and a
+      Sentry issue); no answer means 500, so Shopify retries.
+  - **Answering a data request** (Shopify's deadline: 30 days). In Railway, open
+    `trimmings-db` → Data, which queries the database in the browser, never from a
+    laptop:
+    1. Find the open ones:
+       `select webhook_id, shop_id, order_ids from gdpr_requests where completed_at is null and topic = 'CUSTOMERS_DATA_REQUEST'`.
+    2. Get the store's address and the card sales:
+       `select domain from shops where shop_id = …`, then
+       `select order_name, currency, gross_minor, refunded_minor, lines from upsell_orders where shop_id = … and order_id = any('{…}')`.
+    3. Email them to the store owner (Shopify admin → the store's contact email).
+    4. Close it:
+       `update gdpr_requests set completed_at = now(), order_ids = '{}' where webhook_id = '…'`.
+       Then resolve the Sentry issue.
+  - Retention (the daily `retention` job, rules in `app/lib/retention.ts`):
+    - every shop's webhook inbox rows go after 30 days;
+    - every trace of a shop uninstalled over 28 days ago whose `shop/redact` never
+      came is deleted, so a late or retried run still lands within Shopify's 30 days;
+    - one shop failing is reported and the rest go on;
+    - pg-boss deletes finished jobs after 7 days and unstarted ones after 14.
   - Failed jobs throw only the scrubbed error (`scrubbedError`), since pg-boss stores
     it.
 - **Privacy policy:** `app/routes/privacy/route.tsx` (`/privacy`) says exactly what we
@@ -593,6 +613,10 @@ own PR, then delete the line here.
   - Encryption at rest of the Railway database volume and its backups is not
     confirmed in writing (Railway's docs don't say). Only Shopify tokens are
     encrypted by our code.
+  - When the order webhooks are turned on: an `orders/paid` or `orders/cancelled`
+    for an order already redacted by `customers/redact` re-syncs it, which re-creates
+    its card-sale row. Check what Shopify still sends for a redacted order's customer
+    and skip it before enabling them.
 - Tooling:
   - `package.json` `overrides` that patch advisories in Prisma 7.10's CLI. Drop each
     once nothing asks for a vulnerable version:

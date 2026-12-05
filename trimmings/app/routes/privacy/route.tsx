@@ -50,8 +50,9 @@ export default function Privacy() {
             </li>
             <li>
               We keep only what the app needs to work for your store, and delete
-              it when Shopify asks us to, 48 hours after you uninstall, or 30
-              days after you uninstall at the latest.
+              it when Shopify asks us to, 48 hours after you uninstall (always
+              within 30 days). Logs and error reports expire on their own
+              schedule, below.
             </li>
             <li>
               We don&apos;t sell or share your data, and we don&apos;t use it
@@ -250,9 +251,9 @@ export default function Privacy() {
               and records of Shopify&apos;s notifications) for 48 hours in case
               you reinstall. When Shopify sends its deletion request 48 hours
               after uninstall, we delete all of it; if that request never
-              arrives, we delete it 30 days after you uninstalled. We keep only
-              a record that the request was received and done: your store&apos;s
-              ID number and the dates.
+              arrives, we delete it within 30 days of your uninstall. We keep
+              only a record that the request was received and done: your
+              store&apos;s ID number and the dates.
             </li>
             <li>
               Logs, error reports and job records that mention your store expire

@@ -7,17 +7,18 @@ import {
   ordersToRedact,
   shopRedactAction,
 } from "../lib/compliance";
-import { deleteShopData } from "../models/shop-data.server";
+import { deleteShopData, stillInstalled } from "../models/shop-data.server";
 
 // Mandatory privacy topics. authenticate.webhook returns 401 on a bad HMAC.
 // We store no customer (no names, emails, addresses or customer IDs), but we do keep
 // card sales by order ID, so:
-// - customers/data_request: if we hold card sales for the named orders, a person must
-//   send them to the store owner within 30 days. The request is reported to Sentry and
-//   stays open (completed_at empty) until then.
+// - customers/data_request: if we hold card sales for the named orders, their IDs are
+//   saved on the request (gdpr_requests.order_ids), it is reported to Sentry (one issue
+//   per request) and stays open until a person sends them to the store owner, within
+//   30 days (ENGINEERING.md §8, "Answering a data request").
 // - customers/redact: deletes the card sales and webhook records of the named orders.
 // - shop/redact (48 h after uninstall): deletes everything we hold for the shop, unless
-//   it has been reinstalled since.
+//   Shopify still accepts our token (the store reinstalled).
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { shop, topic, webhookId, payload } =
     await authenticate.webhook(request);
@@ -36,25 +37,33 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   });
   if (found === null) return new Response(); // nothing stored for this shop
   const { shopId } = found;
-  let completed = true;
+  let open = false;
 
   if (topic === "CUSTOMERS_DATA_REQUEST") {
-    const orderIds = ordersRequested(payload);
-    const held = orderIds.length
-      ? await withShop(shopId, (tx) =>
-          tx.upsellOrder.count({
-            where: { shopId, orderId: { in: orderIds } },
-          }),
-        )
-      : 0;
-    if (held > 0) {
-      completed = false;
+    const requested = ordersRequested(payload);
+    const held = requested.length
+      ? await withShop(shopId, async (tx) => {
+          const rows = await tx.upsellOrder.findMany({
+            where: { shopId, orderId: { in: requested } },
+            select: { orderId: true },
+          });
+          const ids = rows.map((r) => r.orderId);
+          if (ids.length)
+            await tx.gdprRequest.update({
+              where: { webhookId },
+              data: { orderIds: ids },
+            });
+          return ids;
+        })
+      : [];
+    if (held.length) {
+      open = true;
       reportError(
         new Error(
-          `customers/data_request: send the store owner the card sales of ${held} order(s) within 30 days (webhook ${webhookId})`,
+          `customers/data_request: send the store owner the card sales of ${held.length} order(s) within 30 days (gdpr_requests ${webhookId})`,
         ),
         "compliance webhook: data request to answer",
-        { shop },
+        { shop, fingerprint: ["data-request", webhookId] },
       );
     }
   }
@@ -76,21 +85,30 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   }
 
   if (topic === "SHOP_REDACT") {
-    if (shopRedactAction(found.status) === "delete") {
-      await deleteShopData(shopId, shop);
-    } else {
-      completed = false;
+    const uninstalled = found.status === "uninstalled";
+    // Our record can be wrong if app/uninstalled never arrived, so ask Shopify.
+    const installed = uninstalled ? false : await stillInstalled(shop);
+    const decision = shopRedactAction(found.status, installed);
+    if (decision === "retry") {
+      // Shopify or the network failed while we checked: Shopify sends it again.
+      return new Response(null, { status: 500 });
+    }
+    const deleted =
+      decision === "delete" &&
+      (await deleteShopData(shopId, shop, { evenIfActive: !uninstalled }));
+    if (!deleted) {
+      open = true;
       reportError(
         new Error(
-          `shop/redact for a shop that is ${found.status}: nothing deleted (webhook ${webhookId})`,
+          `shop/redact for a store that has the app installed again: nothing deleted (gdpr_requests ${webhookId})`,
         ),
         "compliance webhook: shop redact refused",
-        { shop },
+        { shop, fingerprint: ["shop-redact-refused", webhookId] },
       );
     }
   }
 
-  if (!completed) return new Response();
+  if (open) return new Response();
 
   // The request itself is handled above; this only records when (gdpr_requests rows
   // outlive the shop). If the stamp fails, report it and still answer 200: after
@@ -98,7 +116,7 @@ export const action = async ({ request }: ActionFunctionArgs) => {
   await withShop(shopId, (tx) =>
     tx.gdprRequest.update({
       where: { webhookId },
-      data: { completedAt: new Date() },
+      data: { completedAt: new Date(), orderIds: [] },
     }),
   ).catch((err) =>
     reportError(err, "compliance webhook: mark completed", { shop }),

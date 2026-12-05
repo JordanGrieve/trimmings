@@ -123,6 +123,8 @@ model GdprRequest {
   topic       String
   receivedAt  DateTime  @default(now()) @map("received_at")
   completedAt DateTime? @map("completed_at")
+  // customers/data_request still to answer: its orders that have card sales.
+  orderIds    BigInt[]  @default([]) @map("order_ids")
 
   @@map("gdpr_requests")
 }

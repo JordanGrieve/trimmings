@@ -12,7 +12,12 @@ import { reportable, triageBestEffortError } from "./best-effort.ts";
 export function reportError(
   err: unknown,
   where: string,
-  context: { shop?: string; tags?: Record<string, string> } = {},
+  context: {
+    shop?: string;
+    tags?: Record<string, string>;
+    /** One Sentry issue per value, e.g. per privacy request, so each one alerts. */
+    fingerprint?: string[];
+  } = {},
 ) {
   err = reportable(err);
   console.error(`[trimmings] ${where}: ${formatErrorForLog(err)}`);
@@ -20,6 +25,7 @@ export function reportError(
     scope.setTag("where", where);
     if (context.shop) scope.setTag("shop", context.shop);
     for (const [k, v] of Object.entries(context.tags ?? {})) scope.setTag(k, v);
+    if (context.fingerprint) scope.setFingerprint(context.fingerprint);
     if (err instanceof Error) Sentry.captureException(err);
     else Sentry.captureMessage(`${where}: ${String(err)}`, "error");
   });

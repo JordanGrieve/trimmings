@@ -41,6 +41,8 @@ export const isEncrypted = (value: string) => value.startsWith(PREFIX);
 export const needsSealing = (ring: Keyring, value: string) =>
   !isEncrypted(value) || Number(value.split(":")[1]) !== ring.current;
 
+const TAG_BYTES = 16;
+
 export function encryptToken(
   ring: Keyring,
   plaintext: string,
@@ -51,6 +53,7 @@ export function encryptToken(
     "aes-256-gcm",
     ring.keys.get(ring.current)!,
     iv,
+    { authTagLength: TAG_BYTES },
   );
   cipher.setAAD(Buffer.from(aad));
   const ct = Buffer.concat([cipher.update(plaintext, "utf8"), cipher.final()]);
@@ -74,13 +77,19 @@ export function decryptToken(
     throw new Error(
       `Token was encrypted with key ${id}, which is not in TOKEN_KEYS`,
     );
+  // Node still accepts shortened GCM tags (DEP0182), which make forgery easier: only
+  // the full 16-byte tag we write is valid.
+  const authTag = Buffer.from(tag, "base64");
+  if (authTag.length !== TAG_BYTES)
+    throw new Error("Token's authentication tag is not 16 bytes");
   const decipher = createDecipheriv(
     "aes-256-gcm",
     key,
     Buffer.from(iv, "base64"),
+    { authTagLength: TAG_BYTES },
   );
   decipher.setAAD(Buffer.from(aad));
-  decipher.setAuthTag(Buffer.from(tag, "base64"));
+  decipher.setAuthTag(authTag);
   return Buffer.concat([
     decipher.update(Buffer.from(ct, "base64")),
     decipher.final(),

@@ -37,21 +37,19 @@ jobs:
     env:
       # Not RAILWAY_ENV: the Railway CLI reads that as which Railway backend to call, and
       # "staging" sent every staging deploy to Railway's own internal API, which answered
-      # "error decoding response body" (2026-12-03). Only RAILWAY_TOKEN may start RAILWAY_
-      # here (tests/deploy-workflow.test.ts).
+      # "error decoding response body" (2026-12-03). No RAILWAY_ variable here at all: the
+      # token is set only on the steps that call Railway (tests/deploy-workflow.test.ts).
       TARGET_ENV: ${{ github.event.workflow_run.head_branch == 'main' && 'production' || 'staging' }}
       APP_URL: ${{ github.event.workflow_run.head_branch == 'main' && 'https://trimmings-web-production.up.railway.app' || 'https://trimmings-web-staging.up.railway.app' }}
-      # Project token scoped to this one Railway environment.
-      RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
     defaults:
       run:
         working-directory: trimmings
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # Deploy exactly the commit CI checked, not whatever the branch points at now.
           ref: ${{ github.event.workflow_run.head_sha }}
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
       - name: Skip if a newer commit has landed on the branch
@@ -69,34 +67,46 @@ jobs:
           else
             echo "current=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Install the Railway CLI
+        if: steps.tip.outputs.current == 'true'
+        # Before any step has the token: npm runs the CLI's install script and resolves
+        # its dependencies here, so none of that code ever sees RAILWAY_TOKEN.
+        run: npm install --global --no-audit --no-fund @railway/cli@5.71.0
       - name: Run the migrations (trimmings-migrate)
         if: steps.tip.outputs.current == 'true'
         env:
+          # The Railway token (a project token scoped to this one Railway environment)
+          # is given only to the three steps that call Railway, never to the
+          # third-party actions or installs above.
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
           DEPLOY_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           # Before the web deploy, so the new code never runs on an old schema. Migrations
           # must still work with the previous version, which keeps serving meanwhile.
           since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          npx -y @railway/cli@5.71.0 up --ci --service trimmings-migrate --environment "$TARGET_ENV" \
+          railway up --ci --service trimmings-migrate --environment "$TARGET_ENV" \
             --message "migrate ${DEPLOY_SHA:0:7} ${DEPLOY_TITLE:0:70}"
           SINCE="$since" node scripts/wait-for-migrate.mjs
       - name: Upload and build on Railway
         if: steps.tip.outputs.current == 'true'
         env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
           # Passed through env, never interpolated into the script (commit titles are text).
           DEPLOY_SHA: ${{ github.event.workflow_run.head_sha }}
           DEPLOY_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           date -u +%Y-%m-%dT%H:%M:%SZ > "$RUNNER_TEMP/deploy-started"
-          npx -y @railway/cli@5.71.0 up --ci --service trimmings-web --environment "$TARGET_ENV" \
+          railway up --ci --service trimmings-web --environment "$TARGET_ENV" \
             --message "${DEPLOY_SHA:0:7} ${DEPLOY_TITLE:0:80}"
       - name: Wait for the new deployment to go live
         if: steps.tip.outputs.current == 'true'
+        env:
+          RAILWAY_TOKEN: ${{ secrets.RAILWAY_TOKEN }}
         run: |
           since=$(cat "$RUNNER_TEMP/deploy-started")
           for i in $(seq 1 60); do
-            status=$(npx -y @railway/cli@5.71.0 deployment list --service trimmings-web --environment "$TARGET_ENV" --json \
+            status=$(railway deployment list --service trimmings-web --environment "$TARGET_ENV" --json \
               | SINCE="$since" node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const j=JSON.parse(s);const a=(Array.isArray(j)?j:(j.deployments||[])).filter(d=>Date.parse(d.createdAt)>=Date.parse(process.env.SINCE)-5000).sort((x,y)=>Date.parse(y.createdAt)-Date.parse(x.createdAt));console.log(a[0]?.status||"WAITING")})')
             echo "deployment: $status"
             case "$status" in

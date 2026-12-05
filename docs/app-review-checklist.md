@@ -19,18 +19,47 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
       addresses). Request it *before* submitting: it can't be requested while the app is
       in review. Until it's granted, Shopify refuses the Order object even on the dev
       store, so sales counts, the Free 20-order limit and best-seller ranking can't work.
+      Step by step, with our answers for the form: `docs/protected-customer-data.md`.
+      For the dev store, saving the request is enough (no review), so do it for
+      "Trimmings Staging" first.
 - [ ] Then **uncomment the order webhooks** in `trimmings/shopify.app.toml`
       (`orders/*`, `refunds/create`, marked TODO), release with
       `shopify app deploy --config shopify.app.toml`, and check order sync on
       `trimmings-test` with a test order.
 - [ ] **IP allowlist** (required for public apps since 20 Nov 2026; without one the app
-      is delisted and blocked from new installs). Railway's Hobby plan has no fixed
-      outgoing IPs and no guaranteed network (ASN), so the reliable route is Railway Pro
-      with Static Outbound IPs, then allowlist those IPs in the Dev Dashboard
-      (Settings → IP allowlist → Run test → Enforce). **A cost decision.**
+      is delisted and blocked from new installs, and from 15 Jan 2027 merchants see a
+      warning). Shopify checks every Admin API call made with the app's tokens (our
+      server and jobs; not webhooks). Calls from unlisted IPs get a 403. Railway's Hobby
+      plan has no fixed outgoing IPs, and Railway says no ASN list reliably covers it.
+      **A cost decision**, checked 5 Dec 2026:
+      - **Railway Pro (recommended): $20 a month per workspace**, including $20 of usage
+        (seats unlimited). Today's usage, about $12–14 for both environments, fits
+        inside it, so roughly **$15 a month more than Hobby**. Static Outbound IPs come
+        with Pro at no extra charge: three shared IPv4 addresses per service. No code
+        change.
+      - Alternatives on Hobby: a static-IP proxy (QuotaGuard about $19 a month,
+        20,000 requests; Fixie $5 a month, 2,500 requests). These add a code change, a
+        new processor on `/privacy` and a single point of failure. Or a small VPS proxy
+        (about $8 a month) that we run ourselves.
+      - Order of work on Pro, for each environment:
+        1. Enable Static IPs (Settings → Networking) and redeploy.
+        2. In the Dev Dashboard, open Trimmings → Settings → IP allowlist → Manage and
+           add the three IPs. Keep Railway's outbound IPv6 off.
+        3. Run test (it replays the last 30 days of traffic), then Enforce.
+        4. Repeat for "Trimmings Staging" with staging's IPs.
 - [ ] **Emergency developer contact** (email and phone) on the Partner account.
 - [ ] **API contact email** without the word "Shopify".
-- [ ] **App icon** 1200 × 1200 px, JPEG or PNG.
+- [ ] **App icon** 1200 × 1200 px, JPEG or PNG. Draft: `assets/app-icon-1200.png`
+      (source `assets/app-icon.svg`), waiting for your approval.
+- [ ] **Data protection agreement with merchants** (Level 1 requirement): review
+      `docs/terms-of-service-draft.md`, fill in its bracketed items (entity, address,
+      governing law, contact), get it checked, then publish it at `/terms`.
+- [ ] **Railway encryption at rest**: confirm that the database disk and backups are
+      encrypted. Ask Railway support, or read the SOC 2 report at trust.railway.com.
+      The protected-data form asks about it.
+- [ ] **A separate "Trimmings Dev" app** for `npm run dev`: create it in the Dev
+      Dashboard and give me its client ID. Local development uses the production
+      app's credentials today (ENGINEERING.md §12).
 
 ## 2. Already done in the code (keep it that way)
 - [x] Managed install and token exchange (`AppDistribution.AppStore`); no shop-domain

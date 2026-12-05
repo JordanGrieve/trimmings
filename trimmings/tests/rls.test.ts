@@ -364,3 +364,25 @@ test("startup's role check accepts app_rw and trimmings_jobs and refuses the res
     /can't use pg-boss's tables/,
   );
 });
+
+// We keep no staff names or emails (privacy policy): after every migration, Session
+// holds only what app/lib/db-session-storage.ts writes.
+test("Session has only the columns the session storage uses", async () => {
+  const r = await db.query<{ column_name: string }>(
+    "select column_name from information_schema.columns where table_name = 'Session' order by column_name",
+  );
+  assert.deepEqual(
+    r.rows.map((x) => x.column_name),
+    [
+      "accessToken",
+      "expires",
+      "id",
+      "isOnline",
+      "refreshToken",
+      "refreshTokenExpires",
+      "scope",
+      "shop",
+      "state",
+    ],
+  );
+});

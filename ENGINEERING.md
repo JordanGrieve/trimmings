@@ -603,9 +603,6 @@ Existing code that breaks this standard. Don't use it as a pattern. Fix it in it
 own PR, then delete the line here.
 
 - Data protection (security audit, 2026-12-05):
-  - The `Session` table still has the unused staff columns of online sessions. They
-    left `schema.prisma` on 2026-12-05; drop them with a migration in the next
-    release, once no running version selects them.
   - Local development (`shopify.app.dev.toml`) uses the production app's client ID,
     so `npm run dev` runs with the production API secret, which is also the webhook
     HMAC key. Fix: a separate "Trimmings Dev" app in the Dev Dashboard (like

@@ -362,6 +362,11 @@ written in the PR.
   described in the script's header (no repo dependencies). It needs a Windows desktop,
   so it is not in `npm run check` or CI. Put its output in the PR; it covers the NVDA
   storefront steps below.
+- **Agents on Windows, for admin changes:** `node scripts/sr-nvda-admin.mjs [staging]`
+  runs the "NVDA, admin" steps below in the real Shopify admin on `trimmings-test`.
+  It opens its own Chrome profile, and a person must sign in to Shopify there once
+  (captcha and 2FA). Delete the profile afterwards. Not yet run end to end
+  (2026-12-05); until it has been, the admin steps stay with humans.
 - **Humans, before each release** (agents list these in the PR when they can't run
   them):
   - **NVDA + Chrome/Firefox (Windows), storefront** (`sr-nvda-card.mjs` checks the

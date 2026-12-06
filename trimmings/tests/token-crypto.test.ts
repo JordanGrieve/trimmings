@@ -34,6 +34,25 @@ test("a token copied to another shop's row fails to decrypt", () => {
   assert.throws(() => decryptToken(ring, enc, "b.myshopify.com|access"));
 });
 
+test("a shortened authentication tag is refused", () => {
+  // Regression: Node accepts truncated GCM tags unless told the length (DEP0182),
+  // and a 4-byte tag is far easier to forge than the 16 bytes we write.
+  const ring = parseKeyring(`1:${k()}`);
+  const enc = encryptToken(ring, "shpat_secret", "a.myshopify.com|access");
+  const [prefix, id, iv, tag, ct] = enc.split(":");
+  assert.equal(Buffer.from(tag, "base64").length, 16);
+  const short = Buffer.from(tag, "base64").subarray(0, 4).toString("base64");
+  assert.throws(
+    () =>
+      decryptToken(
+        ring,
+        [prefix, id, iv, short, ct].join(":"),
+        "a.myshopify.com|access",
+      ),
+    /authentication tag is not 16 bytes/,
+  );
+});
+
 test("key rotation: new key encrypts, old key still decrypts", () => {
   const k1 = k();
   const old = encryptToken(parseKeyring(`1:${k1}`), "t", "s|access");

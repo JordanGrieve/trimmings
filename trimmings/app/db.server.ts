@@ -81,6 +81,15 @@ export async function activeShops(): Promise<
   return rows.map((r) => ({ shopId: r.shop_id, domain: r.domain }));
 }
 
+/** Shops uninstalled more than `days` ago (their shop/redact never came), for the retention sweep. */
+export async function uninstalledShops(
+  days: number,
+): Promise<{ shopId: bigint; domain: string }[]> {
+  const rows = await prisma.$queryRaw<{ shop_id: bigint; domain: string }[]>`
+    select shop_id, domain from uninstalled_shops(${days}::integer)`;
+  return rows.map((r) => ({ shopId: r.shop_id, domain: r.domain }));
+}
+
 export async function withShopDomain<T>(
   domain: string,
   fn: (tx: Tx, shopId: bigint) => Promise<T>,

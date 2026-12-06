@@ -1,6 +1,6 @@
 import { PgBoss, type Job } from "pg-boss";
 import { unauthenticated } from "../shopify.server";
-import { activeShops, withShop } from "../db.server";
+import { activeShops, uninstalledShops, withShop } from "../db.server";
 import { syncOrder, UPSELL_PROPERTY } from "../models/orders.server";
 import { refreshProductList } from "../models/shop.server";
 import {
@@ -9,6 +9,11 @@ import {
   syncSubscription,
 } from "../models/billing.server";
 import { reportError } from "../lib/monitoring.server";
+import { reportable } from "../lib/best-effort";
+import { scrubbedError } from "../lib/sentry-scrub";
+import { SHOP_RETENTION_DAYS } from "../lib/compliance";
+import { runRetention } from "../lib/retention";
+import { deleteShopData, pruneWebhookInbox } from "../models/shop-data.server";
 
 /**
  * Durable background jobs in Postgres (pg-boss), so work survives restarts and is
@@ -27,6 +32,7 @@ export const Q = {
   reconcile: "reconcile-orders",
   refreshAll: "refresh-all",
   reconcileAll: "reconcile-all",
+  retention: "retention",
 } as const;
 
 // Usage billing's old schedules, removed on start so they stop firing.
@@ -90,6 +96,7 @@ async function start(): Promise<PgBoss> {
   await boss.createQueue(Q.reconcile, retry);
   await boss.createQueue(Q.refreshAll);
   await boss.createQueue(Q.reconcileAll);
+  await boss.createQueue(Q.retention);
 
   if (process.env.JOBS === "off") return boss; // producer only
 
@@ -110,6 +117,14 @@ async function start(): Promise<PgBoss> {
   );
   await boss.work(Q.refreshAll, () => fanOut(Q.refreshProducts));
   await boss.work(Q.reconcileAll, () => fanOut(Q.reconcile));
+  await boss.work(Q.retention, async () => {
+    try {
+      await retention();
+    } catch (err) {
+      reportError(err, `job ${Q.retention}`);
+      throw jobFailure(err);
+    }
+  });
 
   // UTC. Jittered per shop by the fan-out so we don't hit Shopify all at once.
   await boss.schedule(Q.refreshAll, "15 3 * * *");
@@ -119,6 +134,8 @@ async function start(): Promise<PgBoss> {
     Q.reconcileAll,
     process.env.RECONCILE_CRON || "45 4 * * *",
   );
+  // Daily, before the refresh at 03:15 (privacy policy: "How long we keep it").
+  await boss.schedule(Q.retention, "30 2 * * *");
   for (const name of RETIRED_SCHEDULES) {
     await boss.unschedule(name).catch(() => undefined);
   }
@@ -128,7 +145,9 @@ async function start(): Promise<PgBoss> {
 }
 
 // Every failed attempt is reported (Sentry groups the retries into one issue), then
-// rethrown so pg-boss retries with backoff.
+// rethrown so pg-boss retries with backoff. pg-boss stores what we throw in the job's
+// `output` for up to two weeks, and Shopify's errors carry its response body and
+// headers, so it gets only the scrubbed message and stack.
 function eachJob<T extends ShopJob>(fn: (data: T) => Promise<unknown>) {
   return async (jobs: Job<T>[]) => {
     for (const job of jobs) {
@@ -139,10 +158,35 @@ function eachJob<T extends ShopJob>(fn: (data: T) => Promise<unknown>) {
           shop: job.data.shop,
           tags: { queue: job.name },
         });
-        throw err;
+        throw jobFailure(err);
       }
     }
   };
+}
+
+const jobFailure = (err: unknown) => scrubbedError(reportable(err));
+
+/** The daily sweep (app/lib/retention.ts) with the real database behind it. */
+function retention() {
+  return runRetention({
+    allShops: async () => [
+      ...(await activeShops()),
+      ...(await uninstalledShops(0)),
+    ],
+    uninstalledShops,
+    pruneInbox: pruneWebhookInbox,
+    // The cutoff again inside the delete: a shop reinstalled (and uninstalled again)
+    // since the list was read is left alone.
+    deleteShop: (s) =>
+      deleteShopData(s.shopId, s.domain, {
+        uninstalledBefore: new Date(
+          Date.now() - SHOP_RETENTION_DAYS * 86_400_000,
+        ),
+      }),
+    report: (err, shop) => reportError(err, `job ${Q.retention}`, { shop }),
+    log: (message) => console.log(`[trimmings] ${message}`),
+    now: () => new Date(),
+  });
 }
 
 // ── Producers ───────────────────────────────────────────────────────────────

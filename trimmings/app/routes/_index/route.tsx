@@ -8,7 +8,7 @@ import styles from "./styles.module.css";
 // a Shopify-owned surface and never ask for the store's address (requirement 2.3.1).
 
 export const meta = () => [
-  { title: "Trimmings · Cart upsell for Shopify" },
+  { title: "Tack · Cart upsell for Shopify" },
   {
     name: "description",
     content:
@@ -30,13 +30,13 @@ export default function App() {
   return (
     <main className={styles.index}>
       <div className={styles.content}>
-        <h1 className={styles.heading}>Trimmings</h1>
+        <h1 className={styles.heading}>Tack</h1>
         <p className={styles.text}>
           A simple upsell card inside your theme&apos;s own cart drawer and cart
           page. Pick the products, choose a style, and it matches your store.
         </p>
         <p className={styles.text}>
-          To add it to your store, install Trimmings from the Shopify App Store.
+          To add it to your store, install Tack from the Shopify App Store.
         </p>
         <ul className={styles.list}>
           <li>

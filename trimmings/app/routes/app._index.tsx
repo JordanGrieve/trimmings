@@ -64,7 +64,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
-export const meta = () => [{ title: "Home · Trimmings" }];
+export const meta = () => [{ title: "Home · Tack" }];
 
 export const action = async ({ request }: ActionFunctionArgs) => {
   const { admin, redirect: appRedirect } = await authenticate.admin(request);
@@ -462,9 +462,9 @@ export default function Home() {
       <s-section slot="aside" heading="How we count">
         <s-stack direction="block" gap="small-200">
           <s-paragraph>
-            Only products a shopper added from the Trimmings card count, never
-            the rest of their order. Orders must be paid; cancelled orders are
-            left out and refunds are taken off.
+            Only products a shopper added from the Tack card count, never the
+            rest of their order. Orders must be paid; cancelled orders are left
+            out and refunds are taken off.
           </s-paragraph>
           <s-paragraph>
             Every sale links to the real order in Shopify, so you can check any
@@ -605,8 +605,8 @@ function StoreStatus({
       return (
         <Banner tone="info" heading="We couldn't check your theme just now">
           <s-paragraph>
-            If shoppers can&apos;t see the card, make sure Trimmings is switched
-            on in your theme editor.
+            If shoppers can&apos;t see the card, make sure Tack is switched on
+            in your theme editor.
           </s-paragraph>
           <s-button slot="secondary-actions" onClick={recheck}>
             Check again
@@ -637,7 +637,7 @@ function StoreStatus({
       return (
         <Banner tone="warning" heading="Only showing on your cart page">
           <s-paragraph>
-            Turn on Trimmings in your theme so the card also shows in the cart
+            Turn on Tack in your theme so the card also shows in the cart
             drawer, where most shoppers see their cart. Click Save in the theme
             editor, then come back.
           </s-paragraph>
@@ -657,9 +657,9 @@ function StoreStatus({
     return (
       <Banner tone="critical" heading="The card isn't showing in your store">
         <s-paragraph>
-          Your upsell is on, but Trimmings is switched off in your theme, so
-          shoppers can&apos;t see it. Turn it on, click Save in the theme
-          editor, then come back.
+          Your upsell is on, but Tack is switched off in your theme, so shoppers
+          can&apos;t see it. Turn it on, click Save in the theme editor, then
+          come back.
         </s-paragraph>
         <s-button
           slot="secondary-actions"

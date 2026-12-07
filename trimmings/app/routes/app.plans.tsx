@@ -17,7 +17,6 @@ import {
   syncSubscription,
 } from "../models/billing.server";
 import {
-  ALL_PLAN_NAMES,
   FREE_ORDER_LIMIT,
   PAYG,
   TIER_KEYS,
@@ -30,7 +29,7 @@ import { requestLocale } from "../lib/money";
 
 // The pricing page: Free, or one unlimited plan priced by the store's Shopify plan.
 
-export const meta = () => [{ title: "Plan · Trimmings" }];
+export const meta = () => [{ title: "Plan · Tack" }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);
@@ -87,11 +86,10 @@ export const action = async ({ request }: ActionFunctionArgs) => {
     if (intent === "downgrade") {
       // isTest: true finds test subscriptions as well as real ones (false skips test
       // ones), so Free cancels everything syncSubscription counts, whichever way it
-      // was charged. Cancelling doesn't depend on the flag.
-      const { appSubscriptions } = await billing.check({
-        plans: ALL_PLAN_NAMES,
-        isTest: true,
-      });
+      // was charged. Cancelling doesn't depend on the flag. No plan filter: every
+      // subscription this app has is one of ours, under its name now or before the
+      // rename (app/lib/pricing.ts).
+      const { appSubscriptions } = await billing.check({ isTest: true });
       for (const sub of appSubscriptions) {
         await billing.cancel({ subscriptionId: sub.id, prorate: true });
       }

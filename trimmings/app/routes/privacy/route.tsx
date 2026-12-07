@@ -8,17 +8,17 @@ import styles from "./styles.module.css";
 // the webhooks, storefront/trimmings.js, app/lib/sentry-scrub.ts and
 // app/lib/request-log.ts and the retention job (app/jobs/queue.server.ts) on 5 Dec 2026.
 
-const UPDATED = "5 December 2026";
+const UPDATED = "7 December 2026";
 
 // Set to the public privacy/support address once it exists (docs/app-review-checklist.md).
 const CONTACT_EMAIL: string | null = null;
 
 export const meta = () => [
-  { title: "Privacy policy · Trimmings" },
+  { title: "Privacy policy · Tack" },
   {
     name: "description",
     content:
-      "What the Trimmings Shopify app stores, why, who processes it and when it is deleted.",
+      "What the Tack Shopify app stores, why, who processes it and when it is deleted.",
   },
 ];
 
@@ -32,11 +32,10 @@ export default function Privacy() {
         </header>
 
         <p>
-          Trimmings is a Shopify app made by Waypoint Group (&ldquo;we&rdquo;).
-          It adds product suggestions to a store&apos;s cart drawer and cart
-          page, and counts the sales they make. This policy explains what
-          information the app handles, why, who else processes it, and when it
-          is deleted.
+          Tack is a Shopify app made by Waypoint Group (&ldquo;we&rdquo;). It
+          adds product suggestions to a store&apos;s cart drawer and cart page,
+          and counts the sales they make. This policy explains what information
+          the app handles, why, who else processes it, and when it is deleted.
         </p>
 
         <section>
@@ -64,7 +63,7 @@ export default function Privacy() {
         <section>
           <h2>Information we get from Shopify</h2>
           <p>
-            When you install Trimmings, you allow it to read your store&apos;s
+            When you install Tack, you allow it to read your store&apos;s
             products, orders and themes. We use that access as follows.
           </p>
           <ul>
@@ -282,8 +281,8 @@ export default function Privacy() {
               </>
             ) : (
               <>
-                Contact us through the support option on the Trimmings listing
-                in the Shopify App Store.
+                Contact us through the support option on the Tack listing in the
+                Shopify App Store.
               </>
             )}{" "}
             If you are in the EU or UK, you can also complain to your data

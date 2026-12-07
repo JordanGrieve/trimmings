@@ -1,4 +1,4 @@
-# App Store listing: copy to paste (Trimmings)
+# App Store listing: copy to paste (Tack)
 
 Draft of 4 Dec 2026 for the Partner Dashboard listing form, written for the app as
 built (see `docs/app-review-checklist.md` for the rest of the submission). Character
@@ -14,7 +14,7 @@ Sources: [Best practices](https://shopify.dev/docs/apps/launch/shopify-app-store
 
 | Field | Value |
 |---|---|
-| App name (≤ 30) | Trimmings: Cart Upsell |
+| App name (≤ 30) | Tack Cart Upsell Cart Drawer (28 characters; chosen 7 Dec 2026) |
 | App card subtitle | Add product suggestions to your own cart drawer, no code |
 | Primary language | English (the only language the admin is in, 4.3.2) |
 | Sales channel requirement | **Merchant must have online store** (4.3.1: the card is a theme app extension) |
@@ -30,7 +30,7 @@ Sources: [Best practices](https://shopify.dev/docs/apps/launch/shopify-app-store
 
 ## App details (≤ 500 characters)
 
-> Trimmings adds a small block of product suggestions to your theme's own cart drawer
+> Tack adds a small block of product suggestions to your theme's own cart drawer
 > and cart page. Choose your best sellers, a collection or hand-picked products, pick a
 > row, carousel or grid, and edit the heading and button text. The card uses your
 > theme's fonts and colours, skips sold-out items and products already in the cart,
@@ -93,13 +93,13 @@ Feature image: one clean shot of the card in a drawer with the app name. App ico
 
 ## Reviewer instructions (paste into the submission form)
 
-> Trimmings adds a product suggestion card to the theme's cart drawer and cart page.
+> Tack adds a product suggestion card to the theme's cart drawer and cart page.
 >
 > 1. Install the app. You land on Home.
 > 2. Open Setup. Keep "Best sellers" (on a store with no orders yet it shows the
 >    newest products instead) or pick a few products, choose a style, then Save.
-> 3. Press "Open theme editor", turn on the Trimmings app embed and save the theme.
->    For the cart page, add the Trimmings block to the cart template.
+> 3. Press "Open theme editor", turn on the Tack app embed and save the theme.
+>    For the cart page, add the Tack block to the cart template.
 > 4. On the storefront, add any product to the cart and open the cart drawer. The card
 >    appears in the drawer. Press Add on a suggestion: it's added to the cart and the
 >    drawer stays open.

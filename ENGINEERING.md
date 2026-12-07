@@ -8,8 +8,10 @@ say so before going ahead. Where code breaks a rule here, it is either listed in
 ## 1. Project at a glance
 
 **Trimmings** is a Shopify app that adds product suggestions to a store's own cart
-drawer and cart page, and counts the upsell sales. Only `trimmings/` is code; the
-rest of the repo is research and business material.
+drawer and cart page, and counts the upsell sales. Merchants know it as **Tack**
+(listed as "Tack Cart Upsell Cart Drawer" since 2026-12-07); the code, repo and
+infrastructure keep the name Trimmings. Only `trimmings/` is code; the rest of the
+repo is research and business material.
 
 | Path | What |
 |---|---|
@@ -63,8 +65,8 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
 
   | Branch | Railway environment | URL | Shopify app (config) | Store |
   |---|---|---|---|---|
-  | `staging` | `staging` (own Postgres) | https://trimmings-web-staging.up.railway.app | "Trimmings Staging" (`shopify.app.staging.toml`) | `trimmings-test` |
-  | `main` | `production` | https://trimmings-web-production.up.railway.app | "Trimmings" (`shopify.app.toml`) | merchants |
+  | `staging` | `staging` (own Postgres) | https://trimmings-web-staging.up.railway.app | "Tack Staging" (`shopify.app.staging.toml`) | `trimmings-test` |
+  | `main` | `production` | https://trimmings-web-production.up.railway.app | "Tack Cart Upsell Cart Drawer" (`shopify.app.toml`) | merchants |
 
 - **Railway deploys automatically** (`.github/workflows/deploy.yml`): after Trimmings
   CI passes on a push to `staging` or `main`, that exact commit is deployed to its
@@ -243,7 +245,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,994 bytes).
+  (9,984 bytes).
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
@@ -611,7 +613,7 @@ own PR, then delete the line here.
 - Data protection (security audit, 2026-12-05):
   - Local development (`shopify.app.dev.toml`) uses the production app's client ID,
     so `npm run dev` runs with the production API secret, which is also the webhook
-    HMAC key. Fix: a separate "Trimmings Dev" app in the Dev Dashboard (like
+    HMAC key. Fix: a separate "Tack Dev" app in the Dev Dashboard (like
     Staging), then point the dev config at it.
   - Encryption at rest of the Railway database volume and its backups is not
     confirmed in writing (Railway's docs don't say). Only Shopify tokens are

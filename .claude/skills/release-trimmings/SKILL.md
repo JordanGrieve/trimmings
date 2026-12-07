@@ -7,8 +7,8 @@ description: Release Trimmings to staging or production (Railway deploy via the 
 
 | Branch | Railway env | URL | Shopify app config |
 |---|---|---|---|
-| `staging` | `staging` | https://trimmings-web-staging.up.railway.app | `shopify.app.staging.toml` ("Trimmings Staging", dev store only) |
-| `main` | `production` | https://trimmings-web-production.up.railway.app | `shopify.app.toml` ("Trimmings", every merchant) |
+| `staging` | `staging` | https://trimmings-web-staging.up.railway.app | `shopify.app.staging.toml` ("Tack Staging", dev store only) |
+| `main` | `production` | https://trimmings-web-production.up.railway.app | `shopify.app.toml` ("Tack Cart Upsell Cart Drawer", every merchant) |
 
 Two separate things get released. Work out which changed:
 
@@ -36,7 +36,7 @@ Two separate things get released. Work out which changed:
    be empty), then
    `cd trimmings && npm run build:storefront && npx shopify app deploy --config staging --allow-updates`.
 4. Test on staging (step 4 below, plus the change itself on `trimmings-test` with the
-   "Trimmings Staging" app).
+   "Tack Staging" app).
 
 ## 2. Production (`staging` → `main`)
 

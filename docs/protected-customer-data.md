@@ -1,4 +1,4 @@
-# Protected customer data: getting Level 1 access for Trimmings
+# Protected customer data: getting Level 1 access for Tack
 
 As of 5 Dec 2026. Sources: Shopify's [protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data)
 and [submit your app](https://shopify.dev/docs/apps/launch/app-store-review/submit-app-for-review)
@@ -35,7 +35,7 @@ So, until then:
 
 | | What | Status |
 |---|---|---|
-| 1 | Partner registration ($19, one-time) and **Public** distribution for the production app "Trimmings". Distribution can't be changed later. You don't need it to try this on the dev store | To do (you) |
+| 1 | Partner registration ($19, one-time) and **Public** distribution for the production app "Tack". Distribution can't be changed later. You don't need it to try this on the dev store | To do (you) |
 | 2 | Privacy policy live: https://trimmings-web-production.up.railway.app/privacy | Done; the contact email is still a placeholder |
 | 3 | A data protection agreement with merchants (terms of service with data processing terms) | Draft in `docs/terms-of-service-draft.md`, for your review |
 | 4 | Confirmation that Railway encrypts the database disk and its backups | To confirm with Railway: ask support, or read the SOC 2 report at trust.railway.com |
@@ -46,7 +46,7 @@ So, until then:
 Shopify moved access requests into the **Dev Dashboard**. If you don't see them
 there, use the older Partner Dashboard path below.
 
-1. Go to dev.shopify.com, choose **Apps**, open **Trimmings**, then **Settings**,
+1. Go to dev.shopify.com, choose **Apps**, open **Tack**, then **Settings**,
    then **Access requests**.
 2. Next to **Protected customer data**, click **Manage**.
 3. Tick **Customer data**, choose the reasons (below), then click **Apply reasons**.
@@ -54,10 +54,10 @@ there, use the older Partner Dashboard path below.
 4. Fill in **Data protection details** with the answers below.
 5. Click **Save**.
 
-Older path: Partner Dashboard → Apps → Trimmings → **API access requests** → Protected
+Older path: Partner Dashboard → Apps → Tack → **API access requests** → Protected
 customer data access → **Request access**.
 
-Do the same for **Trimmings Staging**. On a development store, steps 1–5 (up to and
+Do the same for **Tack Staging**. On a development store, steps 1–5 (up to and
 including Save) are enough: no review is needed, so you can test order counting on
 trimmings-test straight away.
 

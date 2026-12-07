@@ -1,4 +1,4 @@
-# Trimmings terms of service, with data processing terms (DRAFT)
+# Tack terms of service, with data processing terms (DRAFT)
 
 > **Draft for review, not legal advice.** Written by an AI assistant on 5 Dec 2026 from
 > what the code actually does (see `/privacy` and ENGINEERING.md §8). Shopify requires
@@ -12,12 +12,12 @@
 
 These terms are between **Waypoint Group** ([LEGAL ENTITY TYPE AND REGISTERED
 NUMBER], [REGISTERED ADDRESS], "we", "us") and the business that installs the
-Trimmings app on its Shopify store ("you"). By installing or using Trimmings you agree
+Tack app on its Shopify store ("you"). By installing or using Tack you agree
 to them.
 
 ## 1. The service
 
-Trimmings shows product suggestions in your store's cart drawer and cart page, and
+Tack shows product suggestions in your store's cart drawer and cart page, and
 reports the sales they bring in. It works only through Shopify: you install, pay for
 and uninstall it in your Shopify admin.
 
@@ -35,7 +35,7 @@ and uninstall it in your Shopify admin.
 
 ## 3. Your responsibilities
 
-- Use Trimmings lawfully and only for your own store.
+- Use Tack lawfully and only for your own store.
 - You are responsible for the products, prices and text the card shows, and for your
   store's own terms and privacy notice to your customers.
 - Don't try to break, overload or reverse-engineer the service, or reach other stores'
@@ -55,7 +55,7 @@ and numbers, and the products added from the card. For your own business data
 
 | | |
 |---|---|
-| **Subject matter** | Orders that include a product added from the Trimmings card |
+| **Subject matter** | Orders that include a product added from the Tack card |
 | **Data** | Order ID and number, order dates and currency, and the IDs, titles, quantities and amounts of card products, including refunds. We process no customer names, emails, phone numbers, addresses, IP addresses or customer IDs: Shopify withholds those from the app |
 | **Data subjects** | Your customers who placed those orders |
 | **Purpose** | Counting and showing card sales to you, applying your plan's limits and charges, and keeping the service secure |
@@ -112,7 +112,7 @@ addendum) [CONFIRM: check each provider's DPA covers this].
 
 [REVIEW WITH A SOLICITOR] To the extent the law allows:
 
-- Trimmings is provided "as is".
+- Tack is provided "as is".
 - Our total liability to you is limited to the fees you paid us in the 12 months
   before the claim.
 - We are not liable for indirect or consequential loss, or for lost profits or sales.

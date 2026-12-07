@@ -1,4 +1,4 @@
-// Trimmings pricing (decided 2026-11-28).
+// Pricing (decided 2026-11-28).
 //  - Free: every feature, up to FREE_ORDER_LIMIT orders a month that include a
 //    product added from the card. After that, either the card pauses until the next
 //    month, or, if the merchant turned on pay-as-you-go, each further order is
@@ -11,6 +11,13 @@
 export type TierKey = "basic" | "grow" | "advanced";
 export type PlanKey = "free" | TierKey;
 
+// The name merchants see on their Shopify bill. The app was renamed from Trimmings to
+// Tack on 2026-12-07. Shopify keeps a subscription's name as it was approved, so one
+// approved before the rename still carries the old name: it is the same plan
+// (`named`), and switching to Free cancels it like any other.
+const BRAND = "Tack";
+const FORMER_BRAND = "Trimmings";
+
 export const FREE_ORDER_LIMIT = 20;
 export const OVERAGE_BASIS_POINTS = 200; // 2%
 
@@ -19,19 +26,19 @@ export const TIERS: Record<
   { name: string; label: string; priceCents: number; forStores: string }
 > = {
   basic: {
-    name: "Trimmings Basic",
+    name: `${BRAND} Basic`,
     label: "Basic",
     priceCents: 999,
     forStores: "Starter and Basic Shopify stores",
   },
   grow: {
-    name: "Trimmings Grow",
+    name: `${BRAND} Grow`,
     label: "Grow",
     priceCents: 1999,
     forStores: "Grow (Shopify plan) stores",
   },
   advanced: {
-    name: "Trimmings Advanced",
+    name: `${BRAND} Advanced`,
     label: "Advanced",
     priceCents: 3999,
     forStores: "Advanced and Shopify Plus stores",
@@ -39,7 +46,6 @@ export const TIERS: Record<
 };
 
 export const TIER_KEYS = Object.keys(TIERS) as TierKey[];
-export const TIER_NAMES = TIER_KEYS.map((k) => TIERS[k].name);
 
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
@@ -48,18 +54,20 @@ export const PAYG = Object.fromEntries(
   TIER_KEYS.map((k) => [
     k,
     {
-      name: `Trimmings Free pay-as-you-go (${TIERS[k].label})`,
+      name: `${BRAND} Free pay-as-you-go (${TIERS[k].label})`,
       capCents: TIERS[k].priceCents,
       terms:
-        `Free for ${FREE_ORDER_LIMIT} orders a month that include a product added from the Trimmings card. ` +
+        `Free for ${FREE_ORDER_LIMIT} orders a month that include a product added from the ${BRAND} card. ` +
         `After that, 2% of those orders' card sales (after discounts, before tax), ` +
         `never more than ${dollars(TIERS[k].priceCents)} per 30 days.`,
     },
   ]),
 ) as Record<TierKey, { name: string; capCents: number; terms: string }>;
 
-export const PAYG_NAMES = TIER_KEYS.map((k) => PAYG[k].name);
-export const ALL_PLAN_NAMES = [...TIER_NAMES, ...PAYG_NAMES];
+/** A subscription carries this plan's name, as it is now or as it was before the rename. */
+const named = (planName: string, subscriptionName: string | null | undefined) =>
+  subscriptionName === planName ||
+  subscriptionName === planName.replace(BRAND, FORMER_BRAND);
 
 /** The usage plan this replaced; active ones are cancelled when seen. */
 export const LEGACY_PLAN_NAMES = ["Trimmings Pay As You Grow"];
@@ -137,11 +145,18 @@ export function planChangeVerb(
 export function planForSubscriptionName(
   name: string | null | undefined,
 ): PlanKey {
-  return TIER_KEYS.find((k) => TIERS[k].name === name) ?? "free";
+  return TIER_KEYS.find((k) => named(TIERS[k].name, name)) ?? "free";
+}
+
+/** The store size a Free pay-as-you-go subscription was approved for, from its name. */
+export function paygTierForName(
+  name: string | null | undefined,
+): TierKey | undefined {
+  return TIER_KEYS.find((k) => named(PAYG[k].name, name));
 }
 
 export function isPaygName(name: string | null | undefined): boolean {
-  return PAYG_NAMES.includes(name ?? "");
+  return paygTierForName(name) !== undefined;
 }
 
 /** 2% of an order's card sales (USD cents), rounded half up. */

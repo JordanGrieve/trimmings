@@ -78,7 +78,8 @@ statistics in headlines, and no personal data.
    "Home page with a chart of card sales and recent orders linked to Shopify."
 
 Feature image: one clean shot of the card in a drawer with the app name. App icon:
-1200 × 1200 PNG or JPEG (still to make; `assets/icon.svg` is an old placeholder).
+1200 × 1200 PNG: `assets/app-icon-1200.png` (draft of 5 Dec 2026, source
+`assets/app-icon.svg`; `assets/icon.svg` is an old placeholder).
 
 ## Demo screencast (English, 2–3 minutes)
 

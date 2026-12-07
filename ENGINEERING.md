@@ -452,6 +452,12 @@ written in the PR.
     4. Close it:
        `update gdpr_requests set completed_at = now(), order_ids = '{}' where webhook_id = '…'`.
        Then resolve the Sentry issue.
+  - **An undecided or refused `shop/redact`** (Sentry: "shop redact undecided" or
+    "refused") leaves its `gdpr_requests` row open
+    (`… where completed_at is null and topic = 'SHOP_REDACT'`). Check in the Dev
+    Dashboard whether the store still has the app. If not, mark it uninstalled
+    (`update shops set status = 'uninstalled', uninstalled_at = now() - interval '28 days' where shop_id = …`)
+    and the next retention run deletes it. Then close the row as above.
   - Retention (the daily `retention` job, rules in `app/lib/retention.ts`):
     - every shop's webhook inbox rows go after 30 days;
     - every trace of a shop uninstalled over 28 days ago whose `shop/redact` never
@@ -610,6 +616,13 @@ own PR, then delete the line here.
   - Encryption at rest of the Railway database volume and its backups is not
     confirmed in writing (Railway's docs don't say). Only Shopify tokens are
     encrypted by our code.
+  - Unverified (re-review, 2026-12-05): `authenticate.webhook` refreshes an expired
+    offline token before our handler runs, and answers 500 if the refresh fails. If
+    Shopify refuses refreshes once the app is uninstalled, `app/uninstalled` and
+    `shop/redact` would fail whenever the stored token is over an hour old, and the
+    shop would only be cleaned up by hand (§8). Test: uninstall from
+    `trimmings-test` with a token over an hour old and read the webhook's status in
+    the Railway log. If it is a 500, verify the HMAC ourselves in those two routes.
   - When the order webhooks are turned on: an `orders/paid` or `orders/cancelled`
     for an order already redacted by `customers/redact` re-syncs it, which re-creates
     its card-sale row. Check what Shopify still sends for a redacted order's customer

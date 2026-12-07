@@ -1,6 +1,7 @@
 // Runs the real migrations in an in-process Postgres (PGlite) and checks that
 // row-level security keeps every shop's data separate, and that the job queue's role
-// (trimmings_jobs) can run pg-boss but never reach shop data.
+// (trimmings_jobs) can run pg-boss but never reach shop data. Being the one test that
+// runs every migration, it also pins the Session table's columns.
 import { before, test } from "node:test";
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
@@ -369,7 +370,7 @@ test("startup's role check accepts app_rw and trimmings_jobs and refuses the res
 // holds only what app/lib/db-session-storage.ts writes.
 test("Session has only the columns the session storage uses", async () => {
   const r = await db.query<{ column_name: string }>(
-    "select column_name from information_schema.columns where table_name = 'Session' order by column_name",
+    "select column_name from information_schema.columns where table_schema = 'public' and table_name = 'Session' order by column_name",
   );
   assert.deepEqual(
     r.rows.map((x) => x.column_name),

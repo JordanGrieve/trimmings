@@ -14,7 +14,7 @@ test("every response gets nosniff, HSTS and a referrer policy", () => {
 });
 
 test("public pages can't be framed by any site", () => {
-  for (const path of ["/", "/privacy", "/healthz", "/nope", "/application"]) {
+  for (const path of ["/", "/privacy", "/nope", "/application", "/authx"]) {
     assert.equal(framingPolicy(path, null), "frame-ancestors 'none';", path);
   }
 });
@@ -26,7 +26,13 @@ test("pages the Shopify admin frames keep the library's rule, or none", () => {
   assert.equal(framingPolicy("/app", shopify), null);
   assert.equal(framingPolicy("/", shopify), null);
   // An admin page without ?shop= (a reload inside the frame) must still load there.
-  for (const path of ["/app", "/app/setup", "/auth/login", "/auth"]) {
+  for (const path of [
+    "/app",
+    "/app/setup",
+    "/APP/setup",
+    "/auth/login",
+    "/auth",
+  ]) {
     assert.equal(framingPolicy(path, null), null, path);
   }
 });

@@ -28,6 +28,7 @@ export function framingPolicy(
   existingPolicy: string | null,
 ): string | null {
   if (existingPolicy) return null;
-  const inAdmin = /^\/(app|auth)(\/|$)/.test(pathname);
+  // Case-insensitive, as the router's own matching is.
+  const inAdmin = /^\/(app|auth)(\/|$)/i.test(pathname);
   return inAdmin ? null : "frame-ancestors 'none';";
 }

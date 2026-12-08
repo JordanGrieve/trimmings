@@ -25,13 +25,24 @@ export interface OverageDeps {
     opts?: { variables?: Record<string, unknown> },
   ) => Promise<Response>;
   usdPerUnit: (currency: string) => Promise<number>;
+  /** The current time; tests set it. */
+  now?: () => Date;
 }
+
+/**
+ * A first charge is only sent for an order this recent. The nightly reconcile picks
+ * orders by when they last changed, so an old order that is fulfilled or refunded
+ * today comes round again; without this a store would be billed weeks later for an
+ * order nobody charged at the time. Seven days leaves room for a few failed nights.
+ */
+const MAX_CHARGE_AGE_DAYS = 7;
 
 export type OverageResult =
   | "not-payg"
   | "not-billable"
   | "within-free"
   | "before-payg"
+  | "too-old"
   | "zero"
   | "capped"
   | "sent"
@@ -181,6 +192,9 @@ export async function chargeOverage(
   if (ctx.existing) {
     feeCents = ctx.existing.feeCents; // resend exactly what we decided before
   } else {
+    const ageMs =
+      (deps.now?.() ?? new Date()).getTime() - order.createdAt.getTime();
+    if (ageMs > MAX_CHARGE_AGE_DAYS * 86_400_000) return "too-old";
     const usage = await usageSubscription(graphql, lineId);
     if (order.createdAt < usage.since) return "before-payg";
     const net = order.grossMinor - order.refundedMinor;

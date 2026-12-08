@@ -332,8 +332,10 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
       const isUpsell = o.lineItems.nodes.some((li) =>
         li.customAttributes.some((a) => a.key === UPSELL_PROPERTY),
       );
-      if (isUpsell) {
-        await syncOrder(admin, id, o.id);
+      if (
+        isUpsell &&
+        (await syncOrder(admin, id, o.id)).result === "recorded"
+      ) {
         synced.push(o.id);
       }
     }
@@ -345,9 +347,17 @@ async function reconcileOrders({ shop, shopId }: ShopJob) {
   // order webhooks off a store on pay-as-you-go was never paused and never billed
   // (security review). Charged after every order is in: an order's place in the month
   // depends on the others. Each charge is keyed by order, so a second look is free.
+  // One order that can't be charged (no exchange rate, Shopify not answering) must
+  // not stop the others or the limit: finish, then fail the job so it is retried.
+  const failures: unknown[] = [];
   await applyLimit(admin, id, async (timeZone) => {
     for (const orderGid of synced) {
-      await chargeOrderOverage(admin, id, gidToId(orderGid), timeZone);
+      try {
+        await chargeOrderOverage(admin, id, gidToId(orderGid), timeZone);
+      } catch (e) {
+        failures.push(e);
+      }
     }
   });
+  if (failures.length) throw failures[0];
 }

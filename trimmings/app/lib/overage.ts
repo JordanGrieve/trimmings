@@ -25,12 +25,24 @@ export interface OverageDeps {
     opts?: { variables?: Record<string, unknown> },
   ) => Promise<Response>;
   usdPerUnit: (currency: string) => Promise<number>;
+  /** The current time; tests set it. */
+  now?: () => Date;
 }
+
+/**
+ * A first charge is only sent for an order this recent. The nightly reconcile picks
+ * orders by when they last changed, so an old order that is fulfilled or refunded
+ * today comes round again; without this a store would be billed weeks later for an
+ * order nobody charged at the time. Seven days leaves room for a few failed nights.
+ */
+const MAX_CHARGE_AGE_DAYS = 7;
 
 export type OverageResult =
   | "not-payg"
   | "not-billable"
   | "within-free"
+  | "before-payg"
+  | "too-old"
   | "zero"
   | "capped"
   | "sent"
@@ -44,22 +56,27 @@ const digitsOf = (currency: string) =>
     .maximumFractionDigits ?? 2;
 
 /**
- * What's left to charge this 30-day billing period, in cents: under the smaller of
- * Shopify's spending limit (which the merchant can raise after approving) and our
- * own promise, the store's unlimited price (PAYG cap for its tier). Shopify's
- * balanceUsed is what's been charged this period; it resets with the period.
+ * The pay-as-you-go subscription a charge would go on:
+ * - `since`: when the merchant asked for it. Orders placed before that were never
+ *   agreed to and are not charged, whenever we come to look at them (the nightly
+ *   reconcile looks back 48 hours).
+ * - `leftCents`: what's left to charge this 30-day billing period, under the smaller
+ *   of Shopify's spending limit (which the merchant can raise after approving) and
+ *   our own promise, the store's unlimited price (PAYG cap for its tier). Shopify's
+ *   balanceUsed is what's been charged this period; it resets with the period.
  * Throws if Shopify won't say, so the job retries rather than charging blind.
  */
-async function capLeftCents(
+async function usageSubscription(
   graphql: OverageDeps["graphql"],
   lineItemId: string,
-): Promise<bigint> {
+): Promise<{ since: Date; leftCents: bigint }> {
   const res = await graphql(`
     #graphql
     query TrimmingsCapLeft {
       currentAppInstallation {
         activeSubscriptions {
           name
+          createdAt
           lineItems {
             id
             plan {
@@ -84,6 +101,7 @@ async function capLeftCents(
       currentAppInstallation: {
         activeSubscriptions: {
           name: string;
+          createdAt?: string;
           lineItems: {
             id: string;
             plan: {
@@ -102,9 +120,10 @@ async function capLeftCents(
   );
   const d = sub?.lineItems.find((l) => l.id === lineItemId)?.plan
     .pricingDetails;
-  if (!sub || !d?.cappedAmount || !d.balanceUsed) {
+  const since = new Date(sub?.createdAt ?? NaN);
+  if (!sub || !d?.cappedAmount || !d.balanceUsed || isNaN(since.getTime())) {
     throw new Error(
-      `pay-as-you-go: can't read the spending limit for ${lineItemId}`,
+      `pay-as-you-go: can't read the subscription for ${lineItemId}`,
     );
   }
   const cents = (a: string) => BigInt(Math.round(Number(a) * 100));
@@ -113,7 +132,7 @@ async function capLeftCents(
   const ours = BigInt(PAYG[tier].capCents);
   const shopify = cents(d.cappedAmount.amount);
   const left = (shopify < ours ? shopify : ours) - cents(d.balanceUsed.amount);
-  return left > 0n ? left : 0n;
+  return { since, leftCents: left > 0n ? left : 0n };
 }
 
 export async function chargeOverage(
@@ -173,6 +192,11 @@ export async function chargeOverage(
   if (ctx.existing) {
     feeCents = ctx.existing.feeCents; // resend exactly what we decided before
   } else {
+    const ageMs =
+      (deps.now?.() ?? new Date()).getTime() - order.createdAt.getTime();
+    if (ageMs > MAX_CHARGE_AGE_DAYS * 86_400_000) return "too-old";
+    const usage = await usageSubscription(graphql, lineId);
+    if (order.createdAt < usage.since) return "before-payg";
     const net = order.grossMinor - order.refundedMinor;
     const usd = toUsdCents(
       net,
@@ -181,8 +205,7 @@ export async function chargeOverage(
     );
     feeCents = overageFeeCents(usd);
     if (feeCents <= 0n) return "zero";
-    const left = await capLeftCents(graphql, lineId);
-    if (left < feeCents) feeCents = left;
+    if (usage.leftCents < feeCents) feeCents = usage.leftCents;
     const status = feeCents > 0n ? "pending" : "capped";
     await run((tx) =>
       tx.usageCharge.create({

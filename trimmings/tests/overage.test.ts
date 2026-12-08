@@ -28,6 +28,10 @@ function world(opts: {
   limitCents?: number;
   usedCents?: number;
   subName?: string;
+  /** When the merchant asked for pay-as-you-go. Default: before every order. */
+  paygSince?: string | null;
+  /** Default: the day after the last order. */
+  now?: string;
   drop?: number;
   reject?: boolean;
 }) {
@@ -97,6 +101,7 @@ function world(opts: {
   const deps: OverageDeps = {
     run: (fn) => fn(tx as never),
     usdPerUnit: async () => 1.25, // £1 = $1.25
+    now: () => new Date(opts.now ?? "2026-11-04T00:00:00Z"),
     graphql: async (query, o) => {
       if (query.includes("TrimmingsCapLeft")) {
         const limit = String((opts.limitCents ?? 999) / 100);
@@ -107,6 +112,9 @@ function world(opts: {
               activeSubscriptions: [
                 {
                   name: opts.subName ?? "Tack Free pay-as-you-go (Basic)",
+                  ...(opts.paygSince === null
+                    ? {}
+                    : { createdAt: opts.paygSince ?? "2026-11-01T00:00:00Z" }),
                   lineItems: [
                     {
                       id: "gid://L/1",
@@ -244,4 +252,77 @@ test("raising Shopify's spending limit never lets fees pass the store's unlimite
   });
   assert.equal(await chargeOverage(old.deps, old.shopId, 21n, "UTC"), "sent");
   assert.equal(old.sent[0].amount, "0.09");
+});
+
+// The nightly reconcile looks back 48 hours, so it meets orders from before the
+// merchant turned pay-as-you-go on. Those were never agreed to.
+test("an order placed before pay-as-you-go was turned on is never charged", async () => {
+  // Orders are hourly from 2 Nov 10:00 UTC: the 21st is at 3 Nov 06:00, the 22nd at 07:00.
+  const w = world({ orders: 22, paygSince: "2026-11-03T06:30:00Z" });
+  assert.equal(
+    await chargeOverage(w.deps, w.shopId, 21n, "UTC"),
+    "before-payg",
+  );
+  assert.equal(w.charges.size, 0);
+  assert.deepEqual(w.sent, []);
+  // Looking again (the next night) changes nothing.
+  assert.equal(
+    await chargeOverage(w.deps, w.shopId, 21n, "UTC"),
+    "before-payg",
+  );
+  // The next order, placed after approval, is charged as usual.
+  assert.equal(await chargeOverage(w.deps, w.shopId, 22n, "UTC"), "sent");
+  assert.deepEqual(w.sent, [{ key: "trm:1:o:22", amount: "0.75" }]);
+});
+
+test("an order at the moment pay-as-you-go was turned on counts as after it", async () => {
+  const w = world({ orders: 21, paygSince: "2026-11-03T06:00:00Z" });
+  assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "sent");
+});
+
+test("no start date from Shopify: throw and retry rather than charge blind", async () => {
+  const w = world({ orders: 21, paygSince: null });
+  await assert.rejects(
+    chargeOverage(w.deps, w.shopId, 21n, "UTC"),
+    /can't read the subscription/,
+  );
+  assert.equal(w.charges.size, 0);
+  assert.deepEqual(w.sent, []);
+});
+
+// Webhooks and the nightly reconcile both charge, so every order is looked at twice.
+test("charging the same order again from a second path sends nothing more", async () => {
+  const w = world({ orders: 21 });
+  assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "sent");
+  assert.equal(await chargeOverage(w.deps, w.shopId, 21n, "UTC"), "already");
+  assert.equal(w.sent.length, 1);
+});
+
+// Reconcile picks orders by when they last changed: an old order that is refunded or
+// fulfilled today comes round again, and must not be billed weeks late.
+test("an order older than a week is never charged for the first time", async () => {
+  // The 21st order is at 3 Nov 06:00 UTC.
+  const late = world({ orders: 21, now: "2026-11-10T06:00:01Z" });
+  assert.equal(
+    await chargeOverage(late.deps, late.shopId, 21n, "UTC"),
+    "too-old",
+  );
+  assert.equal(late.charges.size, 0);
+  assert.deepEqual(late.sent, []);
+  const inTime = world({ orders: 21, now: "2026-11-10T06:00:00Z" });
+  assert.equal(
+    await chargeOverage(inTime.deps, inTime.shopId, 21n, "UTC"),
+    "sent",
+  );
+});
+
+test("a charge whose response was lost is still resent after a week, with the same key", async () => {
+  const w = world({ orders: 21, drop: 1 });
+  await assert.rejects(chargeOverage(w.deps, w.shopId, 21n, "UTC"));
+  const later = { ...w.deps, now: () => new Date("2026-12-01T00:00:00Z") };
+  assert.equal(await chargeOverage(later, w.shopId, 21n, "UTC"), "sent");
+  assert.deepEqual(
+    w.sent.map((s) => s.key),
+    ["trm:1:o:21", "trm:1:o:21"],
+  );
 });

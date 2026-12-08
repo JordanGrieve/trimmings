@@ -11,6 +11,9 @@ RUN apk add --no-cache openssl
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=build /app ./
+# Not root: the app only reads its files and listens on 3000 (security review,
+# 2026-12-08). The files stay owned by root, so the process can't change its own code.
+USER node
 EXPOSE 3000
 # Node runs as PID 1 directly (not via npm/sh) so SIGTERM reaches it on deploys and the
 # job queue can stop gracefully. Migrations run before each deploy as the database owner

@@ -5,12 +5,12 @@ import {
   useState,
   type KeyboardEvent,
 } from "react";
-import type { SeriesPoint } from "../lib/stats";
+import { clampIndex, type SeriesPoint } from "../lib/stats";
 
 // One series (sales from the card), so one colour and no legend: the heading names it.
 // Columns for daily or weekly totals; a hairline grid; a tooltip on hover AND on
 // keyboard focus (arrow keys move between bars); the same numbers in a table view.
-const BAR = "#2a78d6"; // validated: 4.6:1 on white, inside the lightness/chroma band
+const BAR = "#2a78d6"; // 4.4:1 on white: enough for chart marks (3:1), not for text
 const BAR_ACTIVE = "#256abf";
 const HEIGHT = 180;
 // Bar focus ring: a real outline (forced-colors keeps outlines but drops box-shadows),
@@ -118,6 +118,8 @@ export function SalesChart({
   const ticks = niceTicks(Math.max(...values, 0));
   const top = ticks[ticks.length - 1] || 1;
   const n = series.length;
+  // The series can get shorter under us (30 days to 7), so never trust the stored index.
+  const tabStop = clampIndex(focusIndex, n);
   // Label the last bar (today) and step back from it, so labels never collide.
   const every = n <= 7 ? 1 : bucket === "week" ? 4 : 7;
   const labelled = (i: number) => (n - 1 - i) % every === 0;
@@ -131,7 +133,7 @@ export function SalesChart({
     };
     if (!(e.key in keys)) return;
     e.preventDefault();
-    const next = Math.min(n - 1, Math.max(0, focusIndex + keys[e.key]));
+    const next = Math.min(n - 1, Math.max(0, tabStop + keys[e.key]));
     setFocusIndex(next);
     setActive(next);
     slots.current[next]?.focus();
@@ -211,7 +213,7 @@ export function SalesChart({
                       slots.current[i] = el;
                     }}
                     aria-label={label}
-                    tabIndex={i === focusIndex ? 0 : -1}
+                    tabIndex={i === tabStop ? 0 : -1}
                     className="trm-chart__slot"
                     data-active={active === i ? "" : undefined}
                     onKeyDown={move}

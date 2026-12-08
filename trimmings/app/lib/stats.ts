@@ -248,6 +248,15 @@ export function buildStats(
 }
 
 /** Percentage change, or null when there's nothing to compare against. */
+/**
+ * The nearest valid position to `index` in a list of `count` items. The sales chart
+ * keeps one bar in the Tab order; when the range changes to one with fewer bars, the
+ * remembered bar no longer exists and the chart had no Tab stop at all.
+ */
+export function clampIndex(index: number, count: number): number {
+  return Math.max(0, Math.min(index, count - 1));
+}
+
 export function percentChange(
   current: number,
   previous: number,

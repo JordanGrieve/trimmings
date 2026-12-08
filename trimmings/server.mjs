@@ -11,6 +11,7 @@ import path from "node:path";
 import url from "node:url";
 import { formatErrorForLog } from "./app/lib/sentry-scrub.ts";
 import { requestLogLine } from "./app/lib/request-log.ts";
+import { BASE_SECURITY_HEADERS } from "./app/lib/security-headers.ts";
 
 // Before React is loaded: its CommonJS entry picks the production build from it.
 process.env.NODE_ENV = process.env.NODE_ENV ?? "production";
@@ -26,6 +27,12 @@ const port = Number(process.env.PORT) || 3000;
 
 const app = express();
 app.disable("x-powered-by");
+// First, so static files get them too. The framing rule for pages is set where the
+// page is rendered (app/entry.server.tsx), next to Shopify's own.
+app.use((_req, res, next) => {
+  res.set(BASE_SECURITY_HEADERS);
+  next();
+});
 app.use(compression());
 // Vite's hashed files never change; everything else in the client build may.
 app.use(

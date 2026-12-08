@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   buildStats,
+  clampIndex,
   lastDays,
   localDateKey,
   parseRange,
@@ -187,4 +188,14 @@ test("recent sales are paged 10 at a time, newest first, and an out-of-range pag
   assert.equal(p3.recent[0].orderName, "#21");
   assert.equal(buildStats(orders, NOW, 30, "UTC", 99).recentPage, 3);
   assert.equal(buildStats([], NOW, 30, "UTC", 2).recentPage, 1);
+});
+
+// The chart remembered bar 29 of 30; switching to 7 days left no bar with tabindex 0,
+// so the chart dropped out of the Tab order (accessibility review, 2026-12-08).
+test("the chart's Tab stop stays on a bar when the range gets shorter", () => {
+  assert.equal(clampIndex(29, 30), 29);
+  assert.equal(clampIndex(29, 7), 6);
+  assert.equal(clampIndex(6, 30), 6);
+  assert.equal(clampIndex(-3, 7), 0);
+  assert.equal(clampIndex(0, 0), 0);
 });

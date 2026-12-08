@@ -10,6 +10,7 @@ import { getBoss } from "./jobs/queue.server";
 import { sealTokensAtStartup, startupChecks } from "./startup.server";
 import { flushErrors, reportError } from "./lib/monitoring.server";
 import { formatErrorForLog } from "./lib/sentry-scrub";
+import { framingPolicy } from "./lib/security-headers";
 
 export const streamTimeout = 5000;
 
@@ -49,6 +50,11 @@ export default async function handleRequest(
   reactRouterContext: EntryContext,
 ) {
   addDocumentResponseHeaders(request, responseHeaders);
+  const framing = framingPolicy(
+    new URL(request.url).pathname,
+    responseHeaders.get("Content-Security-Policy"),
+  );
+  if (framing) responseHeaders.set("Content-Security-Policy", framing);
   const userAgent = request.headers.get("user-agent");
   const callbackName = isbot(userAgent ?? "") ? "onAllReady" : "onShellReady";
 

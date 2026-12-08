@@ -489,6 +489,14 @@ written in the PR.
     constants (and the dev-only error script in `root.tsx`), never data.
   - JSON in inline `<script>` must escape `<` (`safeJson` in `CardPreview.tsx`).
   - The storefront uses `textContent` only.
+- **Response headers** (`app/lib/security-headers.ts`): every response gets
+  `nosniff`, HSTS and a referrer policy (`server.mjs`). Pages outside the admin send
+  `frame-ancestors 'none'` (`entry.server.tsx`); `/app` and `/auth` pages keep the
+  framing rule Shopify's library sets for the store's admin. Never add a second
+  `Content-Security-Policy` to those: browsers apply both, and the embedded app
+  would stop loading.
+- **Container:** runs as `node`, not root, with its files owned by root
+  (`Dockerfile`). The app writes nothing to disk.
 - **Auth:**
   - Every `app.*` loader and action calls `authenticate.admin(request)`.
   - Every `webhooks.*` route calls `authenticate.webhook(request)`.

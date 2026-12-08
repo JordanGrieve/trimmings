@@ -1,6 +1,7 @@
 import { Prisma } from "../generated/prisma/client.ts";
 import { withShop, withShopDomain } from "../db.server";
 import { enqueueOrder } from "../jobs/queue.server";
+import { reportError } from "../lib/monitoring.server";
 
 /**
  * Record a webhook delivery once and queue the work. Returns quickly so we answer
@@ -44,9 +45,13 @@ export async function acceptOrderWebhook(opts: {
       webhookId: opts.webhookId,
     });
   } catch (e) {
+    // If the row can't be removed either, Shopify's retry looks like a duplicate and
+    // is dropped: report it, and the nightly reconcile still picks the order up.
     await withShop(shopId, (tx) =>
       tx.webhookInbox.delete({ where: { webhookId: opts.webhookId } }),
-    ).catch(() => {});
+    ).catch((err) =>
+      reportError(err, "webhook inbox rollback", { shop: opts.shop }),
+    );
     throw e;
   }
 }

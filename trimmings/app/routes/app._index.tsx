@@ -415,7 +415,7 @@ export default function Home() {
                           <s-link
                             href={`shopify://admin/orders/${o.orderId}`}
                             target="_top"
-                            accessibilityLabel={`Order ${o.orderName} in Shopify`}
+                            accessibilityLabel={`${o.orderName}, order in Shopify`}
                           >
                             {o.orderName}
                           </s-link>

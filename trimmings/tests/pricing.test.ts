@@ -6,6 +6,7 @@ import {
   TIERS,
   countedSubscriptions,
   isPaygName,
+  paygTierForName,
   isTestCharge,
   overageFeeCents,
   limitAction,
@@ -141,9 +142,31 @@ test("moving to a cheaper tier is a switch, not an upgrade", () => {
 });
 
 test("subscription names map back to plans; anything else is Free", () => {
-  assert.equal(planForSubscriptionName("Trimmings Grow"), "grow");
+  assert.equal(planForSubscriptionName("Tack Grow"), "grow");
   assert.equal(planForSubscriptionName("Trimmings Pay As You Grow"), "free");
   assert.equal(planForSubscriptionName(null), "free");
+});
+
+// Shopify keeps the name a subscription was approved under, so a store that approved
+// "Trimmings Grow" before the rename (2026-12-07) must not drop to Free or lose its cap.
+test("a subscription approved under the app's old name is still the same plan", () => {
+  assert.equal(TIERS.grow.name, "Tack Grow");
+  assert.equal(planForSubscriptionName("Trimmings Basic"), "basic");
+  assert.equal(planForSubscriptionName("Trimmings Grow"), "grow");
+  assert.equal(planForSubscriptionName("Trimmings Advanced"), "advanced");
+  assert.equal(PAYG.grow.name, "Tack Free pay-as-you-go (Grow)");
+  for (const brand of ["Tack", "Trimmings"]) {
+    const name = `${brand} Free pay-as-you-go (Grow)`;
+    assert.ok(isPaygName(name));
+    assert.equal(paygTierForName(name), "grow");
+    assert.equal(planForSubscriptionName(name), "free");
+  }
+  assert.equal(paygTierForName("Tack Grow"), undefined);
+  assert.equal(
+    paygTierForName("Someone Else's Free pay-as-you-go (Grow)"),
+    undefined,
+  );
+  assert.equal(isPaygName(null), false);
 });
 
 test("the Free limit pauses the card after the limit, only once, and never a merchant's pause", () => {

@@ -36,6 +36,20 @@ test("cancels only legacy subscriptions, and reports nothing when Shopify accept
   assert.deepEqual(cancelled, [legacy.id]);
 });
 
+// "Legacy" means cancel on sight. A plan approved under the app's old name
+// (Trimmings, before 2026-12-07) is still a paying store's plan: it must stay.
+test("a paid plan approved under the app's old name is not cancelled", async () => {
+  const { graphql, cancelled } = fakeGraphql({ userErrors: [] });
+  const oldNames = [
+    "Trimmings Basic",
+    "Trimmings Grow",
+    "Trimmings Advanced",
+    "Trimmings Free pay-as-you-go (Grow)",
+  ].map((name, i) => ({ id: `gid://shopify/AppSubscription/${10 + i}`, name }));
+  assert.deepEqual(await cancelLegacySubscriptions(graphql, oldNames), []);
+  assert.deepEqual(cancelled, []);
+});
+
 test("returns Shopify's userErrors when a cancel is refused", async () => {
   const { graphql } = fakeGraphql({
     userErrors: [{ message: "Subscription not found" }],

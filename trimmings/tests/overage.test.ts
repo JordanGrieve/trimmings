@@ -106,7 +106,7 @@ function world(opts: {
             currentAppInstallation: {
               activeSubscriptions: [
                 {
-                  name: opts.subName ?? "Trimmings Free pay-as-you-go (Basic)",
+                  name: opts.subName ?? "Tack Free pay-as-you-go (Basic)",
                   lineItems: [
                     {
                       id: "gid://L/1",
@@ -231,8 +231,17 @@ test("raising Shopify's spending limit never lets fees pass the store's unlimite
     orders: 21,
     limitCents: 10_000,
     usedCents: 1_990,
-    subName: "Trimmings Free pay-as-you-go (Grow)",
+    subName: "Tack Free pay-as-you-go (Grow)",
   });
   assert.equal(await chargeOverage(grow.deps, grow.shopId, 21n, "UTC"), "sent");
   assert.equal(grow.sent[0].amount, "0.09");
+  // One approved before the rename keeps its name on Shopify, and its Grow cap here.
+  const old = world({
+    orders: 21,
+    limitCents: 10_000,
+    usedCents: 1_990,
+    subName: "Trimmings Free pay-as-you-go (Grow)",
+  });
+  assert.equal(await chargeOverage(old.deps, old.shopId, 21n, "UTC"), "sent");
+  assert.equal(old.sent[0].amount, "0.09");
 });

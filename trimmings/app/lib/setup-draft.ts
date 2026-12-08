@@ -303,7 +303,7 @@ export function saveFailureMessage(
     case "offline":
       return `Couldn't save because you're offline. ${where} We'll try again when you're back online.`;
     case "network":
-      return `Couldn't reach Trimmings to save. ${where} Check your connection, then try again.`;
+      return `Couldn't reach Tack to save. ${where} Check your connection, then try again.`;
     case "session":
       return kept
         ? `Couldn't save because your Shopify session ended. ${where} Reload the page, then restore and save them.`

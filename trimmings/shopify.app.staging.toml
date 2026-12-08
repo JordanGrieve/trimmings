@@ -1,10 +1,10 @@
-# STAGING config: a separate Shopify app ("Trimmings Staging", Waypoint Group org) for the
+# STAGING config: a separate Shopify app ("Tack Staging", Waypoint Group org) for the
 # Railway `staging` environment, installed on the dev store only. Deploy it with
 #   npx shopify app deploy --config staging --allow-updates
 # Production is shopify.app.toml; local dev is shopify.app.dev.toml.
 
 client_id = "5b9f4dcd9a46d4b8c64ccb905e3e32dd"
-name = "Trimmings Staging"
+name = "Tack Staging"
 embedded = true
 application_url = "https://trimmings-web-staging.up.railway.app"
 

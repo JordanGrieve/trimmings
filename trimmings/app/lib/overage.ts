@@ -11,7 +11,7 @@ import type { Tx } from "../db.server";
 import {
   FREE_ORDER_LIMIT,
   PAYG,
-  TIER_KEYS,
+  paygTierForName,
   monthBounds,
   overageFeeCents,
   toUsdCents,
@@ -109,7 +109,7 @@ async function capLeftCents(
   }
   const cents = (a: string) => BigInt(Math.round(Number(a) * 100));
   // Unknown name (shouldn't happen): the lowest cap, so we never overcharge.
-  const tier = TIER_KEYS.find((k) => PAYG[k].name === sub.name) ?? "basic";
+  const tier = paygTierForName(sub.name) ?? "basic";
   const ours = BigInt(PAYG[tier].capCents);
   const shopify = cents(d.cappedAmount.amount);
   const left = (shopify < ours ? shopify : ours) - cents(d.balanceUsed.amount);
@@ -230,7 +230,7 @@ export async function chargeOverage(
           amount: (Number(feeCents) / 100).toFixed(2),
           currencyCode: "USD",
         },
-        desc: `Trimmings: 2% of card sales on order ${order.orderName}`,
+        desc: `Tack: 2% of card sales on order ${order.orderName}`,
         key: key(shopId, orderId),
       },
     },

@@ -9,7 +9,10 @@ Merchants know the app as **Tack** ("Tack Cart Upsell Cart Drawer"). The code, t
 repo and the infrastructure keep its working name, **Trimmings**.
 
 **Status:** before launch. The app runs in production on Railway but is not on the
-Shopify App Store yet. What is left is listed in
+Shopify App Store yet. Sales counting is built but not live: Shopify refuses order data
+until it grants the app [protected customer data access](docs/protected-customer-data.md),
+so no sales are counted yet and the Free plan's limit is never reached. What is left is
+listed in
 [Before launch](trimmings/README.md#before-launch).
 
 **Live:** <https://trimmings-web-production.up.railway.app> (the public page; the app
@@ -72,6 +75,8 @@ You need:
 - Node 22.18 or newer (`trimmings/.nvmrc`)
 - Docker, for the local Postgres
 - A Shopify Partner account and a development store
+- [Shopify CLI](https://shopify.dev/docs/api/shopify-cli), installed globally:
+  `npm install -g @shopify/cli`
 
 All commands run from `trimmings/`.
 
@@ -98,10 +103,13 @@ Create your `.env`. The database URLs in the example already match the local dat
 cp .env.example .env
 ```
 
+Then replace the `TOKEN_KEYS` placeholder in `.env`, or the app won't start. The command
+that generates a key is in the file. Set it as `TOKEN_KEYS=1:<your key>`.
+
 Link the app to your Partner account:
 
 ```bash
-npm run config:link
+npm run config:link -- --config dev
 ```
 
 Run it. This runs the migrations, opens a tunnel and installs the app on your
@@ -125,7 +133,7 @@ real values.
 | `SHOPIFY_API_KEY`, `SHOPIFY_API_SECRET`, `SHOPIFY_APP_URL`, `SCOPES` | Yes | The Shopify app's credentials, URL and scopes. `npm run dev` fills these in locally |
 | `APP_DATABASE_URL` | Yes | The app's database role (`app_rw`), held back by row-level security |
 | `JOBS_DATABASE_URL` | Yes | The job queue's role (`trimmings_jobs`), which can reach only the queue's schema |
-| `DATABASE_URL_UNPOOLED` | For migrations | The owner role. Used only by `npm run migrate` |
+| `DATABASE_URL_UNPOOLED` | For migrations | The owner role. Used by `npm run migrate` and the dev helper `scripts/admin.mjs`, never by the running app |
 | `TOKEN_KEYS` | Yes | Keys that encrypt stored Shopify tokens. The example file shows how to generate one |
 | `BILLING_TEST` | In production | `true` makes every charge a test charge. Production refuses to start unless it is exactly `true` or `false` |
 | `SENTRY_DSN` | No | Turns on error reporting. Leave empty locally |
@@ -164,13 +172,22 @@ trimmings/
 
 ## Testing
 
+On a fresh install, generate the database client once (`npm run dev` also does this):
+
+```bash
+npx prisma generate
+```
+
+Then run every check:
+
 ```bash
 npm run check
 ```
 
 This runs formatting, the typecheck, lint, every test and a production build. The
 tests need no network, database or secrets. The storefront accessibility test drives a
-local Chrome and is skipped without one, so check the output ends with `# skipped 0`.
+local Chrome and is skipped without one, so check the test
+summary says `skipped 0`.
 
 Routes, webhooks and jobs have no automated tests yet. They are exercised by hand on a
 development store. [ENGINEERING.md §7](ENGINEERING.md#7-testing) says what must be

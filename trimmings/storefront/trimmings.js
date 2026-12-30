@@ -49,7 +49,6 @@
    * We insert above `before` (subtotal / checkout area), else after the cart form. */
   var CART_PAGE = [
     { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
-    { name: "Debut", root: "form.cart", before: ".cart__footer" },
     { name: "Dawn", root: "cart-items", before: null },
     {
       name: "Generic",
@@ -194,6 +193,7 @@
   }
 
   var uid = 0;
+  var picked = {}; // product id: the option the shopper chose, kept when the card is redrawn
   function build(place) {
     var items = candidates(place);
     var wrap = el("section", "trimmings trimmings--" + (cfg.style || "row"));
@@ -212,19 +212,21 @@
     h.id = "trimmings-h-" + place + "-" + ++uid;
     h.tabIndex = -1; // focus target if the list empties after an add
     wrap.setAttribute("aria-labelledby", h.id);
-    wrap.append(h);
     var list = el("ul", "__list");
     items.forEach((it) => {
       list.append(card(it));
     });
-    wrap.append(list);
+    wrap.append(h, list);
     return wrap;
   }
 
   function card(it) {
-    var p = it.p,
-      v = it.variants[0];
+    var p = it.p;
+    var chosen = () =>
+      it.variants.find((x) => x.id == picked[p.id]) || it.variants[0];
+    var v = chosen();
     var li = el("li", "__card");
+    li.pid = p.id;
     if (p.image) {
       // Decorative: the product name is the link right next to it.
       var img = el("img", "__img");
@@ -245,11 +247,8 @@
       price.textContent = "";
       if (cfg.showCompareAt && x.compareAt) {
         var was = el("s", "__was");
-        was.append(vh("Original price "));
-        was.append(x.compareAt);
-        price.append(was);
-        price.append(" ");
-        price.append(vh("Sale price "));
+        was.append(vh("Original price "), x.compareAt);
+        price.append(was, " ", vh("Sale price "));
       }
       price.append(el("span", "__now", x.price));
     }
@@ -279,13 +278,11 @@
         select.append(o);
       });
       select.addEventListener("change", () => {
-        var x = it.variants.filter((y) => {
-          return String(y.id) === select.value;
-        })[0];
-        if (x) showPrice(x);
+        picked[p.id] = select.value;
+        showPrice(chosen());
       });
-      info.append(lab);
-      info.append(select);
+      select.value = v.id;
+      info.append(lab, select);
     }
     if (failedId === p.id) showAddError(info);
     li.append(info);
@@ -343,9 +340,10 @@
       getComputedStyle(s).visibility === "hidden"
     )
       return;
-    var btns = s.querySelectorAll(".trimmings__add");
+    var btns = [...s.querySelectorAll(".trimmings__add")];
     var target =
-      btns[Math.min(Math.max(f.index, 0), btns.length - 1)] ||
+      btns[Math.max(f.index, 0)] ||
+      btns.pop() ||
       s.querySelector(".trimmings__heading");
     if (target) target.focus();
   }
@@ -506,14 +504,13 @@
       })
       .then((cart) => {
         if (n !== refreshes) return matched;
+        var items = cart.items || [];
         inCart = {};
-        (cart.items || []).forEach((i) => {
+        items.forEach((i) => {
           inCart[i.product_id] = true;
         });
         // Only on the page if the merchant chose "Matches the cart". Never rejects.
-        return window.__trimmingsMatch
-          ? window.__trimmingsMatch(cart.items || [])
-          : [];
+        return window.__trimmingsMatch ? window.__trimmingsMatch(items) : [];
       })
       .then((list) => {
         if (n === refreshes) matched = list;
@@ -528,7 +525,7 @@
    * the filled button is the theme's colours swapped: its contrast always equals
    * the theme's body-text contrast, on light and dark themes alike. */
   function solidBackground(node) {
-    for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+    for (var n = node; n; n = n.parentElement) {
       var c = getComputedStyle(n).backgroundColor;
       var m = c.match(/rgba?\(([^)]+)\)/);
       if (m) {
@@ -549,14 +546,28 @@
   }
 
   function place(container, where, mode) {
-    var scope = where === "drawer" ? doc : mode === "append" ? container : doc;
+    var scope = where !== "drawer" && mode === "append" ? container : doc;
     var old = scope.querySelector("[data-trimmings=" + where + "]");
+    // Same products as now: leave the card alone, with the shopper's option and focus.
+    var key =
+      failedId +
+      candidates(where)
+        .map((c) => c.p.id)
+        .join();
+    if (old && old.key === key) return;
+    var focused = doc.activeElement;
+    var had = old && old.contains(focused);
+    if (had) rememberFocus(focused);
     var fresh = build(where);
+    fresh.key = key;
     if (old) old.replaceWith(fresh);
-    else if (mode === "append") container.append(fresh);
-    else if (mode === "after")
-      container.parentNode.insertBefore(fresh, container.nextSibling);
-    else container.parentNode.insertBefore(fresh, container);
+    else container[mode](fresh); // append, before or after
+    // Back to the same control of the same product, wherever it is now. If that product
+    // has gone, restoreFocus() picks the card in its place.
+    var li = had && focused.closest("li");
+    var same =
+      li && [...fresh.querySelectorAll("li")].find((n) => n.pid === li.pid);
+    if (same) same.querySelector("." + focused.classList[0]).focus();
     applyThemeColors(fresh);
     liveRegion(fresh.closest(MODAL));
   }
@@ -569,11 +580,8 @@
       var r = list[i],
         root = find(r.root);
       if (!root) continue;
-      var spot = r.into
-        ? root.querySelector(r.into)
-        : r.before
-          ? root.querySelector(r.before)
-          : null;
+      var sel = r.into || r.before;
+      var spot = sel && root.querySelector(sel);
       if (spot)
         return { el: spot, mode: r.into ? "append" : "before", name: r.name };
       if (!drawer && !r.into) return { el: root, mode: "after", name: r.name };
@@ -582,13 +590,14 @@
   }
 
   function findDrawer() {
-    if (cfg.drawer && cfg.drawer.mode === "off") {
+    var set = cfg.drawer || {};
+    if (set.mode === "off") {
       status = "off (cart page only)";
       return null;
     }
-    if (cfg.drawer && cfg.drawer.mode === "selector" && cfg.drawer.selector) {
+    if (set.mode === "selector" && set.selector) {
       try {
-        var t = find(cfg.drawer.selector);
+        var t = find(set.selector);
         status = t
           ? "found via your selector"
           : "your selector matched nothing";
@@ -631,11 +640,7 @@
    * print them, so shoppers would see "_upsell: abc". Hide just that line. Checkout
    * hides it already, and the property still reaches the order. */
   var PROP_RE = /^_upsell\s*:?\s*\S*$/;
-  var norm = (t) => {
-    return String(t || "")
-      .replace(/\s+/g, " ")
-      .trim();
-  };
+  var norm = (t) => t.replace(/\s+/g, " ").trim();
   function hideUpsellProperties() {
     // Cart forms, and every drawer the registry knows.
     var scopes = all(
@@ -648,7 +653,7 @@
       var w = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT),
         n;
       while ((n = w.nextNode())) {
-        if (n.nodeValue.indexOf("_upsell") === -1) continue;
+        if (!n.nodeValue.includes("_upsell")) continue;
         var el = n.parentElement;
         if (!el || el.closest("[data-trimmings]")) continue;
         while (
@@ -664,9 +669,7 @@
   }
 
   function badge() {
-    var b = doc.getElementById("trimmings-debug") || el("div");
-    b.id = "trimmings-debug";
-    b.className = "trimmings-debug";
+    var b = find(".trimmings-debug") || el("div", "trimmings-debug");
     b.setAttribute("role", "status");
     b.textContent = onCart
       ? "Bespoke cart page: " + cartStatus
@@ -690,9 +693,11 @@
         (onCart
           ? !slots.length && /^found/.test(cartStatus) && !section("cart-page")
           : findDrawer() && !section("drawer"))
-      )
+      ) {
         renderAll();
-      else {
+        // The theme redrew, most likely after its own add, and Dawn sends no event.
+        refreshCart();
+      } else {
         hideUpsellProperties();
         restoreFocus();
       }
@@ -706,7 +711,10 @@
     "cart:change",
     "trimmings:match", // trimmings-match.js has loaded
   ].forEach((ev) => {
-    doc.addEventListener(ev, refreshCart);
+    // Shopify's event comes before the cart has changed, with a promise for when it has.
+    doc.addEventListener(ev, (e) =>
+      Promise.resolve(e.promise).then(refreshCart, refreshCart),
+    );
   });
 
   // Rotating a phone or resizing can change how many suggestions fit.

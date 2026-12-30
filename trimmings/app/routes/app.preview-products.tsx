@@ -54,7 +54,7 @@ const PRODUCT_FIELDS = `
   id title status requiresSellingPlan
   options(first: 3) { name }
   featuredMedia { preview { image { url(transform: { maxWidth: 240 }) altText } } }
-  variants(first: 25) { nodes { id title price compareAtPrice availableForSale } }
+  variants(first: 100) { nodes { id title price compareAtPrice availableForSale } }
 `;
 
 const GID = /^gid:\/\/shopify\/(Collection|Product)\/\d+$/;
@@ -161,7 +161,11 @@ async function loadPreview(
   const products: PreviewProduct[] = nodes
     .filter((n) => !n.status || n.status === "ACTIVE")
     .map((n) => {
-      const variants = n.variants.nodes.map((v) => ({
+      // As the store: up to 25 options that can be bought.
+      const buyable = n.variants.nodes
+        .filter((v) => v.availableForSale)
+        .slice(0, 25);
+      const variants = buyable.map((v) => ({
         id: num(v.id),
         title: v.title,
         available: v.availableForSale,
@@ -176,7 +180,7 @@ async function loadPreview(
         id: num(n.id),
         title: n.title,
         url: "#",
-        available: !n.requiresSellingPlan && variants.some((v) => v.available),
+        available: !n.requiresSellingPlan && variants.length > 0,
         image: image?.url ?? null,
         imageAlt: image?.altText ?? n.title,
         options: (n.options ?? []).map((o) => o.name),

@@ -79,14 +79,17 @@
   /* The merchant's own pairs (Search & Discovery "complementary products") first, then
    * Shopify's related products. */
   function forProduct(id) {
+    // One list failing doesn't lose the other; both are asked again next time.
+    var failed = () => {
+      delete cache[id];
+      return [];
+    };
     return (cache[id] =
       cache[id] ||
-      Promise.all([ask(id, "complementary"), ask(id, "related")])
-        .then((lists) => lists[0].concat(lists[1]))
-        .catch(() => {
-          delete cache[id]; // try again next time; the usual list fills in
-          return [];
-        }));
+      Promise.all([
+        ask(id, "complementary").catch(failed),
+        ask(id, "related").catch(failed),
+      ]).then((lists) => lists[0].concat(lists[1])));
   }
 
   window.__trimmingsMatch = (items) => {

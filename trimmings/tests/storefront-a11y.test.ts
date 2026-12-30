@@ -802,3 +802,105 @@ test("slow recommendations: best sellers first, matches when they arrive", async
   assert.equal(await evaluate<string>(first), "Canvas tote");
   assert.equal(await waitFor<boolean>(`${first}==="Wax"`), true);
 });
+
+test("one failed recommendations request doesn't lose the other list", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "match-half",
+    `window.fetch=function(u){if(/complementary/.test(u))return Promise.reject(new Error("offline"));
+       return Promise.resolve({ok:true,json:function(){return Promise.resolve(/related/.test(u)?{products:[{id:51,title:"Wax",url:"/",available:true,options:["Title"],variants:[{id:1,title:"D",available:true,price:100}]}]}:{items:[{product_id:99}]})}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  assert.equal(
+    await evaluate<string>(
+      `document.querySelector('.trimmings__title').textContent`,
+    ),
+    "Wax",
+  );
+});
+
+// Dawn 15's product form redraws the drawer after its add and sends no event.
+test("a redraw after the theme's own add updates the suggestions, then settles", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "theme-add",
+    `window.__items=[];window.__reads=0;
+     window.fetch=function(){__reads++;return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:__items})}})};`,
+    ["storefront/trimmings.js"],
+  );
+  const titles = `[...document.querySelectorAll('.trimmings__title')].map(n=>n.textContent)`;
+  assert.ok((await evaluate<string[]>(titles)).includes("Canvas tote"));
+  await evaluate(
+    `(()=>{__items=[{product_id:1}];__reads=0;document.querySelector('[data-trimmings]').remove()})()`,
+  );
+  assert.equal(
+    await waitFor<boolean>(
+      `(t=>t.length>0&&!t.includes("Canvas tote"))(${titles})`,
+    ),
+    true,
+  );
+  await sleep(500);
+  assert.equal(await evaluate<number>("__reads"), 1, "no refresh loop");
+});
+
+// Shopify's event is sent before the request; Dawn 16 sends it too.
+test("a cart event's promise is waited for before the cart is read", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "event-promise",
+    `window.__items=[];
+     window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:__items})}})};`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{const e=new Event("shopify:cart:lines-update");e.promise=new Promise(r=>setTimeout(()=>{__items=[{product_id:1}];r()},300));document.dispatchEvent(e)})()`,
+  );
+  assert.equal(
+    await waitFor<boolean>(
+      `![...document.querySelectorAll('.trimmings__title')].some(n=>n.textContent==="Canvas tote")`,
+    ),
+    true,
+  );
+});
+
+test("a late match keeps the shopper's chosen option and their place", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  t.after(() => send("Emulation.setFocusEmulationEnabled", { enabled: false }));
+  await openStore(
+    "match-late-choice",
+    `window.fetch=function(u){var rec=/recommendations/.test(u);
+       return new Promise(function(r){if(rec)window.__go=(window.__go||[]).concat(r);else r()}).then(function(){return {ok:true,json:function(){return Promise.resolve(rec?{products:[{id:51,title:"Wax",url:"/",available:true,options:["Title"],variants:[{id:1,title:"D",available:true,price:100}]}]}:{items:[{product_id:99}]})}}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  const state = `(s=>({value:s.value,name:s.labels[0].textContent,price:s.closest('li').querySelector('.trimmings__price').textContent,focused:document.activeElement===s}))(document.querySelector('.trimmings__variant'))`;
+  await evaluate(
+    `(()=>{const s=document.querySelector('.trimmings__variant');s.focus();s.selectedIndex=s.options.length-1;s.dispatchEvent(new Event('change'))})()`,
+  );
+  const chosen = await evaluate<{ focused: boolean }>(state);
+  assert.equal(chosen.focused, true);
+  await evaluate(`__go.forEach(r=>r())`);
+  assert.equal(
+    await waitFor<boolean>(
+      `document.querySelector('.trimmings__title').textContent==="Wax"`,
+    ),
+    true,
+  );
+  assert.deepEqual(await evaluate(state), chosen);
+});

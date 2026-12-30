@@ -4,7 +4,19 @@
 
 export type CardStyle = "row" | "carousel" | "grid";
 export type ButtonStyle = "outline" | "filled";
-export type SourceMode = "bestsellers" | "collection" | "products";
+// "matched": Shopify's recommendations for what's in the cart, fetched on the storefront
+// (storefront/trimmings-match.js), with the best sellers list filling any gaps.
+export const SOURCE_MODES = [
+  "bestsellers",
+  "matched",
+  "collection",
+  "products",
+] as const;
+export type SourceMode = (typeof SOURCE_MODES)[number];
+
+/** Sources backed by the store's best sellers: nothing for the merchant to pick. */
+export const usesBestSellers = (mode: SourceMode): boolean =>
+  mode === "bestsellers" || mode === "matched";
 export type DrawerMode = "auto" | "selector" | "off";
 
 export interface UpsellConfig {
@@ -36,7 +48,7 @@ export function defaultConfig(offerId: string): UpsellConfig {
     // in the preview straight away.
     source: { mode: "bestsellers", collectionId: null, productIds: [] },
     style: "row",
-    heading: "Complete the look",
+    heading: "You may also like",
     buttonText: "Add",
     buttonStyle: "outline",
     showCompareAt: true,
@@ -67,9 +79,7 @@ export function validateConfig(input: unknown): {
     : null;
   if (!style) errors.style = "Choose a card style";
 
-  const mode: SourceMode = (
-    ["bestsellers", "collection", "products"] as const
-  ).includes(c.source?.mode as SourceMode)
+  const mode: SourceMode = SOURCE_MODES.includes(c.source?.mode as SourceMode)
     ? (c.source!.mode as SourceMode)
     : "bestsellers";
   const collectionId =
@@ -130,4 +140,12 @@ export function validateConfig(input: unknown): {
       drawer: { mode: drawerMode, selector },
     },
   };
+}
+
+/** What the card offers for a product, as trimmings-data.liquid does it: only options
+ * that can be bought, up to 25. Pick first, then cut: sold-out ones don't use up places. */
+export function buyableVariants<T extends { availableForSale: boolean }>(
+  variants: T[],
+): T[] {
+  return variants.filter((v) => v.availableForSale).slice(0, 25);
 }

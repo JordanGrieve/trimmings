@@ -29,7 +29,7 @@ import { requestLocale } from "../lib/money";
 
 // The pricing page: Free, or one unlimited plan priced by the store's Shopify plan.
 
-export const meta = () => [{ title: "Plan · Tack" }];
+export const meta = () => [{ title: "Plan · Bespoke" }];
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin } = await authenticate.admin(request);

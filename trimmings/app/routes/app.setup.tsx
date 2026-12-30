@@ -42,6 +42,7 @@ import {
 } from "../lib/setup-draft";
 import {
   MAX_PICKED_PRODUCTS,
+  usesBestSellers,
   validateConfig,
   type CardStyle,
   type DrawerMode,
@@ -113,7 +114,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
-export const meta = () => [{ title: "Upsell · Tack" }];
+export const meta = () => [{ title: "Upsell · Bespoke" }];
 
 interface SaveResult {
   ok: boolean;
@@ -240,7 +241,7 @@ const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
   3: {
     name: "Go live",
     heading: "Show it to shoppers",
-    intro: "Switch Tack on in your theme, then go live.",
+    intro: "Switch Bespoke on in your theme, then go live.",
   },
 };
 
@@ -494,7 +495,7 @@ export default function Setup() {
   const sourceKey = JSON.stringify(config.source);
   useEffect(() => {
     const q = new URLSearchParams();
-    if (config.source.mode === "bestsellers") {
+    if (usesBestSellers(config.source.mode)) {
       q.set("source", "bestsellers");
     } else if (config.source.mode === "collection") {
       if (config.source.collectionId)
@@ -633,25 +634,24 @@ export default function Setup() {
   // Only show products that belong to the current choice (not a stale response).
   const previewProducts =
     preview.state === "idle" ? (preview.data?.products ?? []) : [];
-  const sourceSummary =
-    config.source.mode === "bestsellers"
-      ? previewProducts.length
-        ? `${previewProducts
-            .slice(0, 3)
-            .map((p) => p.title)
-            .join(", ")}${previewProducts.length > 3 ? ", and more" : ""}`
-        : preview.data?.failed
-          ? "Your best sellers (preview unavailable)"
-          : "Loading your products…"
-      : config.source.mode === "collection"
-        ? config.source.collectionId
-          ? (titles[config.source.collectionId] ?? "Selected collection")
-          : "No collection picked yet"
-        : config.source.productIds.length
-          ? config.source.productIds
-              .map((id) => titles[id] ?? "Product")
-              .join(", ")
-          : "No products picked yet";
+  const sourceSummary = usesBestSellers(config.source.mode)
+    ? previewProducts.length
+      ? `${previewProducts
+          .slice(0, 3)
+          .map((p) => p.title)
+          .join(", ")}${previewProducts.length > 3 ? ", and more" : ""}`
+      : preview.data?.failed
+        ? "Your best sellers (preview unavailable)"
+        : "Loading your products…"
+    : config.source.mode === "collection"
+      ? config.source.collectionId
+        ? (titles[config.source.collectionId] ?? "Selected collection")
+        : "No collection picked yet"
+      : config.source.productIds.length
+        ? config.source.productIds
+            .map((id) => titles[id] ?? "Product")
+            .join(", ")
+        : "No products picked yet";
 
   const live = data.config.enabled;
   // Not Polaris `loading`: that disables the focused button, which drops keyboard focus
@@ -828,6 +828,11 @@ export default function Setup() {
                         "Your best sellers",
                         "No setup. Ranked by your recent sales and updated daily.",
                       ],
+                      [
+                        "matched",
+                        "Matches the cart",
+                        "Shopify's recommendations for the product in the cart. Best sellers fill any gaps.",
+                      ],
                       ["collection", "A collection", "Its best sellers first."],
                       [
                         "products",
@@ -841,7 +846,7 @@ export default function Setup() {
                       })
                     }
                   />
-                  {config.source.mode !== "bestsellers" && (
+                  {!usesBestSellers(config.source.mode) && (
                     <s-stack direction="inline" gap="base">
                       {config.source.mode === "collection" ? (
                         <s-button onClick={pickCollection}>
@@ -862,10 +867,20 @@ export default function Setup() {
                     <s-text type="strong">
                       {config.source.mode === "bestsellers"
                         ? "Showing now: "
-                        : "Selected: "}
+                        : config.source.mode === "matched"
+                          ? "Best sellers that fill gaps: "
+                          : "Selected: "}
                     </s-text>
                     {sourceSummary}
                   </s-paragraph>
+                  {config.source.mode === "matched" && (
+                    <s-banner tone="info">
+                      The preview shows your best sellers, because the match
+                      depends on each shopper&apos;s cart. To choose the pairs
+                      yourself, add complementary products in Shopify&apos;s
+                      free Search &amp; Discovery app.
+                    </s-banner>
+                  )}
                   {preview.data?.failed && (
                     <s-banner tone="warning">
                       We couldn&apos;t load your products for the preview just
@@ -873,7 +888,7 @@ export default function Setup() {
                       your store shows.
                     </s-banner>
                   )}
-                  {config.source.mode === "bestsellers" &&
+                  {usesBestSellers(config.source.mode) &&
                     preview.data?.fallback === "newest" && (
                       <s-banner tone="info">
                         Not enough recent sales to rank yet, so the card shows
@@ -960,7 +975,7 @@ export default function Setup() {
               {step === 3 && (
                 <s-stack direction="block" gap="base">
                   <s-stack direction="block" gap="small-200">
-                    <s-heading>Switch Tack on in your theme</s-heading>
+                    <s-heading>Switch Bespoke on in your theme</s-heading>
                     <s-paragraph>
                       Each button opens your theme editor in a new tab. Click{" "}
                       <s-text type="strong">Save</s-text> there, then come back.

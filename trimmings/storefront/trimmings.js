@@ -1,8 +1,8 @@
-/* global Shopify */
 /* Trimmings: cart upsell. Keep this small (Shopify suggests < 10 KB) and dependency-free.
  * Talks only to Shopify (cart endpoints / Shopify.actions). Never to our server.
  * All shop text is inserted with textContent, never innerHTML. */
-(function () {
+(() => {
+  /* global trapFocus */
   "use strict";
   if (window.__trimmings) return;
   window.__trimmings = true;
@@ -18,9 +18,11 @@
   }
   var cfg = data.config || {};
   if (!cfg.enabled) return;
+  var onCart = data.template == "cart";
 
   var DEBUG = /[?&]trimmings_debug=1/.test(location.search);
-  var ROOT = (window.Shopify && Shopify.routes && Shopify.routes.root) || "/";
+  var S = window.Shopify || {}; // Shopify adds `actions` to it later, on DOMContentLoaded
+  var ROOT = (S.routes && S.routes.root) || "/";
 
   /* Known cart drawers. `root` finds the drawer; `before` is the element we insert
    * the upsell above (usually the footer with the checkout button).
@@ -37,11 +39,6 @@
     },
     { name: "Dawn", root: "cart-drawer", before: ".drawer__footer" },
     {
-      name: "Dawn (legacy id)",
-      root: "#CartDrawer",
-      before: ".drawer__footer",
-    },
-    {
       name: "Generic",
       root: "[id*=CartDrawer],[class*=cart-drawer],[data-cart-drawer]",
       before: "[class*=footer],footer",
@@ -52,14 +49,17 @@
    * We insert above `before` (subtotal / checkout area), else after the cart form. */
   var CART_PAGE = [
     { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
+    { name: "Dawn", root: "cart-items" },
     { name: "Debut", root: "form.cart", before: ".cart__footer" },
-    { name: "Dawn", root: "cart-items", before: null },
     {
       name: "Generic",
       root: "form[action$='/cart'],form[action*='/cart?']",
       before: "[class*=footer],[class*=subtotal]",
     },
   ];
+
+  var find = (sel) => doc.querySelector(sel);
+  var all = (sel) => [...doc.querySelectorAll(sel)];
 
   var inCart = {};
   var BUSY = "aria-disabled"; // not `disabled`, which would drop keyboard focus
@@ -69,13 +69,16 @@
   var status = "not checked";
   var cartStatus = "not checked";
 
+  // A class starting "__" is one of the card's own parts: trimmings__title.
   function el(tag, cls, text) {
     var n = doc.createElement(tag);
-    if (cls) n.className = cls;
+    if (cls) n.className = cls.replace(/^__/, "trimmings__");
     if (text != null) n.textContent = text;
     return n;
   }
 
+  // Products matched to the cart (trimmings-match.js), shown before the usual list.
+  var matched = [];
   function candidates(place) {
     var max = Math.max(1, Math.min(cfg.maxItems || 3, 8));
     // A two-up grid taller than one row pushes checkout off small screens.
@@ -83,12 +86,16 @@
     // Short screens (phones): fewer suggestions in the drawer, so the theme's
     // checkout button stays near the top of the drawer. The cart page keeps them all.
     if (place === "drawer") max = Math.min(max, drawerLimit());
-    return (data.products || [])
-      .filter(function (p) {
-        return p.available && !inCart[p.id];
+    var seen = {};
+    return matched
+      .concat(data.products || [])
+      .filter((p) => {
+        var ok = p.available && !inCart[p.id] && !seen[p.id];
+        seen[p.id] = true;
+        return ok;
       })
-      .map(function (p) {
-        var v = (p.variants || []).filter(function (x) {
+      .map((p) => {
+        var v = (p.variants || []).filter((x) => {
           return x.available;
         });
         return v.length ? { p: p, variants: v } : null;
@@ -107,10 +114,10 @@
   var MODAL = "[aria-modal=true],dialog";
   function liveRegion(host) {
     host = host && host.isConnected ? host : doc.body;
-    for (var i = 0; i < host.children.length; i++) {
-      if (host.children[i].classList.contains("trimmings-status"))
-        return host.children[i];
-    }
+    var old = [...host.children].find((n) =>
+      n.classList.contains("trimmings-status"),
+    );
+    if (old) return old;
     // aria-live, not role=status, and the text swapped for a new node in one go: in
     // Horizon's drawer NVDA said nothing for a role=status <p> emptied and refilled
     // 50 ms later, but spoke both of these (2026-12-03). A new node each time means
@@ -144,12 +151,10 @@
     movedAt = 0,
     inputAt = 0,
     saying = 0; // kept by the watchers in start()
-  function now() {
-    return Date.now();
-  }
+  var now = Date.now;
   // Quoted: `where` is "" after a reload, and [data-trimmings=] would throw.
   function section(where) {
-    return doc.querySelector("[data-trimmings='" + where + "']");
+    return find("[data-trimmings='" + where + "']");
   }
   function sayWhenStill(msg, where, host) {
     var id = ++saying,
@@ -173,7 +178,7 @@
       if (t - t0 < WINDOW) setTimeout(tick, 100);
       // 2 s on, so speech already queued is never cut short.
       else
-        setTimeout(function () {
+        setTimeout(() => {
           if (id === saying && r) r.textContent = "";
         }, 2000);
     })();
@@ -189,6 +194,7 @@
   }
 
   var uid = 0;
+  var picked = {}; // product id: the option the shopper chose, kept when the card is redrawn
   function build(place) {
     var items = candidates(place);
     var wrap = el("section", "trimmings trimmings--" + (cfg.style || "row"));
@@ -201,28 +207,29 @@
     // In a drawer the theme's own title is usually an h2, so ours sits below it.
     var h = el(
       place === "drawer" ? "h3" : "h2",
-      "trimmings__heading",
+      "__heading",
       cfg.heading || "You may also like",
     );
     h.id = "trimmings-h-" + place + "-" + ++uid;
-    h.tabIndex = -1; // focus target if the list empties after an add
     wrap.setAttribute("aria-labelledby", h.id);
-    wrap.append(h);
-    var list = el("ul", "trimmings__list");
-    items.forEach(function (it) {
+    var list = el("ul", "__list");
+    items.forEach((it) => {
       list.append(card(it));
     });
-    wrap.append(list);
+    wrap.append(h, list);
     return wrap;
   }
 
   function card(it) {
-    var p = it.p,
-      v = it.variants[0];
-    var li = el("li", "trimmings__card");
+    var p = it.p;
+    var chosen = () =>
+      it.variants.find((x) => x.id == picked[p.id]) || it.variants[0];
+    var v = chosen();
+    var li = el("li", "__card");
+    li.pid = p.id;
     if (p.image) {
       // Decorative: the product name is the link right next to it.
-      var img = el("img", "trimmings__img");
+      var img = el("img", "__img");
       img.src = p.image;
       img.alt = "";
       img.loading = "lazy";
@@ -230,23 +237,20 @@
       img.height = 120;
       li.append(img);
     }
-    var info = el("div", "trimmings__info");
-    var a = el("a", "trimmings__title", p.title);
+    var info = el("div", "__info");
+    var a = el("a", "__title", p.title);
     a.href = p.url;
     info.append(a);
 
-    var price = el("p", "trimmings__price");
+    var price = el("p", "__price");
     function showPrice(x) {
       price.textContent = "";
       if (cfg.showCompareAt && x.compareAt) {
-        var was = el("s", "trimmings__was");
-        was.append(vh("Original price "));
-        was.append(x.compareAt);
-        price.append(was);
-        price.append(" ");
-        price.append(vh("Sale price "));
+        var was = el("s", "__was");
+        was.append(vh("Original price "), x.compareAt);
+        price.append(was, " ", vh("Sale price "));
       }
-      price.append(el("span", "trimmings__now", x.price));
+      price.append(el("span", "__now", x.price));
     }
     showPrice(v);
     info.append(price);
@@ -256,31 +260,29 @@
       var sid = "trimmings-v-" + p.id + "-" + ++uid;
       // Visible label: the product's own option names ("Size", "Size / Colour").
       // Screen readers also hear the product: "Size for Silk scarf".
-      var names = (p.options || []).filter(function (o) {
+      var names = (p.options || []).filter((o) => {
         return o && o !== "Title";
       });
       var lab = el(
         "label",
-        "trimmings__label",
+        "__label",
         names.length ? names.join(" / ") : "Option",
       );
       lab.append(vh(" for " + p.title));
       lab.htmlFor = sid;
-      select = el("select", "trimmings__variant");
+      select = el("select", "__variant");
       select.id = sid;
-      it.variants.forEach(function (x) {
+      it.variants.forEach((x) => {
         var o = el("option", null, x.title);
         o.value = x.id;
         select.append(o);
       });
-      select.addEventListener("change", function () {
-        var x = it.variants.filter(function (y) {
-          return String(y.id) === select.value;
-        })[0];
-        if (x) showPrice(x);
+      select.addEventListener("change", () => {
+        picked[p.id] = select.value;
+        showPrice(chosen());
       });
-      info.append(lab);
-      info.append(select);
+      select.value = v.id;
+      info.append(lab, select);
     }
     if (failedId === p.id) showAddError(info);
     li.append(info);
@@ -289,14 +291,14 @@
     // users can say the visible word ("Add"); the accessible name starts with it.
     var btn = el(
       "button",
-      "trimmings__add trimmings__add--" + (cfg.buttonStyle || "outline"),
+      "__add trimmings__add--" + (cfg.buttonStyle || "outline"),
       cfg.buttonText || "Add",
     );
     btn.type = "button";
     btn.append(vh(" " + p.title));
-    btn.addEventListener("click", function () {
+    btn.addEventListener("click", () => {
       // A press on a busy Add isn't the shopper moving on: keep putting focus back.
-      if (btn.getAttribute(BUSY) === "true") return (inputAt = 0);
+      if (btn.getAttribute(BUSY)) return (inputAt = 0);
       add(select ? select.value : v.id, btn, p, info);
     });
     li.append(btn);
@@ -304,18 +306,22 @@
   }
 
   /* Remember where keyboard focus was in our card so a re-render doesn't drop it
-   * back to the top of the page. Kept for 2 s, because themes like Dawn re-render the
-   * whole drawer around the add; each time we re-place the card we put focus
-   * back, but only while it's lost (on <body>), never taking it from somewhere else. */
+   * back to the top of the page. Kept for a while, because themes like Dawn re-render
+   * the whole drawer around the add; each time we re-place the card we put focus back,
+   * but only while it's lost (on <body>), never taking it from somewhere else. It goes
+   * to the same control of the same product, wherever that is now, so Enter never adds
+   * a different one; only if the product has gone, to the card in its place. */
   var pendingFocus = null;
   var AFTER_RELOAD = "trimmings:after-add";
-  function rememberFocus(btn) {
-    var s = btn.closest("[data-trimmings]");
+  function rememberFocus(node) {
+    var s = node.closest("[data-trimmings]");
     if (!s) return;
-    var cards = [].slice.call(s.querySelectorAll(".trimmings__card"));
+    var li = node.closest("li");
     pendingFocus = {
       where: s.getAttribute("data-trimmings"),
-      index: cards.indexOf(btn.closest(".trimmings__card")),
+      pid: li && li.pid,
+      part: "." + node.classList[0],
+      index: [...s.querySelectorAll("li")].indexOf(li),
       at: now(),
       until: now() + 8000,
     };
@@ -331,31 +337,29 @@
     var a = doc.activeElement;
     if (a && a !== doc.body && a.isConnected) return;
     var s = section(f.where);
-    if (
-      !s ||
-      s.hidden ||
-      !s.getClientRects().length ||
-      getComputedStyle(s).visibility === "hidden"
-    )
-      return;
-    var btns = s.querySelectorAll(".trimmings__add");
-    var target =
-      btns[Math.min(Math.max(f.index, 0), btns.length - 1)] ||
-      s.querySelector(".trimmings__heading");
+    if (!s || getComputedStyle(s).visibility === "hidden") return;
+    var cards = [...s.querySelectorAll("li")];
+    var li =
+      cards.find((n) => n.pid === f.pid) ||
+      cards[Math.max(f.index, 0)] ||
+      cards.pop();
+    var target = li
+      ? li.querySelector(f.part) || li.querySelector("button")
+      : s.closest("[tabindex]"); // nothing left to suggest: Dawn's drawer itself
     if (target) target.focus();
   }
 
   // Shown as well as said: not everyone uses a screen reader. Not a live region (the
   // failure is already spoken), so it is read once, in place.
   function showAddError(info) {
-    info.append(el("p", "trimmings__error", "Couldn't add. Try again."));
+    info.append(el("p", "__error", "Couldn't add. Try again."));
   }
 
   function add(variantId, btn, p, info) {
     var title = p.title;
     failedId = 0;
     // Every card's, not just the last: two adds can fail at once.
-    doc.querySelectorAll(".trimmings__error").forEach((n) => n.remove());
+    all(".trimmings__error").forEach((n) => n.remove());
     btn.setAttribute(BUSY, "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
@@ -368,18 +372,18 @@
     // (trimmings-test, 2026-12-03); with this, the real message is the second.
     liveRegion(host).append(el("span"));
     if (btn.contains(doc.activeElement)) rememberFocus(btn); // contains() includes btn itself
-    var idle = function () {
+    var idle = () => {
       btn.removeAttribute(BUSY);
       btn.classList.remove("is-busy");
     };
-    var ok = function () {
+    var ok = () => {
       sayWhenStill(title + " added to your cart.", where, host);
       // Themes may redraw well after the add on a slow network: keep putting focus back.
       if (pendingFocus) pendingFocus.until = now() + WINDOW;
       idle();
       refreshCart();
     };
-    var fail = function () {
+    var fail = () => {
       sayWhenStill(
         "Sorry, " + title + " could not be added. Please try again.",
         where,
@@ -391,83 +395,139 @@
       if (info.isConnected) showAddError(info);
       else renderAll();
     };
-    var A = window.Shopify && Shopify.actions;
-    if (A && typeof A.updateCart === "function") {
-      A.updateCart(
-        {
-          lines: [
-            {
-              merchandiseId: "gid://shopify/ProductVariant/" + variantId,
-              quantity: 1,
-              attributes: attrs,
-            },
-          ],
-        },
-        { event: { context: "dialog" } },
-      ).then(function (r) {
-        if (r && r.userErrors && r.userErrors.length) fail();
-        else ok();
-      }, fail);
+    var dawn = dawnCart();
+    if (!dawn && S.actions && S.actions.updateCart) {
+      S.actions
+        .updateCart(
+          {
+            lines: [
+              {
+                merchandiseId: "gid://shopify/ProductVariant/" + variantId,
+                quantity: 1,
+                attributes: attrs,
+              },
+            ],
+          },
+          { event: { context: "dialog" } },
+        )
+        .then((r) => {
+          if (r && r.userErrors && r.userErrors.length) fail();
+          else ok();
+        }, fail);
       return;
+    }
+    // The full cart page is reloaded; only an open drawer is redrawn in place.
+    var drawer = !onCart && dawn;
+    var body = {
+      items: [
+        {
+          id: Number(variantId),
+          quantity: 1,
+          properties: { _upsell: attrs[0].value },
+        },
+      ],
+    };
+    if (drawer) {
+      body.sections = drawer.getSectionsToRender().map((s) => s.id);
+      body.sections_url = location.pathname;
     }
     fetch(ROOT + "cart/add.js", {
       method: "POST",
       headers: { "Content-Type": "application/json" }, // .js endpoints always answer JSON
-      body: JSON.stringify({
-        items: [
-          {
-            id: Number(variantId),
-            quantity: 1,
-            properties: { _upsell: attrs[0].value },
-          },
-        ],
-      }),
-    }).then(function (res) {
-      if (!res.ok) {
-        fail();
-        return;
-      }
-      // No standard way to refresh an unknown theme's drawer: reload is ugly but
-      // correct. Carry the message and the keyboard position across the reload.
-      try {
-        sessionStorage.setItem(
-          AFTER_RELOAD,
-          JSON.stringify({
-            msg: title + " added to your cart.",
-            focus: pendingFocus
-              ? { where: pendingFocus.where, index: pendingFocus.index }
-              : null,
-          }),
-        );
-      } catch (e) {
-        /* private mode: the reload still works */
-      }
-      location.reload();
+      body: JSON.stringify(body),
+    }).then((res) => {
+      if (!res.ok) return fail();
+      if (!drawer) return reload(title);
+      return res
+        .json()
+        .then((cart) => {
+          drawer.classList.remove("is-empty");
+          rememberFocus(doc.activeElement); // they may have tabbed on to another card
+          // renderContents opens the drawer too. It already is, unless the shopper has
+          // just closed it: leave it as they have it.
+          drawer.open = () => {};
+          drawer.renderContents(cart);
+          ok();
+          setTimeout(() => {
+            delete drawer.open;
+            // Dawn's focus trap still points at the buttons it just replaced, so Tab
+            // could leave the drawer. Set it again (Dawn's own global function; v16's
+            // open() no longer does this for an open drawer), then give focus back.
+            if (!window.trapFocus || !drawer.classList.contains("active"))
+              return;
+            trapFocus(find("#CartDrawer"), find(".drawer__inner"));
+            if (pendingFocus && inputAt <= pendingFocus.at) {
+              doc.activeElement.blur();
+              restoreFocus();
+            }
+          }, 60);
+        })
+        .catch(() => {
+          reload(title); // it was added; show the real cart
+        });
     }, fail);
   }
 
+  /* Dawn-style themes, while Shopify's own updateCart is in charge. Its refresh there
+   * redraws only the lines: the subtotal and the header count stayed at the old cart,
+   * and the cart page's markup was put in the drawer (trimmings-test, 2026-12-30;
+   * reported at community.shopify.dev/t/38730). So add the way Dawn's own product form
+   * does, and let the theme's code redraw. */
+  function dawnCart() {
+    var c = find(onCart ? "cart-items" : "cart-drawer");
+    var u = S.actions && S.actions.updateCart;
+    if (!c || !c.getSectionsToRender || (u && u.isDefault && !u.isDefault()))
+      return null;
+    return onCart || c.renderContents ? c : null;
+  }
+
+  // Reload to show the real cart, carrying the message and keyboard position across.
+  function reload(title) {
+    try {
+      sessionStorage.setItem(
+        AFTER_RELOAD,
+        JSON.stringify({
+          msg: title + " added to your cart.",
+          focus: pendingFocus,
+        }),
+      );
+    } catch (e) {
+      /* private mode: the reload still works */
+    }
+    location.reload();
+  }
+
+  var refreshes = 0;
   function refreshCart() {
+    var n = ++refreshes; // a newer refresh replaces one still waiting
     return fetch(ROOT + "cart.js")
-      .then(function (r) {
+      .then((r) => {
         return r.json();
       })
-      .then(function (cart) {
+      .then((cart) => {
+        if (n !== refreshes) return matched;
+        var items = cart.items || [];
         inCart = {};
-        (cart.items || []).forEach(function (i) {
+        items.forEach((i) => {
           inCart[i.product_id] = true;
         });
-        renderAll();
+        // Only on the page if the merchant chose "Matches the cart". Never rejects.
+        return window.__trimmingsMatch ? window.__trimmingsMatch(items) : [];
       })
-      .catch(function () {
-        renderAll();
-      });
+      .then((list) => {
+        if (n === refreshes) matched = list;
+      })
+      .catch(() => {
+        /* cart unknown: the usual list still works */
+      })
+      .then(renderAll);
   }
 
   /* Take the theme's own text and background colours from where the card sits, so
    * the filled button is the theme's colours swapped: its contrast always equals
    * the theme's body-text contrast, on light and dark themes alike. */
   function solidBackground(node) {
-    for (var n = node; n && n.nodeType === 1; n = n.parentElement) {
+    for (var n = node; n; n = n.parentElement) {
       var c = getComputedStyle(n).backgroundColor;
       var m = c.match(/rgba?\(([^)]+)\)/);
       if (m) {
@@ -488,14 +548,21 @@
   }
 
   function place(container, where, mode) {
-    var scope = where === "drawer" ? doc : mode === "append" ? container : doc;
+    var scope = where !== "drawer" && mode === "append" ? container : doc;
     var old = scope.querySelector("[data-trimmings=" + where + "]");
+    // Same products as now: leave the card alone, with the shopper's option and focus.
+    var key =
+      failedId +
+      candidates(where)
+        .map((c) => c.p.id)
+        .join();
+    if (old && old.key === key) return;
+    if (old && old.contains(doc.activeElement))
+      rememberFocus(doc.activeElement);
     var fresh = build(where);
+    fresh.key = key;
     if (old) old.replaceWith(fresh);
-    else if (mode === "append") container.append(fresh);
-    else if (mode === "after")
-      container.parentNode.insertBefore(fresh, container.nextSibling);
-    else container.parentNode.insertBefore(fresh, container);
+    else container[mode](fresh); // append, before or after
     applyThemeColors(fresh);
     liveRegion(fresh.closest(MODAL));
   }
@@ -506,18 +573,10 @@
   function locate(list, drawer) {
     for (var i = 0; i < list.length; i++) {
       var r = list[i],
-        root;
-      try {
-        root = doc.querySelector(r.root);
-      } catch (e) {
-        continue;
-      }
+        root = find(r.root);
       if (!root) continue;
-      var spot = r.into
-        ? root.querySelector(r.into)
-        : r.before
-          ? root.querySelector(r.before)
-          : null;
+      var sel = r.into || r.before;
+      var spot = sel && root.querySelector(sel);
       if (spot)
         return { el: spot, mode: r.into ? "append" : "before", name: r.name };
       if (!drawer && !r.into) return { el: root, mode: "after", name: r.name };
@@ -526,13 +585,14 @@
   }
 
   function findDrawer() {
-    if (cfg.drawer && cfg.drawer.mode === "off") {
+    var set = cfg.drawer || {};
+    if (set.mode === "off") {
       status = "off (cart page only)";
       return null;
     }
-    if (cfg.drawer && cfg.drawer.mode === "selector" && cfg.drawer.selector) {
+    if (set.mode === "selector" && set.selector) {
       try {
-        var t = doc.querySelector(cfg.drawer.selector);
+        var t = find(set.selector);
         status = t
           ? "found via your selector"
           : "your selector matched nothing";
@@ -554,16 +614,15 @@
   }
 
   function renderAll() {
-    var slots = doc.querySelectorAll(SLOTS);
-    for (var i = 0; i < slots.length; i++)
-      place(slots[i], "cart-page", "append");
-    if (data.template === "cart" && !slots.length) {
+    var slots = all(SLOTS);
+    slots.forEach((n) => place(n, "cart-page", "append"));
+    if (onCart && !slots.length) {
       var spot = findCartPage();
       if (spot) place(spot.el, "cart-page", spot.mode);
     } else if (slots.length) {
       cartStatus = "found (app block)";
     }
-    if (data.template !== "cart") {
+    if (!onCart) {
       var target = findDrawer();
       if (target) place(target.el, "drawer", target.mode);
     }
@@ -576,47 +635,40 @@
    * print them, so shoppers would see "_upsell: abc". Hide just that line. Checkout
    * hides it already, and the property still reaches the order. */
   var PROP_RE = /^_upsell\s*:?\s*\S*$/;
-  var norm = function (t) {
-    return String(t || "")
-      .replace(/\s+/g, " ")
-      .trim();
-  };
+  var norm = (t) => t.replace(/\s+/g, " ").trim();
   function hideUpsellProperties() {
     // Cart forms, and every drawer the registry knows.
-    var scopes = doc.querySelectorAll(
+    var scopes = all(
       "form[action*='/cart']," +
-        REGISTRY.map(function (r) {
+        REGISTRY.map((r) => {
           return r.root;
         }).join(),
     );
-    for (var i = 0; i < scopes.length; i++) {
-      var w = doc.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT),
+    scopes.forEach((scope) => {
+      var w = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT),
         n;
       while ((n = w.nextNode())) {
-        if (n.nodeValue.indexOf("_upsell") === -1) continue;
+        if (!n.nodeValue.includes("_upsell")) continue;
         var el = n.parentElement;
         if (!el || el.closest("[data-trimmings]")) continue;
         while (
           el.parentElement &&
-          el.parentElement !== scopes[i] &&
+          el.parentElement !== scope &&
           PROP_RE.test(norm(el.parentElement.textContent))
         ) {
           el = el.parentElement;
         }
         if (PROP_RE.test(norm(el.textContent))) el.style.display = "none";
       }
-    }
+    });
   }
 
   function badge() {
-    var b = doc.getElementById("trimmings-debug") || el("div");
-    b.id = "trimmings-debug";
-    b.className = "trimmings-debug";
+    var b = find(".trimmings-debug") || el("div", "trimmings-debug");
     b.setAttribute("role", "status");
-    b.textContent =
-      data.template === "cart"
-        ? "Tack cart page: " + cartStatus
-        : "Tack drawer: " + status + " (open the drawer to re-check)";
+    b.textContent = onCart
+      ? "Bespoke cart page: " + cartStatus
+      : "Bespoke drawer: " + status + " (open the drawer to re-check)";
     if (!b.parentNode) doc.body.append(b);
   }
 
@@ -628,23 +680,19 @@
     queued = true;
     // A timer, not requestAnimationFrame: rAF is paused in hidden tabs, so a drawer
     // re-rendered in the background would otherwise stay without the card.
-    setTimeout(function () {
+    setTimeout(() => {
       queued = false;
-      var drawerOk =
-        data.template === "cart" || !findDrawer() || section("drawer");
-      var slotsOk = true;
-      var slots = doc.querySelectorAll(SLOTS);
-      for (var i = 0; i < slots.length; i++)
-        if (!slots[i].querySelector("[data-trimmings]")) slotsOk = false;
+      var slots = all(SLOTS);
       if (
-        data.template === "cart" &&
-        !slots.length &&
-        cartStatus.indexOf("found") === 0 &&
-        !section("cart-page")
-      )
-        slotsOk = false;
-      if (!drawerOk || !slotsOk) renderAll();
-      else {
+        slots.some((n) => !n.querySelector("[data-trimmings]")) ||
+        (onCart
+          ? !slots.length && /^found/.test(cartStatus) && !section("cart-page")
+          : findDrawer() && !section("drawer"))
+      ) {
+        renderAll();
+        // The theme redrew, most likely after its own add, and Dawn sends no event.
+        refreshCart();
+      } else {
         hideUpsellProperties();
         restoreFocus();
       }
@@ -656,14 +704,18 @@
     "cart:updated",
     "cart:refresh",
     "cart:change",
-  ].forEach(function (ev) {
-    doc.addEventListener(ev, refreshCart);
+    "trimmings:match", // trimmings-match.js has loaded
+  ].forEach((ev) => {
+    // Shopify's event comes before the cart has changed, with a promise for when it has.
+    doc.addEventListener(ev, (e) =>
+      Promise.resolve(e.promise).then(refreshCart, refreshCart),
+    );
   });
 
   // Rotating a phone or resizing can change how many suggestions fit.
   // Re-renders only when the limit itself changes, so no debounce is needed.
   var lastLimit = drawerLimit();
-  window.addEventListener("resize", function () {
+  window.addEventListener("resize", () => {
     if (drawerLimit() !== lastLimit) {
       lastLimit = drawerLimit();
       renderAll();
@@ -671,7 +723,7 @@
   });
 
   function start() {
-    // Back from a reload after an add (themes without Shopify.actions): say it
+    // Back from a reload after an add (a cart page, or no Shopify.actions): say it
     // worked, and return keyboard focus to the card if it's on this page.
     try {
       var after = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) || "null");
@@ -682,35 +734,34 @@
         // text already in it isn't spoken).
         liveRegion();
         sayWhenStill(after.msg, "");
-        if (after.focus)
-          pendingFocus = {
-            where: after.focus.where,
-            index: after.focus.index,
-            at: now(),
-            until: now() + 8000,
-          };
+        pendingFocus =
+          after.focus &&
+          Object.assign(after.focus, { at: now(), until: now() + 8000 });
       }
     } catch (e) {
       /* ignore */
     }
     refreshCart();
+    // Dawn's own message for a cart change: on its cart page nothing else tells us.
+    if (window.subscribe && find("cart-items"))
+      window.subscribe("cart-update", refreshCart);
     // For sayWhenStill: when the page last changed, when focus last moved without a
     // key or pointer press just before it (so not the shopper), and when they pressed one.
-    var changed = function () {
+    var changed = () => {
       changedAt = now();
     };
-    var moved = function () {
+    var moved = () => {
       changed();
       if (changedAt - inputAt > 300) movedAt = changedAt;
     };
-    var input = function () {
+    var input = () => {
       inputAt = now();
     };
-    new MutationObserver(function () {
+    new MutationObserver(() => {
       changed();
       ensure();
     }).observe(doc.body, { childList: true, subtree: true });
-    ["focusin", "focusout", "keydown", "pointerdown"].forEach(function (ev, i) {
+    ["focusin", "focusout", "keydown", "pointerdown"].forEach((ev, i) => {
       doc.addEventListener(ev, i < 2 ? moved : input, true);
     });
   }

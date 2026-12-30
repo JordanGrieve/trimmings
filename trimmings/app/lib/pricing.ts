@@ -12,11 +12,11 @@ export type TierKey = "basic" | "grow" | "advanced";
 export type PlanKey = "free" | TierKey;
 
 // The name merchants see on their Shopify bill. The app was renamed from Trimmings to
-// Tack on 2026-12-07. Shopify keeps a subscription's name as it was approved, so one
-// approved before the rename still carries the old name: it is the same plan
-// (`named`), and switching to Free cancels it like any other.
-const BRAND = "Tack";
-const FORMER_BRAND = "Trimmings";
+// Tack on 2026-12-07, then to Bespoke on 2026-12-30. Shopify keeps a subscription's
+// name as it was approved, so one approved before a rename still carries the old name:
+// it is the same plan (`named`), and switching to Free cancels it like any other.
+const BRAND = "Bespoke";
+const FORMER_BRANDS = ["Tack", "Trimmings"];
 
 export const FREE_ORDER_LIMIT = 20;
 export const OVERAGE_BASIS_POINTS = 200; // 2%
@@ -64,10 +64,10 @@ export const PAYG = Object.fromEntries(
   ]),
 ) as Record<TierKey, { name: string; capCents: number; terms: string }>;
 
-/** A subscription carries this plan's name, as it is now or as it was before the rename. */
+/** A subscription carries this plan's name, as it is now or as it was before a rename. */
 const named = (planName: string, subscriptionName: string | null | undefined) =>
   subscriptionName === planName ||
-  subscriptionName === planName.replace(BRAND, FORMER_BRAND);
+  FORMER_BRANDS.some((b) => subscriptionName === planName.replace(BRAND, b));
 
 /** The usage plan this replaced; active ones are cancelled when seen. */
 export const LEGACY_PLAN_NAMES = ["Trimmings Pay As You Grow"];

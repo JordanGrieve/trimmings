@@ -1,7 +1,7 @@
 # Trimmings: Cart Drawer Upsell
 
-Merchants know the app as **Tack** ("Tack Cart Upsell Cart Drawer" on the App Store,
-since 2026-12-07). The code, repo and infrastructure keep the name Trimmings.
+Merchants know the app as **Bespoke** ("Bespoke Cart Upsell" on the App Store,
+since 2026-12-30). The code, repo and infrastructure keep the name Trimmings.
 
 A Shopify app that adds product suggestions to a store's **own** cart drawer and cart page, then shows every upsell sale linked to its real Shopify order.
 

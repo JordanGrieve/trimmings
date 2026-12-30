@@ -253,7 +253,7 @@ export async function chargeOverage(
           amount: (Number(feeCents) / 100).toFixed(2),
           currencyCode: "USD",
         },
-        desc: `Tack: 2% of card sales on order ${order.orderName}`,
+        desc: `Bespoke: 2% of card sales on order ${order.orderName}`,
         key: key(shopId, orderId),
       },
     },

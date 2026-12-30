@@ -1,4 +1,4 @@
-# App Store submission checklist (Tack, cart upsell card)
+# App Store submission checklist (Bespoke, cart upsell card)
 
 As of 3 Dec 2026, for the app as built: a theme app extension (app embed for the cart
 drawer, app block for the cart page), Billing API plans, compliance webhooks. The
@@ -14,8 +14,8 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
 
 ## 1. Account and access (you, in the Partner / Dev Dashboard)
 - [ ] **Rename the apps in the Dev Dashboard** if the release hasn't already: the
-      production app to "Tack Cart Upsell Cart Drawer" and staging to "Tack Staging"
-      (they were "Trimmings" and "Trimmings Staging" until 7 Dec 2026;
+      production app to "Bespoke Cart Upsell" and staging to "Bespoke Staging"
+      (they were "Trimmings", then "Tack", in earlier releases;
       `shopify app deploy` sends the `name` from each config).
 - [ ] **Partner registration** ($19) and **Public distribution** for the production app
       (client_id `1a7e9c25090e1677839300fc23fb026e`, Waypoint Group org).
@@ -25,7 +25,7 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
       store, so sales counts, the Free 20-order limit and best-seller ranking can't work.
       Step by step, with our answers for the form: `docs/protected-customer-data.md`.
       For the dev store, saving the request is enough (no review), so do it for
-      "Tack Staging" first.
+      "Bespoke Staging" first.
 - [ ] Then **uncomment the order webhooks** in `trimmings/shopify.app.toml`
       (`orders/*`, `refunds/create`, marked TODO), release with
       `shopify app deploy --config shopify.app.toml`, and check order sync on
@@ -52,7 +52,7 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
         2. In the Dev Dashboard, open the production app → Settings → IP allowlist → Manage and
            add the three IPs. Keep Railway's outbound IPv6 off.
         3. Run test (it replays the last 30 days of traffic), then Enforce.
-        4. Repeat for "Tack Staging" with staging's IPs.
+        4. Repeat for "Bespoke Staging" with staging's IPs.
 - [ ] **Emergency developer contact** (email and phone) on the Partner account.
 - [ ] **API contact email** without the word "Shopify".
 - [ ] **App icon** 1200 × 1200 px, JPEG or PNG. Draft: `assets/app-icon-1200.png`
@@ -63,7 +63,7 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
 - [ ] **Railway encryption at rest**: confirm that the database disk and backups are
       encrypted. Ask Railway support, or read the SOC 2 report at trust.railway.com.
       The protected-data form asks about it.
-- [ ] **A separate "Tack Dev" app** for `npm run dev`: create it in the Dev
+- [ ] **A separate "Bespoke Dev" app** for `npm run dev`: create it in the Dev
       Dashboard and give me its client ID. Local development uses the production
       app's credentials today (ENGINEERING.md §12).
 
@@ -91,11 +91,12 @@ and 2 to review, all three fixed in PR #22. Re-run it before submitting.
 Copy for every field, the pricing table, screenshot list, screencast steps and reviewer
 instructions: `docs/app-store-listing.md`.
 
-- [ ] App name: **Tack Cart Upsell Cart Drawer** (28 of 30 characters, chosen 7 Dec
-      2026; the top "cart upsell" results all pair a short brand with those search
-      phrases). The same name is in `shopify.app.toml`, and the listing must match it.
-- [ ] **Trademark check on "Tack"** before it goes on the listing. Nearest App Store
-      name on 7 Dec 2026: "TackOn: Cart Fees & Surcharges".
+- [ ] App name: **Bespoke Cart Upsell** (19 of 30 characters, chosen 30 Dec
+      2026, replacing "Tack Cart Upsell Cart Drawer"). The same name is in
+      `shopify.app.toml`, and the listing must match it.
+- [ ] **Trademark check on "Bespoke"** before it goes on the listing. Web searches
+      on 30 Dec 2026 found no App Store app with this name; the trade mark registers
+      were not checked. It is an ordinary word, so it may be hard to protect.
 - [ ] Subtitle and details: what it does, no statistics, revenue claims, reviews,
       links or prices outside the pricing section.
 - [ ] Pricing section matching the Billing API exactly: Free (20 orders a month with a

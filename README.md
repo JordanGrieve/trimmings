@@ -1,11 +1,11 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# Tack (Trimmings)
+# Bespoke (Trimmings)
 
 A Shopify app for merchants that adds product suggestions to a store's own cart drawer
 and cart page, and counts the sales they bring in against real Shopify orders.
 
-Merchants know the app as **Tack** ("Tack Cart Upsell Cart Drawer"). The code, this
+Merchants know the app as **Bespoke** ("Bespoke Cart Upsell"). The code, this
 repo and the infrastructure keep its working name, **Trimmings**.
 
 **Status:** before launch. The app runs in production on Railway but is not on the
@@ -20,7 +20,7 @@ itself opens inside the Shopify admin).
 
 ## About
 
-Most upsell apps replace the store's cart with their own. Tack puts a small card of
+Most upsell apps replace the store's cart with their own. Bespoke puts a small card of
 suggested products inside the cart the theme already has, so the store keeps its
 design, its speed and its checkout.
 

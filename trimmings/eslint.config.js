@@ -23,10 +23,7 @@ export default [
   includeIgnoreFile(fileURLToPath(new URL(".gitignore", import.meta.url))),
   // Generated (minified) from storefront/trimmings.js
   {
-    ignores: [
-      "extensions/trimmings-cart/assets/trimmings.js",
-      "app/generated/**",
-    ],
+    ignores: ["extensions/trimmings-cart/assets/*.js", "app/generated/**"],
   },
 
   // Base config

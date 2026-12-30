@@ -8,9 +8,9 @@ say so before going ahead. Where code breaks a rule here, it is either listed in
 ## 1. Project at a glance
 
 **Trimmings** is a Shopify app that adds product suggestions to a store's own cart
-drawer and cart page, and counts the upsell sales. Merchants know it as **Tack**
-(listed as "Tack Cart Upsell Cart Drawer" since 2026-12-07); the code, repo and
-infrastructure keep the name Trimmings. Only `trimmings/` is code; the rest of the
+drawer and cart page, and counts the upsell sales. Merchants know it as **Bespoke**
+(listed as "Bespoke Cart Upsell" since 2026-12-30, "Tack" before that); the code,
+repo and infrastructure keep the name Trimmings. Only `trimmings/` is code; the rest of the
 repo is research and business material.
 
 | Path | What |
@@ -20,7 +20,7 @@ repo is research and business material.
 | `trimmings/app/models/*.server.ts` | Admin API + database access, per shop |
 | `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh, daily retention sweep |
 | `trimmings/app/components/` | Admin React components (`CardPreview`, `SalesChart`) |
-| `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`) |
+| `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`), and `trimmings-match.js`, loaded only for the "Matches the cart" source |
 | `trimmings/extensions/trimmings-cart/` | Theme app extension: Liquid blocks + **generated** `assets/` (never edit by hand) |
 | `trimmings/prisma/` | Schema and SQL migrations (row-level security lives in the SQL) |
 | `trimmings/db/`, `trimmings/compose.yaml` | Database roles SQL (production and local) and the local dev Postgres (Docker) |
@@ -65,8 +65,8 @@ but with a path-only access log). Package manager: **npm** (`package-lock.json`)
 
   | Branch | Railway environment | URL | Shopify app (config) | Store |
   |---|---|---|---|---|
-  | `staging` | `staging` (own Postgres) | https://trimmings-web-staging.up.railway.app | "Tack Staging" (`shopify.app.staging.toml`) | `trimmings-test` |
-  | `main` | `production` | https://trimmings-web-production.up.railway.app | "Tack Cart Upsell Cart Drawer" (`shopify.app.toml`) | merchants |
+  | `staging` | `staging` (own Postgres) | https://trimmings-web-staging.up.railway.app | "Bespoke Staging" (`shopify.app.staging.toml`) | `trimmings-test` |
+  | `main` | `production` | https://trimmings-web-production.up.railway.app | "Bespoke Cart Upsell" (`shopify.app.toml`) | merchants |
 
 - **Railway deploys automatically** (`.github/workflows/deploy.yml`): after Trimmings
   CI passes on a push to `staging` or `main`, that exact commit is deployed to its
@@ -244,10 +244,15 @@ written in the PR.
 **Storefront script** (`storefront/trimmings.js`)
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
-  under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,984 bytes).
+  under 10 KB minified (theme check warns above 10,000 bytes), and it is at 10.0 KB
+  (9,989 bytes), so nothing more fits without taking something out.
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
-- It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
+- It talks only to Shopify (`Shopify.actions`, `/cart/*.js`,
+  `/recommendations/products.json`), never our server.
+- On Dawn-style themes (`cart-drawer` with `renderContents`) it adds through
+  `/cart/add.js` with the theme's own sections, not `Shopify.actions.updateCart`, whose
+  default left the subtotal and cart count at the old cart there (`dawnCart()`,
+  2026-12-30).
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
   of that theme, with a comment saying when. Unverified entries stay marked
   `UNVERIFIED` (today only Horizon is verified).
@@ -294,9 +299,9 @@ written in the PR.
   `tabIndex={-1}` that only receives focus from code (to move a screen reader to a
   banner or step) may hide its outline; it is never a Tab stop.
 - Don't lose focus when content changes: busy buttons use `aria-disabled`, not
-  `disabled`. After a re-render, focus returns to the same item or the section
-  heading (`tabIndex=-1`). See `restoreFocus` in `trimmings.js` and the step-heading
-  focus in `app.setup.tsx`.
+  `disabled`. After a re-render, focus returns to the same control of the same item,
+  or, if that has gone, the item in its place, then the container (`restoreFocus` in
+  `trimmings.js`). See also the step-heading focus in `app.setup.tsx`.
 - Dialogs (none in the admin yet; use Polaris `<s-modal>` / App Bridge if needed)
   trap focus and restore it on close. The cart drawer is the theme's: never break its
   Escape or focus trap.
@@ -550,7 +555,7 @@ written in the PR.
 ## 9. Performance
 
 - **Storefront card:**
-  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.2 KB CSS
+  - Keep it small: Shopify suggests under 10 KB JS. It is already 10.0 KB JS + 3.2 KB CSS
     minified (`extensions/trimmings-cart/assets/`), so any addition must pay for itself
     or remove something.
   - No network calls to us, no dependencies, no layout thrash on open.
@@ -621,7 +626,7 @@ own PR, then delete the line here.
 - Data protection (security audit, 2026-12-05):
   - Local development (`shopify.app.dev.toml`) uses the production app's client ID,
     so `npm run dev` runs with the production API secret, which is also the webhook
-    HMAC key. Fix: a separate "Tack Dev" app in the Dev Dashboard (like
+    HMAC key. Fix: a separate "Bespoke Dev" app in the Dev Dashboard (like
     Staging), then point the dev config at it.
   - Encryption at rest of the Railway database volume and its backups is not
     confirmed in writing (Railway's docs don't say). Only Shopify tokens are
@@ -680,13 +685,14 @@ own PR, then delete the line here.
 
 The storefront card never calls our server: settings and products come from
 app-owned metafields in Liquid (`snippets/trimmings-data.liquid`), and
-`trimmings.js` only talks to `/cart/*.js`. If Railway or Postgres is down, shoppers
+the card's scripts only talk to Shopify. If Railway or Postgres is down, shoppers
 see no difference; only the daily product-list refresh stops, so the list goes stale.
 
 | Failure | What happens |
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
 | Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
+| Shopify's recommendations slow or failing ("Matches the cart") | The card shows best sellers after at most 1 s; a late answer redraws it, a failed one is tried again on the next cart change |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
 | Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |

@@ -4,6 +4,10 @@
   and live product data (price in the shopper's currency, stock) from Liquid.
   The storefront never calls the Trimmings server.
 
+  image_url fails on a product with no image, printing "Liquid error" into the JSON,
+  which hid the whole card (2026-12-30): keep the check around it. Only variants that
+  can be bought are listed, up to 25, so a sold-out first size doesn't hide the rest.
+
   Spike S1: confirm an app-data list.product_reference metafield resolves to product
   objects via `.value` here. Fallback: store handles and use all_products[handle].
 {%- endcomment -%}
@@ -14,25 +18,31 @@
     {
       "config": {{ app.metafields.trimmings.config.value | json }},
       "template": {{ template.name | json }},
+      "money": {{ 123456 | money | json }},
       "products": [
         {%- for product in trimmings_products limit: 12 -%}
           {
             "id": {{ product.id | json }},
             "title": {{ product.title | json }},
             "url": {{ product.url | json }},
-            "available": {{ product.available | json }},
-            "image": {{ product.featured_image | image_url: width: 240 | json }},
+            "available": {% if product.requires_selling_plan %}false{% else %}{{ product.available | json }}{% endif %},
+            "image": {% if product.featured_image %}{{ product.featured_image | image_url: width: 240 | json }}{% else %}null{% endif %},
             "imageAlt": {{ product.featured_image.alt | default: product.title | json }},
             "options": {{ product.options | json }},
             "variants": [
-              {%- for variant in product.variants limit: 6 -%}
+              {%- assign trimmings_shown = 0 -%}
+              {%- for variant in product.variants -%}
+                {%- unless variant.available -%}{%- continue -%}{%- endunless -%}
+                {%- if trimmings_shown > 0 -%},{%- endif -%}
+                {%- assign trimmings_shown = trimmings_shown | plus: 1 -%}
                 {
                   "id": {{ variant.id | json }},
                   "title": {{ variant.title | json }},
-                  "available": {{ variant.available | json }},
+                  "available": true,
                   "price": {{ variant.price | money | json }},
                   "compareAt": {% if variant.compare_at_price > variant.price %}{{ variant.compare_at_price | money | json }}{% else %}null{% endif %}
-                }{%- unless forloop.last -%},{%- endunless -%}
+                }
+                {%- if trimmings_shown == 25 -%}{%- break -%}{%- endif -%}
               {%- endfor -%}
             ]
           }{%- unless forloop.last -%},{%- endunless -%}
@@ -40,4 +50,7 @@
       ]
     }
   </script>
+  {%- if trimmings_config.source.mode == 'matched' -%}
+    <script src="{{ 'trimmings-match.js' | asset_url }}" defer></script>
+  {%- endif -%}
 {%- endif -%}

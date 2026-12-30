@@ -1,4 +1,4 @@
-# Protected customer data: getting Level 1 access for Tack
+# Protected customer data: getting Level 1 access for Bespoke
 
 As of 5 Dec 2026. Sources: Shopify's [protected customer data](https://shopify.dev/docs/apps/launch/protected-customer-data)
 and [submit your app](https://shopify.dev/docs/apps/launch/app-store-review/submit-app-for-review)
@@ -35,7 +35,7 @@ So, until then:
 
 |     | What                                                                                                                                                                                                                                                    | Status                                                                              |
 | --- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
-| 1   | Partner registration ($19, one-time) and **Public** distribution for the production app ("Tack Cart Upsell Cart Drawer"; "Trimmings" until the rename is released). Distribution can't be changed later. You don't need it to try this on the dev store | To do (you)                                                                         |
+| 1   | Partner registration ($19, one-time) and **Public** distribution for the production app ("Bespoke Cart Upsell"; "Trimmings" until the rename is released). Distribution can't be changed later. You don't need it to try this on the dev store | To do (you)                                                                         |
 | 2   | Privacy policy live: https://trimmings-web-production.up.railway.app/privacy                                                                                                                                                                            | Done; the contact email is still a placeholder                                      |
 | 3   | A data protection agreement with merchants (terms of service with data processing terms)                                                                                                                                                                | Draft in `docs/terms-of-service-draft.md`, for your review                          |
 | 4   | Confirmation that Railway encrypts the database disk and its backups                                                                                                                                                                                    | To confirm with Railway: ask support, or read the SOC 2 report at trust.railway.com |
@@ -57,7 +57,7 @@ there, use the older Partner Dashboard path below.
 Older path: Partner Dashboard → Apps → the production app → **API access requests** → Protected
 customer data access → **Request access**.
 
-Do the same for **Tack Staging**. On a development store, steps 1–5 (up to and
+Do the same for **Bespoke Staging**. On a development store, steps 1–5 (up to and
 including Save) are enough: no review is needed, so you can test order counting on
 trimmings-test straight away.
 

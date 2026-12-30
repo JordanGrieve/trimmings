@@ -1,7 +1,11 @@
 import { randomBytes } from "node:crypto";
 import type { authenticate } from "../shopify.server";
 import { withShop } from "../db.server";
-import { defaultConfig, type UpsellConfig } from "../lib/upsell-config";
+import {
+  defaultConfig,
+  usesBestSellers,
+  type UpsellConfig,
+} from "../lib/upsell-config";
 import {
   BEST_SELLER_DAYS,
   rankBestSellers,
@@ -129,11 +133,14 @@ interface StockNode {
   status: string;
   totalInventory: number | null;
   tracksInventory: boolean;
+  requiresSellingPlan: boolean;
 }
-const STOCK_FIELDS = "id status totalInventory tracksInventory";
+const STOCK_FIELDS =
+  "id status totalInventory tracksInventory requiresSellingPlan";
 const sellable = (p: StockNode | null): p is StockNode =>
   !!p?.id &&
   p.status === "ACTIVE" &&
+  !p.requiresSellingPlan && // the card can't add it without a plan
   (!p.tracksInventory || (p.totalInventory ?? 0) > 0);
 
 export interface ResolvedSource {
@@ -158,7 +165,8 @@ export async function resolveUpsellSource(
 ): Promise<ResolvedSource> {
   if (config.source.mode === "products")
     return { ids: config.source.productIds, fallback: null };
-  if (config.source.mode === "bestsellers") return bestSellers(admin, shop);
+  // "matched" keeps best sellers as the list shown when Shopify has no match.
+  if (usesBestSellers(config.source.mode)) return bestSellers(admin, shop);
   if (!config.source.collectionId) return { ids: [], fallback: null };
   const data = await gql<{
     collection: { products: { nodes: StockNode[] } } | null;

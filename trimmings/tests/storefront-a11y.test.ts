@@ -580,3 +580,141 @@ test("after the reload path, the region exists before the message", async (t) =>
     `region added at ${Math.round(r.ins)} ms but filled at ${Math.round(r.said)} ms`,
   );
 });
+
+/** A page with the real card, a stubbed store and `before` run ahead of the card. */
+async function openStore(name: string, before: string, scripts: string[]) {
+  const file = join(dir, `${name}.html`);
+  writeFileSync(
+    file,
+    page("row", "outline", false).replace(
+      `<script>${read("storefront/trimmings.js").replace(/<\/script/gi, "<\\/script")}</script>`,
+      () =>
+        [before, ...scripts.map(read)]
+          .map(
+            (s) => `<script>${s.replace(/<\/script/gi, "<\\/script")}</script>`,
+          )
+          .join(""),
+    ),
+  );
+  await send("Emulation.setDeviceMetricsOverride", {
+    width: 1280,
+    height: 900,
+    deviceScaleFactor: 1,
+    mobile: false,
+  });
+  const href = pathToFileURL(file).href;
+  await send("Page.navigate", { url: href });
+  assert.ok(
+    await waitFor<boolean>(
+      `location.href === ${JSON.stringify(href)} && !!document.querySelector('[data-trimmings] .trimmings__add')`,
+    ),
+    "card rendered",
+  );
+}
+
+// Shopify's default updateCart left Dawn's subtotal and count at the old cart
+// (trimmings-test, 2026-12-30), so on Dawn the card must add with the theme's own
+// sections and let the theme redraw.
+test("on a Dawn-style theme the add redraws the drawer with the theme's own code", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  t.after(() => send("Emulation.setFocusEmulationEnabled", { enabled: false }));
+  await openStore(
+    "dawn-add",
+    `window.__calls=[];
+     Shopify.actions.updateCart=function(){__calls.push("updateCart");return Promise.resolve({})};
+     Shopify.actions.updateCart.isDefault=function(){return true};
+     var d=document.querySelector("cart-drawer");
+     d.getSectionsToRender=function(){return [{id:"cart-drawer"},{id:"cart-icon-bubble"}]};
+     d.renderContents=function(r){__calls.push("render:"+r.sections["cart-drawer"]);d.innerHTML=d.innerHTML.replace(/<section.*section>/s,"")};
+     window.fetch=function(u,o){
+       if(u.includes("add.js"))__calls.push(JSON.parse(o.body));
+       return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[],sections:{"cart-drawer":"new"}})}})};`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{const b=document.querySelector('.trimmings__add');b.focus();b.click()})()`,
+  );
+  await sleep(1500);
+  const r = await evaluate<{ calls: unknown[]; focus: string; said: string }>(
+    `({calls:__calls,focus:document.activeElement.className,said:document.querySelector('[aria-modal=true] [aria-live=polite]').textContent})`,
+  );
+  const add = r.calls[0] as { items: unknown; sections: string[] };
+  assert.deepEqual(add.sections, ["cart-drawer", "cart-icon-bubble"]);
+  assert.deepEqual(add.items, [
+    { id: 10, quantity: 1, properties: { _upsell: "1" } },
+  ]);
+  assert.deepEqual(r.calls.slice(1), ["render:new"]);
+  assert.match(r.focus, /trimmings__add/);
+  assert.match(r.said, /Canvas tote added to your cart/);
+});
+
+test("matched products come first, best sellers fill in, and nothing shows twice", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "matched",
+    `window.__asked=[];Shopify.currency={active:"GBP"};Shopify.locale="en-GB";
+     function P(id,title,x){return Object.assign({id:id,title:title,url:"/p",available:true,featured_image:null,options:[{name:"Title"}],variants:[{id:id*10,title:"Default",available:true,price:62995,compare_at_price:70000}]},x)}
+     window.fetch=function(u){
+       var j={items:[{product_id:98,properties:{_upsell:"1"}},{product_id:99,properties:{}}]};
+       if(/recommendations/.test(u)){__asked.push(u.match(/product_id=.*/)[0]);
+         j={products:/related/.test(u)?[P(50,"Plan only",{requires_selling_plan:true}),P(51,"Wax"),P(1,"Canvas tote")]:[]}}
+       return Promise.resolve({ok:true,json:function(){return Promise.resolve(j)}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  const r = await evaluate<{
+    asked: string[];
+    titles: string[];
+    price: string;
+  }>(
+    `({asked:__asked,titles:[...document.querySelectorAll('.trimmings__title')].map(n=>n.textContent),price:document.querySelector('.trimmings__price').textContent})`,
+  );
+  // The shopper's own product, not the one added from the card.
+  assert.deepEqual(r.asked, [
+    "product_id=99&intent=complementary",
+    "product_id=99&intent=related",
+  ]);
+  assert.deepEqual(r.titles, ["Wax", "Canvas tote", "Leather belt"]);
+  assert.match(r.price, /£700\.00.*£629\.95/);
+});
+
+test("the card still shows its usual products when recommendations fail", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "match-fails",
+    `window.fetch=function(u){return /recommendations/.test(u)?Promise.reject(new Error("offline")):Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[{product_id:99}]})}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  assert.equal(
+    await evaluate<string>(
+      `document.querySelector('.trimmings__title').textContent`,
+    ),
+    "Canvas tote",
+  );
+});
+
+// Shopify prints "Liquid error" for image_url on a product with no image. Inside our
+// JSON that broke the parse and hid the whole card (2026-12-30).
+test("the card's data never asks for the URL of a missing image", () => {
+  const liquid = read(
+    "extensions/trimmings-cart/snippets/trimmings-data.liquid",
+  );
+  const code = liquid.slice(liquid.indexOf("endcomment"));
+  assert.equal(code.match(/image_url/g)?.length, 1);
+  assert.match(
+    code,
+    /\{% if product\.featured_image %\}\{\{ product\.featured_image \| image_url: width: 240 \| json \}\}\{% else %\}null\{% endif %\}/,
+  );
+});

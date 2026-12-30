@@ -6,7 +6,11 @@
 // tokens, session data or anything about customers. Shopify's rule is no browser
 // storage for auth; a draft of form fields is fine.
 
-import { validateConfig, type UpsellConfig } from "./upsell-config.ts";
+import {
+  SOURCE_MODES,
+  validateConfig,
+  type UpsellConfig,
+} from "./upsell-config.ts";
 
 /** Drafts older than this are dropped without asking. */
 export const DRAFT_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
@@ -126,7 +130,7 @@ function isConfigShape(v: unknown): v is UpsellConfig {
     isStr(c.offerId) &&
     !!source &&
     typeof source === "object" &&
-    oneOf(source.mode, ["bestsellers", "collection", "products"] as const) &&
+    oneOf(source.mode, SOURCE_MODES) &&
     (source.collectionId === null || isStr(source.collectionId)) &&
     Array.isArray(source.productIds) &&
     source.productIds.every(isStr) &&

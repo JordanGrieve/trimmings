@@ -20,7 +20,7 @@ repo is research and business material.
 | `trimmings/app/models/*.server.ts` | Admin API + database access, per shop |
 | `trimmings/app/jobs/queue.server.ts` | pg-boss queues: order sync, reconcile, best-seller refresh, daily retention sweep |
 | `trimmings/app/components/` | Admin React components (`CardPreview`, `SalesChart`) |
-| `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`) |
+| `trimmings/storefront/` | **Source** of the storefront card (`trimmings.js`, `trimmings.css`), and `trimmings-match.js`, loaded only for the "Matches the cart" source |
 | `trimmings/extensions/trimmings-cart/` | Theme app extension: Liquid blocks + **generated** `assets/` (never edit by hand) |
 | `trimmings/prisma/` | Schema and SQL migrations (row-level security lives in the SQL) |
 | `trimmings/db/`, `trimmings/compose.yaml` | Database roles SQL (production and local) and the local dev Postgres (Docker) |
@@ -244,10 +244,15 @@ written in the PR.
 **Storefront script** (`storefront/trimmings.js`)
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
-  under 10 KB minified (theme check warns above 10,000 bytes), and it is at 9.9 KB
-  (9,990 bytes).
+  under 10 KB minified (theme check warns above 10,000 bytes), and it is at 10.0 KB
+  (9,991 bytes), so nothing more fits without taking something out.
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
-- It talks only to Shopify (`Shopify.actions`, `/cart/*.js`), never our server.
+- It talks only to Shopify (`Shopify.actions`, `/cart/*.js`,
+  `/recommendations/products.json`), never our server.
+- On Dawn-style themes (`cart-drawer` with `renderContents`) it adds through
+  `/cart/add.js` with the theme's own sections, not `Shopify.actions.updateCart`, whose
+  default left the subtotal and cart count at the old cart there (`dawnCart()`,
+  2026-12-30).
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
   of that theme, with a comment saying when. Unverified entries stay marked
   `UNVERIFIED` (today only Horizon is verified).
@@ -550,7 +555,7 @@ written in the PR.
 ## 9. Performance
 
 - **Storefront card:**
-  - Keep it small: Shopify suggests under 10 KB JS. It is already 9.9 KB JS + 3.2 KB CSS
+  - Keep it small: Shopify suggests under 10 KB JS. It is already 10.0 KB JS + 3.2 KB CSS
     minified (`extensions/trimmings-cart/assets/`), so any addition must pay for itself
     or remove something.
   - No network calls to us, no dependencies, no layout thrash on open.
@@ -680,7 +685,7 @@ own PR, then delete the line here.
 
 The storefront card never calls our server: settings and products come from
 app-owned metafields in Liquid (`snippets/trimmings-data.liquid`), and
-`trimmings.js` only talks to `/cart/*.js`. If Railway or Postgres is down, shoppers
+the card's scripts only talk to Shopify. If Railway or Postgres is down, shoppers
 see no difference; only the daily product-list refresh stops, so the list goes stale.
 
 | Failure | What happens |

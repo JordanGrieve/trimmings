@@ -40,7 +40,7 @@ Sources: [Best practices](https://shopify.dev/docs/apps/launch/shopify-app-store
 ## Feature list (≤ 80 characters each)
 
 1. Suggestions in your existing cart drawer and cart page, in your theme's style
-2. Best sellers, a collection or products you pick, in a row, carousel or grid
+2. Best sellers, matches for the cart, a collection or products you pick
 3. Hides sold-out items and products the shopper already has in the cart
 4. Sales counted from paid orders, refunds taken off, each linked to its order
 5. Works with a keyboard and screen readers, on phones and desktop

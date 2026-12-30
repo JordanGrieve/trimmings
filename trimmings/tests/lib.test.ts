@@ -66,6 +66,14 @@ test("the default config (store best sellers) is valid with nothing picked", () 
   assert.equal(config!.source.mode, "bestsellers");
 });
 
+test("the cart-matched source is kept and needs nothing picked", () => {
+  const c = defaultConfig("x");
+  c.source.mode = "matched";
+  const { config, errors } = validateConfig(c);
+  assert.deepEqual(errors, {});
+  assert.equal(config!.source.mode, "matched");
+});
+
 test("validateConfig falls back to best sellers for an unknown source", () => {
   const c = {
     ...defaultConfig("x"),

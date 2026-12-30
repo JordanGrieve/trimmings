@@ -158,7 +158,9 @@ export async function resolveUpsellSource(
 ): Promise<ResolvedSource> {
   if (config.source.mode === "products")
     return { ids: config.source.productIds, fallback: null };
-  if (config.source.mode === "bestsellers") return bestSellers(admin, shop);
+  // "matched" keeps best sellers as the list shown when Shopify has no match.
+  if (config.source.mode === "bestsellers" || config.source.mode === "matched")
+    return bestSellers(admin, shop);
   if (!config.source.collectionId) return { ids: [], fallback: null };
   const data = await gql<{
     collection: { products: { nodes: StockNode[] } } | null;

@@ -1052,3 +1052,40 @@ test("Dawn's own cart-update message refreshes the suggestions", async (t) => {
     true,
   );
 });
+
+// NVDA dropped the first update of a region that Dawn's redraw had just rebuilt, so
+// "added" went unsaid (trimmings-test, 2026-12-30).
+test("a drawer dialog rebuilt by the add gets a silent update before the message", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  t.after(() => send("Emulation.setFocusEmulationEnabled", { enabled: false }));
+  await openStore(
+    "dawn-rebuilt-dialog",
+    `var d=document.querySelector("cart-drawer");d.classList.add("active");
+     d.innerHTML='<div id="CartDrawer">'+d.innerHTML+'</div>';
+     d.querySelector("[role=dialog]").className="drawer__inner";d.querySelector("[role=dialog]").tabIndex=-1;
+     var clean=d.innerHTML;
+     window.trapFocus=function(a,b){b.focus()};window.__log=[];
+     d.getSectionsToRender=function(){return [{id:"cart-drawer"}]};
+     d.renderContents=function(){d.firstElementChild.outerHTML=clean;
+       new MutationObserver(function(ms){ms.forEach(function(m){m.addedNodes.forEach(function(n){if(m.target.classList.contains("trimmings-status"))__log.push(n.textContent)})})}).observe(d,{childList:true,subtree:true})};
+     window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[],sections:{}})}})};`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{const b=document.querySelector('.trimmings__add');b.focus();b.click()})()`,
+  );
+  assert.equal(await waitFor<boolean>(`__log.length>1`), true);
+  assert.deepEqual(await evaluate<string[]>(`__log.slice(0,2)`), [
+    "",
+    "Canvas tote added to your cart.",
+  ]);
+  assert.match(
+    await evaluate<string>(`document.activeElement.className`),
+    /trimmings__add/,
+  );
+});

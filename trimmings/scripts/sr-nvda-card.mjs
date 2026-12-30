@@ -704,7 +704,7 @@ async function run(kind) {
 
     // 4. A failed add, on whatever Add button focus landed on.
     // The card adds through Shopify.actions when the theme has it (the harness and
-    // Horizon do), so failing that is a failed add as the shopper would meet it.
+    // Horizon do) and through /cart/add.js on Dawn, so fail both.
     const canFail =
       added.focus.tag === "button" &&
       /^Add /.test(added.focus.text) &&
@@ -715,7 +715,7 @@ async function run(kind) {
     if (canFail) {
       const other = added.focus.text.replace(/^Add\s*/, "");
       await evaluate(
-        "window.__srFailCalls=0, window.__realUpdateCart=Shopify.actions.updateCart, Shopify.actions.updateCart=function(){window.__srFailCalls++;return Promise.reject(new Error('screen-reader test'))}, true",
+        "window.__srFailCalls=0, window.__realUpdateCart=Shopify.actions.updateCart, Shopify.actions.updateCart=function(){window.__srFailCalls++;return Promise.reject(new Error('screen-reader test'))}, window.__realFetch=window.fetch, window.fetch=function(u){if(!String(u&&u.url||u).includes('/cart/add'))return window.__realFetch.apply(this,arguments);window.__srFailCalls++;return Promise.reject(new Error('screen-reader test'))}, true",
       );
       failed = await step(
         `Enter on Add (${other}), add fails`,
@@ -725,7 +725,7 @@ async function run(kind) {
       // A theme can replace Shopify.actions or make it read-only (seen on the dev
       // store's Horizon, 2026-12-03): then the add really happened and nothing failed.
       stubbed = await evaluate(
-        "Shopify.actions.updateCart=window.__realUpdateCart, window.__srFailCalls>0",
+        "Shopify.actions.updateCart=window.__realUpdateCart, window.fetch=window.__realFetch, window.__srFailCalls>0",
       );
     }
     if (canFail && !stubbed) {
@@ -733,7 +733,7 @@ async function run(kind) {
         kind,
         "Failed add checked",
         false,
-        "the card never called the stubbed Shopify.actions.updateCart, so the add went through: failure path not tested here",
+        "the card called neither stub, so the add went through: failure path not tested here",
         "note",
       );
     } else if (canFail) {

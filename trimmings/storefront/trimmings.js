@@ -127,6 +127,12 @@
     host.append(r);
     return r;
   }
+  /* Wake the region with a silent change. In Dawn's drawer NVDA dropped the first update
+   * a region got after the drawer opened (2026-12-03) or was rebuilt by an add
+   * (2026-12-30), so "added" went unsaid; with this, the real message is the second. */
+  function wake(host) {
+    liveRegion(host).append(el("span"));
+  }
   function announce(msg, host) {
     var r = liveRegion(host);
     r.textContent = "";
@@ -326,7 +332,7 @@
       until: now() + 8000,
     };
   }
-  function restoreFocus() {
+  function restoreFocus(anyway) {
     var f = pendingFocus;
     if (!f) return;
     // Expired, or the shopper has pressed a key or clicked since: they're in charge.
@@ -335,7 +341,7 @@
       return;
     }
     var a = doc.activeElement;
-    if (a && a !== doc.body && a.isConnected) return;
+    if (!anyway && a && a !== doc.body) return;
     var s = section(f.where);
     if (!s || getComputedStyle(s).visibility === "hidden") return;
     var cards = [...s.querySelectorAll("li")];
@@ -367,10 +373,7 @@
     // drawer (removing it) before the add resolves.
     var host = btn.closest(MODAL);
     var where = btn.closest("[data-trimmings]").getAttribute("data-trimmings");
-    // Wake the region with a silent change now. In Dawn's drawer NVDA dropped the
-    // first update a region got after the drawer opened, so "added" went unsaid
-    // (trimmings-test, 2026-12-03); with this, the real message is the second.
-    liveRegion(host).append(el("span"));
+    wake(host);
     if (btn.contains(doc.activeElement)) rememberFocus(btn); // contains() includes btn itself
     var idle = () => {
       btn.removeAttribute(BUSY);
@@ -450,15 +453,16 @@
           ok();
           setTimeout(() => {
             delete drawer.open;
+            var inner = find(".drawer__inner"); // the dialog, rebuilt
+            wake(inner);
             // Dawn's focus trap still points at the buttons it just replaced, so Tab
             // could leave the drawer. Set it again (Dawn's own global function; v16's
             // open() no longer does this for an open drawer), then give focus back.
             if (!window.trapFocus || !drawer.classList.contains("active"))
               return;
-            trapFocus(find("#CartDrawer"), find(".drawer__inner"));
+            trapFocus(find("#CartDrawer"), inner);
             if (pendingFocus && inputAt <= pendingFocus.at) {
-              doc.activeElement.blur();
-              restoreFocus();
+              restoreFocus(true);
             }
           }, 60);
         })

@@ -314,7 +314,8 @@
   /* Remember where keyboard focus was in our card so a re-render doesn't drop it
    * back to the top of the page. Kept for a while, because themes like Dawn re-render
    * the whole drawer around the add; each time we re-place the card we put focus back,
-   * but only while it's lost (on <body>), never taking it from somewhere else. It goes
+   * but only while it's lost (on <body>), never taking it from somewhere else: except
+   * with `anyway`, from the drawer Dawn's trapFocus has just focused. It goes
    * to the same control of the same product, wherever that is now, so Enter never adds
    * a different one; only if the product has gone, to the card in its place. */
   var pendingFocus = null;
@@ -458,12 +459,14 @@
             // Dawn's focus trap still points at the buttons it just replaced, so Tab
             // could leave the drawer. Set it again (Dawn's own global function; v16's
             // open() no longer does this for an open drawer), then give focus back.
-            if (!window.trapFocus || !drawer.classList.contains("active"))
+            if (
+              !inner ||
+              !window.trapFocus ||
+              !drawer.classList.contains("active")
+            )
               return;
             trapFocus(find("#CartDrawer"), inner);
-            if (pendingFocus && inputAt <= pendingFocus.at) {
-              restoreFocus(true);
-            }
+            restoreFocus(true);
           }, 60);
         })
         .catch(() => {

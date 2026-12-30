@@ -630,7 +630,7 @@ test("on a Dawn-style theme the add redraws the drawer with the theme's own code
      Shopify.actions.updateCart=function(){__calls.push("updateCart");return Promise.resolve({})};
      Shopify.actions.updateCart.isDefault=function(){return true};
      var d=document.querySelector("cart-drawer");d.classList.add("active");
-     d.firstElementChild.id="CartDrawer";
+     d.firstElementChild.id="CartDrawer";d.firstElementChild.className="drawer__inner";
      Object.getPrototypeOf(d).open=function(){__calls.push("theme opened it again")};
      window.trapFocus=function(c){__calls.push("trap:"+c.id)};
      d.getSectionsToRender=function(){return [{id:"cart-drawer"},{id:"cart-icon-bubble"}]};

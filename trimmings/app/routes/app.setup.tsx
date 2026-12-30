@@ -113,7 +113,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   };
 };
 
-export const meta = () => [{ title: "Upsell · Tack" }];
+export const meta = () => [{ title: "Upsell · Bespoke" }];
 
 interface SaveResult {
   ok: boolean;
@@ -240,7 +240,7 @@ const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {
   3: {
     name: "Go live",
     heading: "Show it to shoppers",
-    intro: "Switch Tack on in your theme, then go live.",
+    intro: "Switch Bespoke on in your theme, then go live.",
   },
 };
 
@@ -960,7 +960,7 @@ export default function Setup() {
               {step === 3 && (
                 <s-stack direction="block" gap="base">
                   <s-stack direction="block" gap="small-200">
-                    <s-heading>Switch Tack on in your theme</s-heading>
+                    <s-heading>Switch Bespoke on in your theme</s-heading>
                     <s-paragraph>
                       Each button opens your theme editor in a new tab. Click{" "}
                       <s-text type="strong">Save</s-text> there, then come back.

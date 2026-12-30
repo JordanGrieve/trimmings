@@ -615,8 +615,8 @@
     b.setAttribute("role", "status");
     b.textContent =
       data.template === "cart"
-        ? "Tack cart page: " + cartStatus
-        : "Tack drawer: " + status + " (open the drawer to re-check)";
+        ? "Bespoke cart page: " + cartStatus
+        : "Bespoke drawer: " + status + " (open the drawer to re-check)";
     if (!b.parentNode) doc.body.append(b);
   }
 

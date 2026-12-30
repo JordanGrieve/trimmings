@@ -111,7 +111,7 @@ function world(opts: {
             currentAppInstallation: {
               activeSubscriptions: [
                 {
-                  name: opts.subName ?? "Tack Free pay-as-you-go (Basic)",
+                  name: opts.subName ?? "Bespoke Free pay-as-you-go (Basic)",
                   ...(opts.paygSince === null
                     ? {}
                     : { createdAt: opts.paygSince ?? "2026-11-01T00:00:00Z" }),
@@ -239,7 +239,7 @@ test("raising Shopify's spending limit never lets fees pass the store's unlimite
     orders: 21,
     limitCents: 10_000,
     usedCents: 1_990,
-    subName: "Tack Free pay-as-you-go (Grow)",
+    subName: "Bespoke Free pay-as-you-go (Grow)",
   });
   assert.equal(await chargeOverage(grow.deps, grow.shopId, 21n, "UTC"), "sent");
   assert.equal(grow.sent[0].amount, "0.09");

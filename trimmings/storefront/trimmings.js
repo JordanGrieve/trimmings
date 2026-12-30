@@ -2,6 +2,7 @@
  * Talks only to Shopify (cart endpoints / Shopify.actions). Never to our server.
  * All shop text is inserted with textContent, never innerHTML. */
 (() => {
+  /* global trapFocus */
   "use strict";
   if (window.__trimmings) return;
   window.__trimmings = true;
@@ -38,11 +39,6 @@
     },
     { name: "Dawn", root: "cart-drawer", before: ".drawer__footer" },
     {
-      name: "Dawn (legacy id)",
-      root: "#CartDrawer",
-      before: ".drawer__footer",
-    },
-    {
       name: "Generic",
       root: "[id*=CartDrawer],[class*=cart-drawer],[data-cart-drawer]",
       before: "[class*=footer],footer",
@@ -63,6 +59,7 @@
   ];
 
   var find = (sel) => doc.querySelector(sel);
+  var all = (sel) => [...doc.querySelectorAll(sel)];
 
   var inCart = {};
   var BUSY = "aria-disabled"; // not `disabled`, which would drop keyboard focus
@@ -154,9 +151,7 @@
     movedAt = 0,
     inputAt = 0,
     saying = 0; // kept by the watchers in start()
-  function now() {
-    return Date.now();
-  }
+  var now = Date.now;
   // Quoted: `where` is "" after a reload, and [data-trimmings=] would throw.
   function section(where) {
     return find("[data-trimmings='" + where + "']");
@@ -365,7 +360,7 @@
     var title = p.title;
     failedId = 0;
     // Every card's, not just the last: two adds can fail at once.
-    doc.querySelectorAll(".trimmings__error").forEach((n) => n.remove());
+    all(".trimmings__error").forEach((n) => n.remove());
     btn.setAttribute(BUSY, "true");
     btn.classList.add("is-busy");
     var attrs = [{ key: "_upsell", value: String(cfg.offerId || "1") }];
@@ -402,7 +397,7 @@
       else renderAll();
     };
     var dawn = dawnCart();
-    if (!dawn && S.actions) {
+    if (!dawn && S.actions && S.actions.updateCart) {
       S.actions
         .updateCart(
           {
@@ -448,14 +443,19 @@
         .json()
         .then((cart) => {
           drawer.classList.remove("is-empty");
+          // renderContents opens the drawer too. It already is, unless the shopper has
+          // just closed it: leave it as they have it.
+          drawer.open = () => {};
           drawer.renderContents(cart);
           ok();
-          // renderContents "opens" the drawer again, and Dawn sets its focus trap when
-          // the slide-in ends. It's already open, so nothing slides: say it ended, or
-          // the trap keeps pointing at the old buttons. Then drop the focus Dawn puts
-          // on the drawer, so ours goes back to the card.
           setTimeout(() => {
-            drawer.dispatchEvent(new Event("transitionend"));
+            delete drawer.open;
+            // Dawn's focus trap still points at the buttons it just replaced, so Tab
+            // could leave the drawer. Set it again (Dawn's own global function; v16's
+            // open() no longer does this for an open drawer), then give focus back.
+            if (!window.trapFocus || !drawer.classList.contains("active"))
+              return;
+            trapFocus(find("#CartDrawer"), find(".drawer__inner"));
             if (pendingFocus && inputAt <= pendingFocus.at) {
               doc.activeElement.blur();
               restoreFocus();
@@ -497,12 +497,15 @@
     location.reload();
   }
 
+  var refreshes = 0;
   function refreshCart() {
+    var n = ++refreshes; // a newer refresh replaces one still waiting
     return fetch(ROOT + "cart.js")
       .then((r) => {
         return r.json();
       })
       .then((cart) => {
+        if (n !== refreshes) return matched;
         inCart = {};
         (cart.items || []).forEach((i) => {
           inCart[i.product_id] = true;
@@ -513,7 +516,7 @@
           : [];
       })
       .then((list) => {
-        matched = list;
+        if (n === refreshes) matched = list;
       })
       .catch(() => {
         /* cart unknown: the usual list still works */
@@ -607,7 +610,7 @@
   }
 
   function renderAll() {
-    var slots = doc.querySelectorAll(SLOTS);
+    var slots = all(SLOTS);
     slots.forEach((n) => place(n, "cart-page", "append"));
     if (onCart && !slots.length) {
       var spot = findCartPage();
@@ -635,14 +638,14 @@
   };
   function hideUpsellProperties() {
     // Cart forms, and every drawer the registry knows.
-    var scopes = doc.querySelectorAll(
+    var scopes = all(
       "form[action*='/cart']," +
         REGISTRY.map((r) => {
           return r.root;
         }).join(),
     );
-    for (var i = 0; i < scopes.length; i++) {
-      var w = doc.createTreeWalker(scopes[i], NodeFilter.SHOW_TEXT),
+    scopes.forEach((scope) => {
+      var w = doc.createTreeWalker(scope, NodeFilter.SHOW_TEXT),
         n;
       while ((n = w.nextNode())) {
         if (n.nodeValue.indexOf("_upsell") === -1) continue;
@@ -650,14 +653,14 @@
         if (!el || el.closest("[data-trimmings]")) continue;
         while (
           el.parentElement &&
-          el.parentElement !== scopes[i] &&
+          el.parentElement !== scope &&
           PROP_RE.test(norm(el.parentElement.textContent))
         ) {
           el = el.parentElement;
         }
         if (PROP_RE.test(norm(el.textContent))) el.style.display = "none";
       }
-    }
+    });
   }
 
   function badge() {
@@ -681,7 +684,7 @@
     // re-rendered in the background would otherwise stay without the card.
     setTimeout(() => {
       queued = false;
-      var slots = [...doc.querySelectorAll(SLOTS)];
+      var slots = all(SLOTS);
       if (
         slots.some((n) => !n.querySelector("[data-trimmings]")) ||
         (onCart
@@ -717,7 +720,7 @@
   });
 
   function start() {
-    // Back from a reload after an add (themes without Shopify.actions): say it
+    // Back from a reload after an add (a cart page, or no Shopify.actions): say it
     // worked, and return keyboard focus to the card if it's on this page.
     try {
       var after = JSON.parse(sessionStorage.getItem(AFTER_RELOAD) || "null");

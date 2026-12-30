@@ -4,17 +4,29 @@
  * https://shopify.dev/docs/api/ajax/reference/product-recommendations */
 (() => {
   "use strict";
+  if (window.__trimmingsMatch) return; // the embed and the cart block both load it
   var S = window.Shopify || {};
   var ROOT = (S.routes && S.routes.root) || "/";
   var cache = {};
 
-  // This API answers in hundredths of the shopper's currency, whatever the currency.
+  /* Prices in the shop's own format, like the rest of the card. The page gives us
+   * 1234.56 as the shop writes it ("£1,234.56", "1.234,56 €", "¥1,235"): read the
+   * separators from it and swap the number. This API answers in hundredths of the
+   * shopper's currency, whatever the currency. */
+  var sample = "";
+  try {
+    sample = JSON.parse(
+      document.getElementById("trimmings-data").textContent,
+    ).money;
+  } catch {
+    /* no data, no card */
+  }
   function money(n) {
-    return new Intl.NumberFormat(S.locale || undefined, {
-      style: "currency",
-      currency: S.currency.active,
-      currencyDisplay: "narrowSymbol",
-    }).format(n / 100);
+    var m = /1(\D*)23[45](?:(\D+)56)?/.exec(sample) || ["", "", "."];
+    var parts = (n / 100).toFixed(m[2] ? 2 : 0).split(".");
+    var text = parts[0].replace(/\B(?=(\d{3})+$)/g, m[1]);
+    if (m[2]) text += m[2] + parts[1];
+    return m[0] ? sample.split(m[0]).join(text) : text;
   }
 
   function shape(p) {
@@ -31,16 +43,20 @@
       options: p.options.map((o) => {
         return o.name || o;
       }),
-      variants: p.variants.map((v) => {
-        return {
-          id: v.id,
-          title: v.title,
-          available: v.available,
-          price: money(v.price),
-          compareAt:
-            v.compare_at_price > v.price ? money(v.compare_at_price) : null,
-        };
-      }),
+      // As trimmings-data.liquid: only what can be bought, up to 25.
+      variants: p.variants
+        .filter((v) => v.available)
+        .slice(0, 25)
+        .map((v) => {
+          return {
+            id: v.id,
+            title: v.title,
+            available: v.available,
+            price: money(v.price),
+            compareAt:
+              v.compare_at_price > v.price ? money(v.compare_at_price) : null,
+          };
+        }),
     };
   }
 
@@ -65,10 +81,8 @@
   function forProduct(id) {
     return (cache[id] =
       cache[id] ||
-      ask(id, "complementary")
-        .then((list) => {
-          return list.length ? list : ask(id, "related");
-        })
+      Promise.all([ask(id, "complementary"), ask(id, "related")])
+        .then((lists) => lists[0].concat(lists[1]))
         .catch(() => {
           delete cache[id]; // try again next time; the usual list fills in
           return [];
@@ -78,18 +92,26 @@
   window.__trimmingsMatch = (items) => {
     // The newest product the shopper chose themselves. Following one added from the card
     // would reshuffle the card after every add.
-    var own = items.filter((i) => {
-      return !(i.properties || {})._upsell;
-    });
-    var item = own[0] || items[0];
+    var item = items.find((i) => !(i.properties || {})._upsell) || items[0];
     if (!item) return Promise.resolve([]);
+    var late = false;
+    var found = forProduct(item.product_id).then((list) => {
+      if (late && list.length) changed(); // cached now: draw the card again with it
+      return list;
+    });
     return Promise.race([
-      forProduct(item.product_id),
+      found,
       // Never keep the shopper waiting for the card.
       new Promise((r) => {
-        setTimeout(r, 1500, []);
+        setTimeout(() => {
+          late = true;
+          r([]);
+        }, 1000);
       }),
     ]);
   };
-  document.dispatchEvent(new Event("trimmings:match"));
+  function changed() {
+    document.dispatchEvent(new Event("trimmings:match"));
+  }
+  changed();
 })();

@@ -113,6 +113,7 @@ function page(
       drawer: { mode: "auto" },
     },
     template: "index",
+    money: "£1,234.56",
     products: [
       product(1, "Canvas tote", [], "£28.00"),
       product(2, "Leather belt", ["S", "M", "L"], null),
@@ -628,9 +629,12 @@ test("on a Dawn-style theme the add redraws the drawer with the theme's own code
     `window.__calls=[];
      Shopify.actions.updateCart=function(){__calls.push("updateCart");return Promise.resolve({})};
      Shopify.actions.updateCart.isDefault=function(){return true};
-     var d=document.querySelector("cart-drawer");
+     var d=document.querySelector("cart-drawer");d.classList.add("active");
+     d.firstElementChild.id="CartDrawer";
+     Object.getPrototypeOf(d).open=function(){__calls.push("theme opened it again")};
+     window.trapFocus=function(c){__calls.push("trap:"+c.id)};
      d.getSectionsToRender=function(){return [{id:"cart-drawer"},{id:"cart-icon-bubble"}]};
-     d.renderContents=function(r){__calls.push("render:"+r.sections["cart-drawer"]);d.innerHTML=d.innerHTML.replace(/<section.*section>/s,"")};
+     d.renderContents=function(r){setTimeout(function(){d.open()});__calls.push("render:"+r.sections["cart-drawer"]);d.innerHTML=d.innerHTML.replace(/<section.*section>/s,"")};
      window.fetch=function(u,o){
        if(u.includes("add.js"))__calls.push(JSON.parse(o.body));
        return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:[],sections:{"cart-drawer":"new"}})}})};`,
@@ -648,7 +652,15 @@ test("on a Dawn-style theme the add redraws the drawer with the theme's own code
   assert.deepEqual(add.items, [
     { id: 10, quantity: 1, properties: { _upsell: "1" } },
   ]);
-  assert.deepEqual(r.calls.slice(1), ["render:new"]);
+  // The focus trap is set on the new buttons; an open drawer isn't opened again.
+  assert.deepEqual(r.calls.slice(1), ["render:new", "trap:CartDrawer"]);
+  assert.equal(
+    await evaluate<boolean>(
+      `Object.hasOwn(document.querySelector('cart-drawer'),'open')`,
+    ),
+    false,
+    "the theme's own open() is back",
+  );
   assert.match(r.focus, /trimmings__add/);
   assert.match(r.said, /Canvas tote added to your cart/);
 });
@@ -717,4 +729,76 @@ test("the card's data never asks for the URL of a missing image", () => {
     code,
     /\{% if product\.featured_image %\}\{\{ product\.featured_image \| image_url: width: 240 \| json \}\}\{% else %\}null\{% endif %\}/,
   );
+});
+
+test("on a Dawn-style cart page the add reloads to the real totals, message carried", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "dawn-cart-page",
+    `var j=document.getElementById("trimmings-data"),v=JSON.parse(j.textContent);v.template="cart";j.textContent=JSON.stringify(v);
+     var c=document.createElement("cart-items");c.getSectionsToRender=function(){return []};document.querySelector("main").append(c);
+     Shopify.actions.updateCart=function(){sessionStorage.setItem("used-updateCart","1");return Promise.resolve({})};
+     Shopify.actions.updateCart.isDefault=function(){return true};
+     sessionStorage.setItem("loads",+(sessionStorage.getItem("loads")||0)+1);`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(`document.querySelector('.trimmings__add').click()`);
+  const said = await waitFor<string>(
+    `sessionStorage.getItem("loads")==="2"&&(document.querySelector('.trimmings-status')||{}).textContent`,
+  );
+  assert.match(said, /Canvas tote added to your cart/);
+  assert.equal(
+    await evaluate<string | null>(`sessionStorage.getItem("used-updateCart")`),
+    null,
+  );
+});
+
+// Matched prices copy the format the shop uses for the rest of the card.
+for (const [sample, price] of [
+  ["£1,234.56", "£123,456.70"],
+  ["1.234,56 €", "123.456,70 €"],
+  ["¥1,235", "¥123,457"],
+  ["1'234.56 CHF", "123'456.70 CHF"],
+  ["$1234.56", "$123456.70"],
+]) {
+  test(`matched price in the format ${sample}, at most 25 options`, async (t) => {
+    if (!chromePath) {
+      assert.ok(!process.env.CI, "Chrome not found in CI");
+      t.skip("Chrome not found: set CHROME=/path/to/chrome");
+      return;
+    }
+    await openStore(
+      `money-${sample.replace(/\W+/g, "-")}`,
+      `var j=document.getElementById("trimmings-data"),v=JSON.parse(j.textContent);v.money=${JSON.stringify(sample)};j.textContent=JSON.stringify(v);
+       window.fetch=function(u){return Promise.resolve({ok:true,json:function(){return Promise.resolve({products:[{id:5,title:"Wax",url:"/",available:true,options:["Size"],variants:Array.from({length:40},function(_,i){return {id:i,title:"v"+i,available:i>0,price:12345670,compare_at_price:null}})}]})}})};`,
+      ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+    );
+    const v = await evaluate<{ price: string; title: string }[]>(
+      `__trimmingsMatch([{product_id:7}]).then(l=>l[0].variants)`,
+    );
+    assert.equal(v.length, 25);
+    assert.equal(v[0].title, "v1", "sold-out options are left out");
+    assert.equal(v[0].price, price);
+  });
+}
+
+test("slow recommendations: best sellers first, matches when they arrive", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "match-slow",
+    `window.fetch=function(u){var rec=/recommendations/.test(u);
+       return new Promise(function(r){setTimeout(r,rec?2000:0)}).then(function(){return {ok:true,json:function(){return Promise.resolve(rec?{products:[{id:51,title:"Wax",url:"/",available:true,options:["Title"],variants:[{id:1,title:"D",available:true,price:100}]}]}:{items:[{product_id:99}]})}}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  const first = `document.querySelector('.trimmings__title').textContent`;
+  assert.equal(await evaluate<string>(first), "Canvas tote");
+  assert.equal(await waitFor<boolean>(`${first}==="Wax"`), true);
 });

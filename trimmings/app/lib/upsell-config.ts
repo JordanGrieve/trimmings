@@ -13,6 +13,10 @@ export const SOURCE_MODES = [
   "products",
 ] as const;
 export type SourceMode = (typeof SOURCE_MODES)[number];
+
+/** Sources backed by the store's best sellers: nothing for the merchant to pick. */
+export const usesBestSellers = (mode: SourceMode): boolean =>
+  mode === "bestsellers" || mode === "matched";
 export type DrawerMode = "auto" | "selector" | "off";
 
 export interface UpsellConfig {

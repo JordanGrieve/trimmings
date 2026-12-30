@@ -245,7 +245,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 10.0 KB
-  (9,991 bytes), so nothing more fits without taking something out.
+  (9,999 bytes), so nothing more fits without taking something out.
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`,
   `/recommendations/products.json`), never our server.
@@ -692,6 +692,7 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
 | Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
+| Shopify's recommendations slow or failing ("Matches the cart") | The card shows best sellers after at most 1 s; a late answer redraws it, a failed one is tried again on the next cart change |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |
 | Two tabs or staff save at once | The page sends a fingerprint of the settings it loaded. The action answers 409 if someone saved different settings since, and the merchant chooses: save theirs over, or load the latest. The write itself is compare-and-set (`compareDigest`) so a save in the same second is caught too. `setEnabled` uses the same compare-and-set |

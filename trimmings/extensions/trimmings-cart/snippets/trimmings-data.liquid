@@ -18,6 +18,7 @@
     {
       "config": {{ app.metafields.trimmings.config.value | json }},
       "template": {{ template.name | json }},
+      "money": {{ 123456 | money | json }},
       "products": [
         {%- for product in trimmings_products limit: 12 -%}
           {

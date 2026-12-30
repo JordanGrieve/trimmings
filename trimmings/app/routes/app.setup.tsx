@@ -42,6 +42,7 @@ import {
 } from "../lib/setup-draft";
 import {
   MAX_PICKED_PRODUCTS,
+  usesBestSellers,
   validateConfig,
   type CardStyle,
   type DrawerMode,
@@ -222,10 +223,6 @@ export const shouldRevalidate: ShouldRevalidateFunction = ({
   (actionResult as SaveResult | undefined)?.ok === false
     ? false
     : defaultShouldRevalidate;
-
-/** Sources backed by the store's best sellers: nothing for the merchant to pick. */
-const usesBestSellers = (mode: SourceMode) =>
-  mode === "bestsellers" || mode === "matched";
 
 type Step = 1 | 2 | 3;
 const STEPS: Record<Step, { name: string; heading: string; intro: string }> = {

@@ -34,6 +34,7 @@ interface Node {
   id: string;
   title: string;
   status?: string;
+  requiresSellingPlan?: boolean;
   options?: { name: string }[];
   featuredMedia: {
     preview: { image: { url: string; altText: string | null } | null } | null;
@@ -50,10 +51,10 @@ interface Node {
 }
 
 const PRODUCT_FIELDS = `
-  id title status
+  id title status requiresSellingPlan
   options(first: 3) { name }
   featuredMedia { preview { image { url(transform: { maxWidth: 240 }) altText } } }
-  variants(first: 6) { nodes { id title price compareAtPrice availableForSale } }
+  variants(first: 25) { nodes { id title price compareAtPrice availableForSale } }
 `;
 
 const GID = /^gid:\/\/shopify\/(Collection|Product)\/\d+$/;
@@ -175,7 +176,7 @@ async function loadPreview(
         id: num(n.id),
         title: n.title,
         url: "#",
-        available: variants.some((v) => v.available),
+        available: !n.requiresSellingPlan && variants.some((v) => v.available),
         image: image?.url ?? null,
         imageAlt: image?.altText ?? n.title,
         options: (n.options ?? []).map((o) => o.name),

@@ -141,3 +141,11 @@ export function validateConfig(input: unknown): {
     },
   };
 }
+
+/** What the card offers for a product, as trimmings-data.liquid does it: only options
+ * that can be bought, up to 25. Pick first, then cut: sold-out ones don't use up places. */
+export function buyableVariants<T extends { availableForSale: boolean }>(
+  variants: T[],
+): T[] {
+  return variants.filter((v) => v.availableForSale).slice(0, 25);
+}

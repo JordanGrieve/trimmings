@@ -8,6 +8,8 @@
   var S = window.Shopify || {};
   var ROOT = (S.routes && S.routes.root) || "/";
   var cache = {};
+  var retry = []; // products with a failed request
+  var lastCart;
 
   /* Prices in the shop's own format, like the rest of the card. The page gives us
    * 1234.56 as the shop writes it ("£1,234.56", "1.234,56 €", "¥1,235"): read the
@@ -69,7 +71,7 @@
         intent,
     )
       .then((r) => {
-        return r.ok ? r.json() : { products: [] };
+        return r.ok ? r.json() : Promise.reject();
       })
       .then((j) => {
         return j.products.map(shape);
@@ -79,9 +81,10 @@
   /* The merchant's own pairs (Search & Discovery "complementary products") first, then
    * Shopify's related products. */
   function forProduct(id) {
-    // One list failing doesn't lose the other; both are asked again next time.
+    // One list failing doesn't lose the other. Both are asked again once the cart has
+    // changed: not before, as a late answer makes the card ask for this list again.
     var failed = () => {
-      delete cache[id];
+      retry.push(id);
       return [];
     };
     return (cache[id] =
@@ -97,6 +100,9 @@
     // would reshuffle the card after every add.
     var item = items.find((i) => !(i.properties || {})._upsell) || items[0];
     if (!item) return Promise.resolve([]);
+    var cart = items.map((i) => i.product_id + ":" + i.quantity).join();
+    if (cart !== lastCart) retry.splice(0).forEach((id) => delete cache[id]);
+    lastCart = cart;
     var late = false;
     var found = forProduct(item.product_id).then((list) => {
       if (late && list.length) changed(); // cached now: draw the card again with it

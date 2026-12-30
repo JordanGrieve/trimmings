@@ -904,3 +904,151 @@ test("a late match keeps the shopper's chosen option and their place", async (t)
   );
   assert.deepEqual(await evaluate(state), chosen);
 });
+
+// The failed half used to be asked again by the redraw its own late answer caused.
+test("a slow, half-failed match is shown and asked again only when the cart changes", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "match-slow-half",
+    `window.__asked=0;window.__items=[{product_id:99,quantity:1}];
+     window.fetch=function(u){var rec=/recommendations/.test(u);if(rec)__asked++;
+       return new Promise(function(r){setTimeout(r,rec?1200:0)}).then(function(){
+         if(/complementary/.test(u))return {ok:false,status:429};
+         return {ok:true,json:function(){return Promise.resolve(rec?{products:[{id:51,title:"Wax",url:"/",available:true,options:["Title"],variants:[{id:1,title:"D",available:true,price:100}]}]}:{items:__items})}}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  const wax = `document.querySelector('.trimmings__title').textContent==="Wax"`;
+  assert.equal(await waitFor<boolean>(wax), true);
+  await sleep(2500);
+  assert.equal(await evaluate<number>("__asked"), 2, "no request loop");
+  assert.equal(await evaluate<boolean>(wax), true);
+  await evaluate(
+    `(()=>{__items=[{product_id:99,quantity:2}];document.dispatchEvent(new Event("cart:updated"))})()`,
+  );
+  assert.equal(await waitFor<boolean>("__asked===4"), true, "asked again");
+});
+
+test("focus stays on the same product when a redraw changes the order", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  t.after(() => send("Emulation.setFocusEmulationEnabled", { enabled: false }));
+  await openStore(
+    "focus-same-product",
+    `window.fetch=function(u){var rec=/recommendations/.test(u);
+       return new Promise(function(r){if(rec)window.__go=(window.__go||[]).concat(r);else r()}).then(function(){return {ok:true,json:function(){return Promise.resolve(rec?{products:[{id:51,title:"Wax",url:"/",available:true,options:["Title"],variants:[{id:1,title:"D",available:true,price:100}]}]}:{items:[{product_id:99}]})}}})};
+     Shopify.actions.updateCart=function(){return new Promise(function(r){window.__fail=function(){r({userErrors:[{message:"Sold out"}]})}})};`,
+    ["storefront/trimmings-match.js", "storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{const b=document.querySelector('.trimmings__add');b.focus();b.click();__go.forEach(r=>r())})()`,
+  );
+  assert.equal(
+    await waitFor<boolean>(
+      `document.querySelector('.trimmings__title').textContent==="Wax"`,
+    ),
+    true,
+  );
+  await evaluate(`document.querySelector('[data-trimmings]').remove()`);
+  await sleep(200);
+  await evaluate(`__fail()`);
+  await sleep(300);
+  assert.equal(
+    await evaluate<string>(`document.activeElement.textContent`),
+    "Add Canvas tote",
+  );
+});
+
+test("on Dawn, tabbing on during an add keeps the new place", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  t.after(() => send("Emulation.setFocusEmulationEnabled", { enabled: false }));
+  await openStore(
+    "dawn-tab-on",
+    `var d=document.querySelector("cart-drawer");d.classList.add("active");
+     var c=d.firstElementChild;c.id="CartDrawer";c.className="drawer__inner";c.tabIndex=-1;
+     window.trapFocus=function(a,b){b.focus()};
+     d.getSectionsToRender=function(){return [{id:"cart-drawer"}]};
+     d.renderContents=function(){document.querySelector("[data-trimmings]").remove()};
+     window.fetch=function(u){var add=u.includes("add.js");
+       return new Promise(function(r){if(add)window.__done=r;else r()}).then(function(){return {ok:true,json:function(){return Promise.resolve({items:[],sections:{}})}}})};`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{const b=document.querySelectorAll('.trimmings__add');b[0].focus();b[0].click()})()`,
+  );
+  await sleep(50);
+  await evaluate(
+    `(()=>{document.dispatchEvent(new KeyboardEvent("keydown",{key:"Tab"}));document.querySelectorAll('.trimmings__add')[1].focus()})()`,
+  );
+  await sleep(50);
+  await evaluate(`__done()`);
+  await sleep(500);
+  assert.equal(
+    await evaluate<string>(`document.activeElement.textContent`),
+    "Add Leather belt",
+  );
+});
+
+test("adding the last suggestion leaves focus in the drawer", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+  t.after(() => send("Emulation.setFocusEmulationEnabled", { enabled: false }));
+  await openStore(
+    "last-suggestion",
+    `document.querySelector("[aria-modal]").tabIndex=-1;window.__items=[{product_id:2},{product_id:3}];
+     Shopify.actions.updateCart=function(){__items.push({product_id:1});return Promise.resolve({})};
+     window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:__items})}})};`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{const b=document.querySelector('.trimmings__add');b.focus();b.click()})()`,
+  );
+  assert.equal(
+    await waitFor<boolean>(
+      `document.querySelector('[data-trimmings]').hidden&&document.activeElement.getAttribute('aria-modal')==='true'`,
+    ),
+    true,
+  );
+});
+
+// Its redraw doesn't remove our card there, and it sends no event.
+test("Dawn's own cart-update message refreshes the suggestions", async (t) => {
+  if (!chromePath) {
+    assert.ok(!process.env.CI, "Chrome not found in CI");
+    t.skip("Chrome not found: set CHROME=/path/to/chrome");
+    return;
+  }
+  await openStore(
+    "dawn-subscribe",
+    `window.__items=[];document.querySelector("main").append(document.createElement("cart-items"));
+     window.subscribe=function(name,cb){window.__sub=[name,cb]};
+     window.fetch=function(){return Promise.resolve({ok:true,json:function(){return Promise.resolve({items:__items})}})};`,
+    ["storefront/trimmings.js"],
+  );
+  await evaluate(
+    `(()=>{__items=[{product_id:1}];__sub[1]({source:"cart-items"})})()`,
+  );
+  assert.equal(await evaluate<string>("__sub[0]"), "cart-update");
+  assert.equal(
+    await waitFor<boolean>(
+      `![...document.querySelectorAll('.trimmings__title')].some(n=>n.textContent==="Canvas tote")`,
+    ),
+    true,
+  );
+});

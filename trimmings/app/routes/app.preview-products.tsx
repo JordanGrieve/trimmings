@@ -5,7 +5,7 @@ import type {
 import { authenticate } from "../shopify.server";
 import { handleBestEffortError } from "../lib/monitoring.server";
 import { resolveUpsellSource } from "../models/shop.server";
-import { defaultConfig } from "../lib/upsell-config";
+import { buyableVariants, defaultConfig } from "../lib/upsell-config";
 import { requestLocale } from "../lib/money";
 import { loadOrFallback } from "../lib/setup-draft";
 
@@ -161,11 +161,7 @@ async function loadPreview(
   const products: PreviewProduct[] = nodes
     .filter((n) => !n.status || n.status === "ACTIVE")
     .map((n) => {
-      // As the store: up to 25 options that can be bought.
-      const buyable = n.variants.nodes
-        .filter((v) => v.availableForSale)
-        .slice(0, 25);
-      const variants = buyable.map((v) => ({
+      const variants = buyableVariants(n.variants.nodes).map((v) => ({
         id: num(v.id),
         title: v.title,
         available: v.availableForSale,

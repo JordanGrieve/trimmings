@@ -245,7 +245,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 10.0 KB
-  (9,986 bytes), so nothing more fits without taking something out.
+  (9,989 bytes), so nothing more fits without taking something out.
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`,
   `/recommendations/products.json`), never our server.
@@ -299,9 +299,9 @@ written in the PR.
   `tabIndex={-1}` that only receives focus from code (to move a screen reader to a
   banner or step) may hide its outline; it is never a Tab stop.
 - Don't lose focus when content changes: busy buttons use `aria-disabled`, not
-  `disabled`. After a re-render, focus returns to the same item or the section
-  heading (`tabIndex=-1`). See `restoreFocus` in `trimmings.js` and the step-heading
-  focus in `app.setup.tsx`.
+  `disabled`. After a re-render, focus returns to the same control of the same item,
+  or, if that has gone, the item in its place, then the container (`restoreFocus` in
+  `trimmings.js`). See also the step-heading focus in `app.setup.tsx`.
 - Dialogs (none in the admin yet; use Polaris `<s-modal>` / App Bridge if needed)
   trap focus and restore it on close. The cart drawer is the theme's: never break its
   Escape or focus trap.

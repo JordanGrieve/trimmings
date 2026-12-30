@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { formatMinor, toMinor } from "../app/lib/money.ts";
-import { defaultConfig, validateConfig } from "../app/lib/upsell-config.ts";
+import {
+  buyableVariants,
+  defaultConfig,
+  validateConfig,
+} from "../app/lib/upsell-config.ts";
 
 test("toMinor handles 2-, 0- and 3-decimal currencies", () => {
   assert.equal(toMinor("22.50", "GBP"), 2250n);
@@ -101,4 +105,16 @@ test("requestLocale prefers Shopify's param, then Accept-Language, else en-US", 
     requestLocale(req("https://x.test/app?locale=%3Cbad%3E")),
     "en-US",
   );
+});
+
+test("sold-out options don't use up the 25 the card shows", () => {
+  const v = (id: number, availableForSale: boolean) => ({
+    id,
+    availableForSale,
+  });
+  const soldOut = Array.from({ length: 25 }, (_, i) => v(i, false));
+  assert.deepEqual(buyableVariants([...soldOut, v(25, true)]), [v(25, true)]);
+  assert.deepEqual(buyableVariants(soldOut), []);
+  const many = Array.from({ length: 30 }, (_, i) => v(i, true));
+  assert.deepEqual(buyableVariants(many), many.slice(0, 25));
 });

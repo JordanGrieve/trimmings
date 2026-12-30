@@ -49,7 +49,8 @@
    * We insert above `before` (subtotal / checkout area), else after the cart form. */
   var CART_PAGE = [
     { name: "Horizon", root: ".cart-page", into: ".cart-page__items" },
-    { name: "Dawn", root: "cart-items", before: null },
+    { name: "Dawn", root: "cart-items" },
+    { name: "Debut", root: "form.cart", before: ".cart__footer" },
     {
       name: "Generic",
       root: "form[action$='/cart'],form[action*='/cart?']",
@@ -210,7 +211,6 @@
       cfg.heading || "You may also like",
     );
     h.id = "trimmings-h-" + place + "-" + ++uid;
-    h.tabIndex = -1; // focus target if the list empties after an add
     wrap.setAttribute("aria-labelledby", h.id);
     var list = el("ul", "__list");
     items.forEach((it) => {
@@ -298,7 +298,7 @@
     btn.append(vh(" " + p.title));
     btn.addEventListener("click", () => {
       // A press on a busy Add isn't the shopper moving on: keep putting focus back.
-      if (btn.getAttribute(BUSY) === "true") return (inputAt = 0);
+      if (btn.getAttribute(BUSY)) return (inputAt = 0);
       add(select ? select.value : v.id, btn, p, info);
     });
     li.append(btn);
@@ -306,18 +306,22 @@
   }
 
   /* Remember where keyboard focus was in our card so a re-render doesn't drop it
-   * back to the top of the page. Kept for 2 s, because themes like Dawn re-render the
-   * whole drawer around the add; each time we re-place the card we put focus
-   * back, but only while it's lost (on <body>), never taking it from somewhere else. */
+   * back to the top of the page. Kept for a while, because themes like Dawn re-render
+   * the whole drawer around the add; each time we re-place the card we put focus back,
+   * but only while it's lost (on <body>), never taking it from somewhere else. It goes
+   * to the same control of the same product, wherever that is now, so Enter never adds
+   * a different one; only if the product has gone, to the card in its place. */
   var pendingFocus = null;
   var AFTER_RELOAD = "trimmings:after-add";
-  function rememberFocus(btn) {
-    var s = btn.closest("[data-trimmings]");
+  function rememberFocus(node) {
+    var s = node.closest("[data-trimmings]");
     if (!s) return;
-    var cards = [...s.querySelectorAll(".trimmings__card")];
+    var li = node.closest("li");
     pendingFocus = {
       where: s.getAttribute("data-trimmings"),
-      index: cards.indexOf(btn.closest(".trimmings__card")),
+      pid: li && li.pid,
+      part: "." + node.classList[0],
+      index: [...s.querySelectorAll("li")].indexOf(li),
       at: now(),
       until: now() + 8000,
     };
@@ -333,18 +337,15 @@
     var a = doc.activeElement;
     if (a && a !== doc.body && a.isConnected) return;
     var s = section(f.where);
-    if (
-      !s ||
-      s.hidden ||
-      !s.getClientRects().length ||
-      getComputedStyle(s).visibility === "hidden"
-    )
-      return;
-    var btns = [...s.querySelectorAll(".trimmings__add")];
-    var target =
-      btns[Math.max(f.index, 0)] ||
-      btns.pop() ||
-      s.querySelector(".trimmings__heading");
+    if (!s || getComputedStyle(s).visibility === "hidden") return;
+    var cards = [...s.querySelectorAll("li")];
+    var li =
+      cards.find((n) => n.pid === f.pid) ||
+      cards[Math.max(f.index, 0)] ||
+      cards.pop();
+    var target = li
+      ? li.querySelector(f.part) || li.querySelector("button")
+      : s.closest("[tabindex]"); // nothing left to suggest: Dawn's drawer itself
     if (target) target.focus();
   }
 
@@ -441,6 +442,7 @@
         .json()
         .then((cart) => {
           drawer.classList.remove("is-empty");
+          rememberFocus(doc.activeElement); // they may have tabbed on to another card
           // renderContents opens the drawer too. It already is, unless the shopper has
           // just closed it: leave it as they have it.
           drawer.open = () => {};
@@ -555,19 +557,12 @@
         .map((c) => c.p.id)
         .join();
     if (old && old.key === key) return;
-    var focused = doc.activeElement;
-    var had = old && old.contains(focused);
-    if (had) rememberFocus(focused);
+    if (old && old.contains(doc.activeElement))
+      rememberFocus(doc.activeElement);
     var fresh = build(where);
     fresh.key = key;
     if (old) old.replaceWith(fresh);
     else container[mode](fresh); // append, before or after
-    // Back to the same control of the same product, wherever it is now. If that product
-    // has gone, restoreFocus() picks the card in its place.
-    var li = had && focused.closest("li");
-    var same =
-      li && [...fresh.querySelectorAll("li")].find((n) => n.pid === li.pid);
-    if (same) same.querySelector("." + focused.classList[0]).focus();
     applyThemeColors(fresh);
     liveRegion(fresh.closest(MODAL));
   }
@@ -747,6 +742,9 @@
       /* ignore */
     }
     refreshCart();
+    // Dawn's own message for a cart change: on its cart page nothing else tells us.
+    if (window.subscribe && find("cart-items"))
+      window.subscribe("cart-update", refreshCart);
     // For sayWhenStill: when the page last changed, when focus last moved without a
     // key or pointer press just before it (so not the shopper), and when they pressed one.
     var changed = () => {

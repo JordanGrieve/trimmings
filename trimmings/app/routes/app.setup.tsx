@@ -55,8 +55,8 @@ import {
   usePlacement,
   type Placement,
 } from "../lib/use-placement";
+import { useThemeCheck } from "../lib/use-theme-check";
 import type { clientLoader as previewLoader } from "./app.preview-products";
-import type { clientLoader as themeLoader } from "./app.theme-check";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -530,17 +530,16 @@ export default function Setup() {
   const { placement } = usePlacement(step === 3);
   const links = themeEditorLinks(data.apiKey);
 
-  // The published theme, checked on this step and again when the merchant comes back
-  // to the tab, e.g. from the theme editor. Null (no banner) if it couldn't be checked.
-  const { load: loadTheme, data: theme } = useFetcher<typeof themeLoader>();
+  const { theme, turnedOn } = useThemeCheck(step === 3);
+  // Only for automatic placement: a developer's own selector may point at a drawer
+  // that isn't the theme's.
+  const drawerOff = !!theme?.drawerOff && config.drawer.mode === "auto";
+  // The warning's button has gone once the drawer is on: keep focus where it was.
+  const themeMessage = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (step !== 3) return;
-    const check = () => void loadTheme("/app/theme-check");
-    check();
-    window.addEventListener("focus", check);
-    return () => window.removeEventListener("focus", check);
-  }, [step, loadTheme]);
-  const drawerOff = !!theme?.drawerOff && config.drawer.mode !== "off";
+    if (turnedOn && document.activeElement === document.body)
+      themeMessage.current?.focus();
+  }, [turnedOn]);
 
   const update = (patch: Partial<UpsellConfig>) =>
     setConfig((c) => ({ ...c, ...patch }));
@@ -1000,49 +999,60 @@ export default function Setup() {
                     </p>
                   </s-stack>
 
-                  {theme && drawerOff && (
-                    <s-banner
-                      tone="warning"
-                      heading={`Your theme (${theme.name}) has its cart drawer turned off`}
-                    >
-                      <s-paragraph>
-                        Shoppers won&apos;t see the upsell in a drawer. To turn
-                        the drawer on, open your theme settings, go to Cart, set
-                        Type to Drawer and save. Or choose &ldquo;Cart page
-                        only&rdquo; below and add the upsell to your cart page.
-                      </s-paragraph>
-                      <s-button
-                        slot="secondary-actions"
-                        href={links.settings}
-                        target="_blank"
+                  <div
+                    ref={themeMessage}
+                    role="group"
+                    aria-label="Your theme"
+                    tabIndex={-1}
+                    style={{ outline: "none" }}
+                  >
+                    {theme && drawerOff && (
+                      <s-banner
+                        tone="warning"
+                        heading={`Your theme (${theme.name}) has its cart drawer turned off`}
                       >
-                        Open theme settings
-                      </s-button>
-                    </s-banner>
-                  )}
-                  {theme && !drawerOff && (
-                    <s-banner
-                      tone={theme.supported ? "success" : "warning"}
-                      heading={
-                        theme.supported
-                          ? `Your theme (${theme.name}) is supported`
-                          : `We haven't tested your theme (${theme.name}) yet`
-                      }
-                    >
-                      {!theme.supported && (
                         <s-paragraph>
-                          We&apos;ll still try to find your cart drawer
-                          automatically. Use &ldquo;Open my store to
-                          check&rdquo; below. If we can&apos;t find it, the
-                          upsell still shows on your cart page.
+                          Shoppers won&apos;t see the upsell in a drawer. To
+                          turn the drawer on, open your theme settings, go to
+                          Cart, set Type (or Cart type) to Drawer and save. Or
+                          choose &ldquo;Cart page only&rdquo; below and add the
+                          upsell to your cart page.
                         </s-paragraph>
-                      )}
-                    </s-banner>
-                  )}
+                        <s-button
+                          slot="secondary-actions"
+                          href={links.settings}
+                          target="_blank"
+                        >
+                          Open theme settings
+                        </s-button>
+                      </s-banner>
+                    )}
+                    {theme && !drawerOff && (
+                      <s-banner
+                        tone={theme.supported ? "success" : "warning"}
+                        heading={
+                          theme.supported
+                            ? `Your theme (${theme.name}) is supported`
+                            : `We haven't tested your theme (${theme.name}) yet`
+                        }
+                      >
+                        {!theme.supported && (
+                          <s-paragraph>
+                            We&apos;ll still try to find your cart drawer
+                            automatically. Use &ldquo;Open my store to
+                            check&rdquo; below. If we can&apos;t find it, the
+                            upsell still shows on your cart page.
+                          </s-paragraph>
+                        )}
+                      </s-banner>
+                    )}
+                  </div>
                   <p className="trm-sr" aria-live="polite">
                     {drawerOff
                       ? "Your theme's cart drawer is turned off, so shoppers won't see the upsell in it."
-                      : ""}
+                      : turnedOn
+                        ? "Your theme's cart drawer is turned on."
+                        : ""}
                   </p>
 
                   <Choices

@@ -695,7 +695,7 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
 | Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
-| Setup's theme check can't load | The last step shows no theme message; the form and draft stay (`app.theme-check.tsx`) |
+| Setup's theme check can't load | The last step shows no theme message, or the last answer; the form and draft stay. A plain `fetch`, since a fetcher's first load of a route can replace or reload the page (`app/lib/use-theme-check.ts`) |
 | Shopify's recommendations slow or failing ("Matches the cart") | The card shows best sellers after at most 1 s; a late answer redraws it, a failed one is tried again on the next cart change |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |

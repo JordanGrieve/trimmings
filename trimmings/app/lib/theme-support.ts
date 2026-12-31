@@ -49,8 +49,8 @@ export function hasKnownDrawer(files: ThemeFiles | null): boolean {
 
 /**
  * Whether the merchant's theme settings switch its cart drawer off, so the card has no
- * drawer to show in. Dawn and Horizon both call the setting `cart_type` ("Type", under
- * Cart) and leave the drawer out of the page unless it is "drawer". Only their other
+ * drawer to show in. Dawn and Horizon both call the setting `cart_type` ("Type" under
+ * Cart; "Cart type" in Dawn before 16) and leave the drawer out of the page unless it is "drawer". Only their other
  * values count as off, so a theme with its own values never gets a false warning.
  * Throws if the settings can't be read.
  */
@@ -61,12 +61,18 @@ export function drawerTurnedOff(files: ThemeFiles): boolean {
     return text;
   };
   // Shopify starts the file with a "generated file" comment, which JSON doesn't allow.
-  const data = JSON.parse(
-    content(SETTINGS).replace(/^\s*\/\*[\s\S]*?\*\//, ""),
-  ) as {
+  const json = content(SETTINGS).replace(/^\s*\/\*[\s\S]*?\*\//, "");
+  let data: {
     current?: string | Record<string, unknown>;
     presets?: Record<string, Record<string, unknown>>;
   };
+  try {
+    data = JSON.parse(json);
+  } catch {
+    // JSON.parse quotes the text it choked on, and the merchant's theme settings must
+    // not reach our logs.
+    throw new Error("theme settings are not valid JSON");
+  }
   // `current` is the saved settings, or the name of a preset nobody has changed yet.
   const saved =
     typeof data.current === "string"
@@ -80,4 +86,30 @@ export function drawerTurnedOff(files: ThemeFiles): boolean {
       content(SETTINGS_SCHEMA),
     )?.[1];
   return type === "page" || type === "notification";
+}
+
+/** What Setup's last step says about the published theme. */
+export interface ThemeCheck {
+  name: string;
+  supported: boolean;
+  /** Only ever true for a supported theme. */
+  drawerOff: boolean;
+}
+
+/** Throws if the drawer files can't be read. Unreadable settings go to `onError`: the
+ * theme is still a supported one, and only the drawer warning is lost. */
+export function checkTheme(
+  theme: { name: string; files: ThemeFiles | null },
+  onError: (e: unknown) => void,
+): ThemeCheck {
+  const supported = hasKnownDrawer(theme.files);
+  let drawerOff = false;
+  if (supported && theme.files) {
+    try {
+      drawerOff = drawerTurnedOff(theme.files);
+    } catch (e) {
+      onError(e);
+    }
+  }
+  return { name: theme.name, supported, drawerOff };
 }

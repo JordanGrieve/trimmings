@@ -1,26 +1,16 @@
-import type {
-  ClientLoaderFunctionArgs,
-  LoaderFunctionArgs,
-} from "react-router";
+import type { LoaderFunctionArgs } from "react-router";
 import { authenticate } from "../shopify.server";
 import { handleBestEffortError } from "../lib/monitoring.server";
-import { loadOrFallback } from "../lib/setup-draft";
 import {
-  drawerTurnedOff,
-  hasKnownDrawer,
+  checkTheme,
   THEME_FILES,
+  type ThemeCheck,
   type ThemeFiles,
 } from "../lib/theme-support";
 
-// Resource route for Setup's last step: does the card know the published theme's cart
-// drawer, and is that drawer switched on? Its own route so Setup can ask again when the
-// merchant comes back from the theme editor without reloading the form's settings.
-
-export interface ThemeCheck {
-  name: string;
-  supported: boolean;
-  drawerOff: boolean;
-}
+// Resource route for Setup's last step, fetched by app/lib/use-theme-check.ts. Its own
+// route so Setup can ask again when the merchant comes back from the theme editor
+// without reloading the form's settings.
 
 export const loader = async ({
   request,
@@ -50,26 +40,11 @@ export const loader = async ({
     };
     const main = json.data?.themes.nodes[0];
     if (!main) return null;
-    const supported = hasKnownDrawer(main.files);
-    let drawerOff = false;
-    if (supported && main.files) {
-      try {
-        drawerOff = drawerTurnedOff(main.files);
-      } catch (e) {
-        // The theme is still a supported one: only the warning is lost.
-        handleBestEffortError(e, "theme check: cart type", session.shop);
-      }
-    }
-    return { name: main.name, supported, drawerOff };
+    return checkTheme(main, (e) =>
+      handleBestEffortError(e, "theme check: cart type", session.shop),
+    );
   } catch (e) {
     handleBestEffortError(e, "theme check", session.shop);
     return null;
   }
 };
-
-/** A check that can't reach us must not replace the Setup form with an error page. */
-export const clientLoader = ({ serverLoader }: ClientLoaderFunctionArgs) =>
-  loadOrFallback(() => serverLoader<typeof loader>(), null);
-
-// Asked for by Setup when it matters; a save doesn't change the theme.
-export const shouldRevalidate = () => false;

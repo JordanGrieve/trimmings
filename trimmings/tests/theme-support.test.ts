@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  checkTheme,
   DRAWER_FILES,
   drawerTurnedOff,
   hasKnownDrawer,
@@ -167,4 +168,39 @@ test("settings Shopify didn't give us are an error, not an answer", () => {
     () => drawerTurnedOff(settings({ current: {} })),
     /settings_schema/,
   );
+});
+
+test("a broken settings file is an error that doesn't quote it", () => {
+  const broken = {
+    nodes: [file(`{"secret-note": oops`, "config/settings_data.json")],
+    userErrors: [],
+  };
+  assert.throws(() => drawerTurnedOff(broken), {
+    message: "theme settings are not valid JSON",
+  });
+});
+
+test("the theme check: on, off, unreadable settings, unknown theme", () => {
+  const check = (drawer: string, extra: ReturnType<typeof settings>) => {
+    const errors: unknown[] = [];
+    const result = checkTheme(
+      {
+        name: "T",
+        files: {
+          nodes: [file(drawer), ...extra.nodes],
+          userErrors: [missing],
+        },
+      },
+      (e) => errors.push(e),
+    );
+    return { ...result, errors: errors.length };
+  };
+  const off = settings({ current: { cart_type: "page" } });
+  const on = settings({ current: { cart_type: "drawer" } });
+  const none = { nodes: [], userErrors: [] };
+  const known = { name: "T", supported: true, drawerOff: false, errors: 0 };
+  assert.deepEqual(check(DAWN, on), known);
+  assert.deepEqual(check(DAWN, off), { ...known, drawerOff: true });
+  assert.deepEqual(check(DAWN, none), { ...known, errors: 1 });
+  assert.deepEqual(check("", off), { ...known, supported: false });
 });

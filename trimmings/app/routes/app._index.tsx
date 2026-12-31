@@ -28,6 +28,9 @@ import {
   type SaleStatus,
 } from "../lib/stats";
 import { themeEditorLinks, usePlacement } from "../lib/use-placement";
+import { useThemeCheck } from "../lib/use-theme-check";
+import { cardStatus } from "../lib/card-status";
+import type { DrawerMode } from "../lib/upsell-config";
 import { SalesChart } from "../components/SalesChart";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -528,13 +531,27 @@ function StoreStatus({
   locale,
 }: {
   enabled: boolean;
-  drawerMode: string;
+  drawerMode: DrawerMode;
   apiKey: string;
   plan: PlanSummary;
   locale: string;
 }) {
   const fetcher = useFetcher();
   const { placement, recheck } = usePlacement(enabled);
+  // Only automatic placement depends on the theme's own drawer setting.
+  const checksTheme = enabled && drawerMode === "auto";
+  const { theme, checked } = useThemeCheck(checksTheme);
+  const status =
+    placement.state !== "ready"
+      ? placement.state
+      : checksTheme && !checked
+        ? "checking"
+        : cardStatus({
+            mode: drawerMode,
+            embed: placement.embed,
+            block: placement.block,
+            drawerOff: theme?.drawerOff ?? null,
+          });
   // Pausing or resuming swaps the whole banner, removing the focused button: move
   // focus to the new banner so keyboard and screen reader users hear the new state.
   const wrapper = useRef<HTMLDivElement>(null);
@@ -546,6 +563,18 @@ function StoreStatus({
       wrapper.current?.focus();
     }
   }, [fetcher.state, enabled]);
+  // The same when the merchant fixes something in the theme editor and comes back: the
+  // button they left from has gone. Not on page load, where nothing had focus yet.
+  const lastStatus = useRef(status);
+  useEffect(() => {
+    if (
+      lastStatus.current !== "checking" &&
+      lastStatus.current !== status &&
+      document.activeElement === document.body
+    )
+      wrapper.current?.focus();
+    lastStatus.current = status;
+  }, [status]);
   const links = themeEditorLinks(apiKey);
   const toggle = (intent: "pause" | "resume") =>
     fetcher.submit({ intent }, { method: "POST" });
@@ -598,10 +627,10 @@ function StoreStatus({
       </s-button>
     );
 
-    if (placement.state === "checking") {
+    if (status === "checking") {
       return <Banner tone="info" heading="Checking your store…" />;
     }
-    if (placement.state === "error") {
+    if (status === "error") {
       return (
         <Banner tone="info" heading="We couldn't check your theme just now">
           <s-paragraph>
@@ -618,22 +647,72 @@ function StoreStatus({
       );
     }
 
-    const drawerOn = drawerMode !== "off" && placement.embed;
-    if (drawerOn || (drawerMode === "off" && placement.block)) {
-      const where = drawerOn
-        ? placement.block
-          ? "in your cart drawer and on your cart page"
-          : "in your cart drawer"
-        : "on your cart page";
+    if (
+      status === "drawer" ||
+      status === "drawer-and-page" ||
+      status === "page" ||
+      status === "page-drawer-off"
+    ) {
+      const where = {
+        drawer: "in your cart drawer",
+        "drawer-and-page": "in your cart drawer and on your cart page",
+        page: "on your cart page",
+        "page-drawer-off": "on your cart page",
+      }[status];
       return (
         <Banner tone="success" heading="Your cart upsell is live">
           <s-paragraph>{`Shoppers see it ${where}.`}</s-paragraph>
+          {status === "page-drawer-off" && (
+            <s-paragraph>
+              Your theme&apos;s cart drawer is turned off. To show the upsell
+              there too, open your theme settings, go to Cart, set Type (or Cart
+              type) to Drawer and save.
+            </s-paragraph>
+          )}
+          {status === "page-drawer-off" && (
+            <s-button
+              slot="secondary-actions"
+              href={links.settings}
+              target="_blank"
+            >
+              Open theme settings
+            </s-button>
+          )}
           {pause}
         </Banner>
       );
     }
 
-    if (placement.block) {
+    if (status === "nowhere-drawer-off") {
+      return (
+        <Banner tone="critical" heading="The card isn't showing in your store">
+          <s-paragraph>
+            Your theme&apos;s cart drawer is turned off, so shoppers can&apos;t
+            see the upsell there. Add it to your cart page instead. Or turn the
+            drawer on: open your theme settings, go to Cart and set Type (or
+            Cart type) to Drawer. Click Save in the theme editor, then come
+            back.
+          </s-paragraph>
+          <s-button
+            slot="secondary-actions"
+            variant="primary"
+            href={links.block}
+            target="_blank"
+          >
+            Add to cart page
+          </s-button>
+          <s-button
+            slot="secondary-actions"
+            href={links.settings}
+            target="_blank"
+          >
+            Open theme settings
+          </s-button>
+        </Banner>
+      );
+    }
+
+    if (status === "page-embed-off") {
       return (
         <Banner tone="warning" heading="Only showing on your cart page">
           <s-paragraph>

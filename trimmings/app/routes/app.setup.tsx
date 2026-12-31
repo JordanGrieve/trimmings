@@ -50,7 +50,7 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
-import { isKnownDrawerTheme } from "../lib/theme-support";
+import { DRAWER_FILE, hasKnownDrawer } from "../lib/theme-support";
 import { handleBestEffortError } from "../lib/monitoring.server";
 import {
   themeEditorLinks,
@@ -93,13 +93,41 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   try {
     const res = await admin.graphql(
       `#graphql
-      query TrimmingsMainTheme { themes(first: 1, roles: [MAIN]) { nodes { name } } }`,
+      query TrimmingsMainTheme($files: [String!]!) {
+        themes(first: 1, roles: [MAIN]) {
+          nodes {
+            name
+            files(first: 1, filenames: $files) {
+              nodes { body { ... on OnlineStoreThemeFileBodyText { content } } }
+              userErrors { code }
+            }
+          }
+        }
+      }`,
+      { variables: { files: [DRAWER_FILE] } },
     );
     const json = (await res.json()) as {
-      data?: { themes: { nodes: { name: string }[] } };
+      data?: {
+        themes: {
+          nodes: {
+            name: string;
+            files: {
+              nodes: { body: { content?: string } }[];
+              userErrors: { code: string }[];
+            } | null;
+          }[];
+        };
+      };
     };
-    const name = json.data?.themes.nodes[0]?.name;
-    if (name) theme = { name, supported: isKnownDrawerTheme(name) };
+    const main = json.data?.themes.nodes[0];
+    // No such file is an answer; anything else means we couldn't look.
+    const failed = main?.files?.userErrors.find((u) => u.code !== "NOT_FOUND");
+    if (failed) throw new Error(`theme file: ${failed.code}`);
+    if (main)
+      theme = {
+        name: main.name,
+        supported: hasKnownDrawer(main.files?.nodes[0]?.body.content),
+      };
   } catch (e) {
     handleBestEffortError(e, "setup: published theme", session.shop);
   }

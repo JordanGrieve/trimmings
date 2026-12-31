@@ -245,7 +245,7 @@ written in the PR.
 
 - ES2017, no dependencies, no build-time imports. Keep it small: Shopify suggests
   under 10 KB minified (theme check warns above 10,000 bytes), and it is at 10.0 KB
-  (9,989 bytes), so nothing more fits without taking something out.
+  (9,983 bytes), so nothing more fits without taking something out.
 - Shop text goes in with `textContent` / `createTextNode`. **Never `innerHTML`.**
 - It talks only to Shopify (`Shopify.actions`, `/cart/*.js`,
   `/recommendations/products.json`), never our server.
@@ -323,7 +323,8 @@ written in the PR.
     (`sayWhenStill()`). NVDA on Horizon ignored a `role="status"` paragraph that was
     emptied and refilled a moment later, and it drops speech whenever focus moves.
     On Add the region first gets a silent change: in Dawn's drawer NVDA dropped the
-    first update a region got after the drawer opened.
+    first update a region got after the drawer opened. The same goes for a region the
+    add has just rebuilt with the drawer (`wake()`).
     Afterwards the region is emptied, or NVDA re-reads the old message when the
     shopper comes back into the drawer.
   - Storefront failures are also shown in words under the product (`showAddError()`), so

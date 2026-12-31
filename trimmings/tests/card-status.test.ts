@@ -20,11 +20,12 @@ test("the card is where the theme has it switched on", () => {
 });
 
 test("a theme with its cart drawer off never counts as showing the card in it", () => {
-  for (const embed of [true, false]) {
-    const off = { ...base, embed, drawerOff: true };
-    assert.equal(cardStatus(off), "nowhere-drawer-off");
-    assert.equal(cardStatus({ ...off, block: true }), "page-drawer-off");
-  }
+  const off = { ...base, drawerOff: true };
+  // The embed puts the card on the cart page by itself.
+  assert.equal(cardStatus(off), "page-drawer-off");
+  assert.equal(cardStatus({ ...off, block: true }), "page-drawer-off");
+  assert.equal(cardStatus({ ...off, embed: false, block: true }), "page");
+  assert.equal(cardStatus({ ...off, embed: false }), "nowhere");
 });
 
 test("not knowing the theme's setting raises no alarm", () => {
@@ -34,6 +35,9 @@ test("not knowing the theme's setting raises no alarm", () => {
 test("the theme's drawer doesn't matter to a custom selector or cart page only", () => {
   const off = { ...base, drawerOff: true };
   assert.equal(cardStatus({ ...off, mode: "selector" }), "drawer");
-  assert.equal(cardStatus({ ...off, mode: "off" }), "nowhere");
-  assert.equal(cardStatus({ ...off, mode: "off", block: true }), "page");
+  // "Cart page only" needs either the embed or the block, not both.
+  assert.equal(cardStatus({ ...off, mode: "off" }), "page");
+  const noEmbed = { ...off, mode: "off", embed: false } as const;
+  assert.equal(cardStatus({ ...noEmbed, block: true }), "page");
+  assert.equal(cardStatus(noEmbed), "nowhere");
 });

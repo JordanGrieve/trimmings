@@ -563,17 +563,21 @@ function StoreStatus({
       wrapper.current?.focus();
     }
   }, [fetcher.state, enabled]);
-  // The same when the merchant fixes something in the theme editor and comes back: the
-  // button they left from has gone. Not on page load, where nothing had focus yet.
-  const lastStatus = useRef(status);
+  // The same when the merchant leaves from one of the banner's buttons, fixes something
+  // in the theme editor and comes back to a new banner without that button.
+  const leftFromHere = useRef(false);
   useEffect(() => {
-    if (
-      lastStatus.current !== "checking" &&
-      lastStatus.current !== status &&
-      document.activeElement === document.body
-    )
+    const onBlur = () => {
+      leftFromHere.current = !!wrapper.current?.contains(
+        document.activeElement,
+      );
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, []);
+  useEffect(() => {
+    if (leftFromHere.current && document.activeElement === document.body)
       wrapper.current?.focus();
-    lastStatus.current = status;
   }, [status]);
   const links = themeEditorLinks(apiKey);
   const toggle = (intent: "pause" | "resume") =>
@@ -679,35 +683,6 @@ function StoreStatus({
             </s-button>
           )}
           {pause}
-        </Banner>
-      );
-    }
-
-    if (status === "nowhere-drawer-off") {
-      return (
-        <Banner tone="critical" heading="The card isn't showing in your store">
-          <s-paragraph>
-            Your theme&apos;s cart drawer is turned off, so shoppers can&apos;t
-            see the upsell there. Add it to your cart page instead. Or turn the
-            drawer on: open your theme settings, go to Cart and set Type (or
-            Cart type) to Drawer. Click Save in the theme editor, then come
-            back.
-          </s-paragraph>
-          <s-button
-            slot="secondary-actions"
-            variant="primary"
-            href={links.block}
-            target="_blank"
-          >
-            Add to cart page
-          </s-button>
-          <s-button
-            slot="secondary-actions"
-            href={links.settings}
-            target="_blank"
-          >
-            Open theme settings
-          </s-button>
         </Banner>
       );
     }

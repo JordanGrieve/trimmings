@@ -652,17 +652,14 @@ function StoreStatus({
     }
 
     if (
-      status === "drawer" ||
       status === "drawer-and-page" ||
       status === "page" ||
       status === "page-drawer-off"
     ) {
-      const where = {
-        drawer: "in your cart drawer",
-        "drawer-and-page": "in your cart drawer and on your cart page",
-        page: "on your cart page",
-        "page-drawer-off": "on your cart page",
-      }[status];
+      const where =
+        status === "drawer-and-page"
+          ? "in your cart drawer and on your cart page"
+          : "on your cart page";
       return (
         <Banner tone="success" heading="Your cart upsell is live">
           <s-paragraph>{`Shoppers see it ${where}.`}</s-paragraph>

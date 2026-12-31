@@ -16,7 +16,8 @@ export const loader = async ({
   request,
 }: LoaderFunctionArgs): Promise<ThemeCheck | null> => {
   const { admin, session } = await authenticate.admin(request);
-  // Best-effort: without an answer the step shows no theme message.
+  // Best-effort: without an answer Setup shows no theme message and Home goes by
+  // the app embed alone.
   try {
     const res = await admin.graphql(
       `#graphql

@@ -89,7 +89,7 @@ export function drawerTurnedOff(files: ThemeFiles): boolean | null {
   return type === "page" || type === "notification" ? true : null;
 }
 
-/** What Setup's last step says about the published theme. */
+/** What Setup's last step and Home know about the published theme. */
 export interface ThemeCheck {
   name: string;
   supported: boolean;

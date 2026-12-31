@@ -2,7 +2,6 @@ import type { DrawerMode } from "./upsell-config.ts";
 
 /** Where shoppers can see the card. */
 export type CardStatus =
-  | "drawer"
   | "drawer-and-page"
   | "page"
   /** On the cart page, and it would be in the drawer if the theme showed one. */
@@ -33,6 +32,5 @@ export function cardStatus({
   if (mode === "off") return "page";
   // Without the embed, turning the theme's drawer on wouldn't be enough: don't suggest it.
   if (mode === "auto" && drawerOff) return embed ? "page-drawer-off" : "page";
-  if (!embed) return "page-embed-off";
-  return block ? "drawer-and-page" : "drawer";
+  return embed ? "drawer-and-page" : "page-embed-off";
 }

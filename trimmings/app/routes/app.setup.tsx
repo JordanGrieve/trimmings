@@ -534,12 +534,18 @@ export default function Setup() {
   // Only for automatic placement: a developer's own selector may point at a drawer
   // that isn't the theme's.
   const drawerOff = !!theme?.drawerOff && config.drawer.mode === "auto";
-  // The warning's button has gone once the drawer is on: keep focus where it was.
+  // The warning's button goes with it: keep focus where it was.
   const themeMessage = useRef<HTMLDivElement>(null);
+  const drawerWasOff = useRef(false);
   useEffect(() => {
-    if (turnedOn && document.activeElement === document.body)
+    if (
+      drawerWasOff.current &&
+      !drawerOff &&
+      document.activeElement === document.body
+    )
       themeMessage.current?.focus();
-  }, [turnedOn]);
+    drawerWasOff.current = drawerOff;
+  }, [drawerOff]);
 
   const update = (patch: Partial<UpsellConfig>) =>
     setConfig((c) => ({ ...c, ...patch }));

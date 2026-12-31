@@ -51,11 +51,10 @@ export function hasKnownDrawer(files: ThemeFiles | null): boolean {
  * Whether the merchant's theme settings switch its cart drawer off, so the card has no
  * drawer to show in. Dawn and Horizon both call the setting `cart_type` ("Type" under
  * Cart; "Cart type" in Dawn before 15.3) and leave the drawer out of the page unless it
- * is "drawer". Only their other values count as off, so a theme with its own values
- * never gets a false warning.
- * Throws if the settings can't be read.
+ * is "drawer". Null for any other value than theirs, or no such setting: a theme's own
+ * way of doing it, so we can't say. Throws if the settings can't be read.
  */
-export function drawerTurnedOff(files: ThemeFiles): boolean {
+export function drawerTurnedOff(files: ThemeFiles): boolean | null {
   const content = (name: string) => {
     const text = files.nodes.find((n) => n.filename === name)?.body.content;
     if (text === undefined) throw new Error(`theme file not read: ${name}`);
@@ -86,14 +85,16 @@ export function drawerTurnedOff(files: ThemeFiles): boolean {
     /"id"\s*:\s*"cart_type"(?:(?!"id"\s*:)[\s\S])*?"default"\s*:\s*"([^"]*)"/.exec(
       content(SETTINGS_SCHEMA),
     )?.[1];
-  return type === "page" || type === "notification";
+  if (type === "drawer") return false;
+  return type === "page" || type === "notification" ? true : null;
 }
 
 /** What Setup's last step says about the published theme. */
 export interface ThemeCheck {
   name: string;
   supported: boolean;
-  /** Null when we can't say: another theme's drawer, or settings we couldn't read. */
+  /** Null when we can't say: another theme's drawer, or a setting we don't know
+   * or couldn't read. */
   drawerOff: boolean | null;
 }
 

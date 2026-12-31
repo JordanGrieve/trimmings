@@ -1,5 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import { afterCheck, type ThemeCheck, type ThemeState } from "./theme-support";
+import {
+  afterCheck,
+  type ThemeCheck,
+  type ThemeState,
+} from "./theme-support.ts";
 
 /**
  * Does the card know the published theme's cart drawer, and is that drawer switched

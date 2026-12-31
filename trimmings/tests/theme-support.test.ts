@@ -129,7 +129,7 @@ test("the drawer is off when the theme's saved cart type isn't the drawer", () =
     ["drawer", false],
     ["page", true],
     ["notification", true],
-    ["slide-out", false], // a theme's own value: we can't tell
+    ["slide-out", null], // a theme's own value: we can't tell
   ] as const)
     assert.equal(
       drawerTurnedOff(settings({ current: { cart_type: type } })),
@@ -156,8 +156,8 @@ test("a cart type never saved has the theme's default", () => {
   assert.equal(off(schema("cart_type", `, "default": "notification"`)), true);
   assert.equal(off(schema("cart_type", `, "default": "drawer"`)), false);
   // No default, or no such setting: never the next setting's value.
-  assert.equal(off(schema("cart_type", "")), false);
-  assert.equal(off(schema("cart_colour", `, "default": "page"`)), false);
+  assert.equal(off(schema("cart_type", "")), null);
+  assert.equal(off(schema("cart_colour", `, "default": "page"`)), null);
 });
 
 test("settings Shopify didn't give us are an error, not an answer", () => {

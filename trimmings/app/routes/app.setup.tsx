@@ -50,7 +50,11 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
-import { DRAWER_FILE, hasKnownDrawer } from "../lib/theme-support";
+import {
+  DRAWER_FILES,
+  hasKnownDrawer,
+  type ThemeFiles,
+} from "../lib/theme-support";
 import { handleBestEffortError } from "../lib/monitoring.server";
 import {
   themeEditorLinks,
@@ -97,36 +101,30 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
         themes(first: 1, roles: [MAIN]) {
           nodes {
             name
-            files(first: 1, filenames: $files) {
+            files(first: 2, filenames: $files) {
               nodes { body { ... on OnlineStoreThemeFileBodyText { content } } }
               userErrors { code }
             }
           }
         }
       }`,
-      { variables: { files: [DRAWER_FILE] } },
+      { variables: { files: DRAWER_FILES } },
     );
     const json = (await res.json()) as {
       data?: {
         themes: {
           nodes: {
             name: string;
-            files: {
-              nodes: { body: { content?: string } }[];
-              userErrors: { code: string }[];
-            } | null;
+            files: ThemeFiles | null;
           }[];
         };
       };
     };
     const main = json.data?.themes.nodes[0];
-    // No such file is an answer; anything else means we couldn't look.
-    const failed = main?.files?.userErrors.find((u) => u.code !== "NOT_FOUND");
-    if (failed) throw new Error(`theme file: ${failed.code}`);
     if (main)
       theme = {
         name: main.name,
-        supported: hasKnownDrawer(main.files?.nodes[0]?.body.content),
+        supported: hasKnownDrawer(main.files),
       };
   } catch (e) {
     handleBestEffortError(e, "setup: published theme", session.shop);

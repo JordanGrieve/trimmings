@@ -57,11 +57,13 @@ export function usePlacement(enabled = true): {
   return { placement, recheck };
 }
 
-/** Theme editor deep links: one click to switch the embed on / add the cart block. */
+/** Theme editor deep links: one click to switch the embed on / add the cart block, and
+ * the theme's own settings. */
 export function themeEditorLinks(apiKey: string) {
   const editor = "shopify://admin/themes/current/editor";
   return {
     embed: `${editor}?context=apps&template=index&activateAppId=${apiKey}/${EMBED_HANDLE}`,
     block: `${editor}?template=cart&addAppBlockId=${apiKey}/${CART_BLOCK_HANDLE}&target=newAppsSection`,
+    settings: `${editor}?context=theme`,
   };
 }

@@ -8,7 +8,7 @@ application_url = "https://shopify.dev/apps/default-app-home"
 [access_scopes]
 # read_products: collection products + best-seller sort for the upsell list
 # read_orders:   re-fetch orders from webhooks to count upsell sales (needs protected customer data Level 1)
-# read_themes:   placement check (theme name, cart template, cart drawer file). Read only.
+# read_themes:   placement check (theme name, cart template, cart drawer files, cart type setting). Read only.
 scopes = "read_products,read_orders,read_themes"
 
 # Required from 1 Dec 2026 for apps with a theme app extension.

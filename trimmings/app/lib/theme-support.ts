@@ -15,25 +15,69 @@ const DRAWERS = [
   [/<cart-drawer-component[\s>]/, /[\s"']cart-drawer__items[\s"']/], // Horizon
 ];
 
-/** The Admin API's answer for DRAWER_FILES. */
+const SETTINGS = "config/settings_data.json";
+const SETTINGS_SCHEMA = "config/settings_schema.json";
+
+/** Everything the theme check reads. */
+export const THEME_FILES = [...DRAWER_FILES, SETTINGS, SETTINGS_SCHEMA];
+
+/** The Admin API's answer for THEME_FILES. */
 export interface ThemeFiles {
-  nodes: { body: { content?: string } }[];
-  userErrors: { code: string }[];
+  nodes: { filename: string; body: { content?: string } }[];
+  userErrors: { filename: string; code: string }[];
 }
 
 /** Whether the card knows this theme's cart drawer. Throws if Shopify couldn't give us
  * the files, so "couldn't look" is never shown as "not supported". Only drives a hint
  * in the admin; the card finds the drawer from the page. */
 export function hasKnownDrawer(files: ThemeFiles | null): boolean {
-  const sources = files?.nodes.map((n) => n.body.content) ?? [];
+  const isDrawer = (f: { filename: string }) =>
+    DRAWER_FILES.includes(f.filename);
+  const sources =
+    files?.nodes.filter(isDrawer).map((n) => n.body.content) ?? [];
+  const errors = files?.userErrors.filter(isDrawer) ?? [];
   if (sources.some((s) => DRAWERS.some((d) => d.every((m) => m.test(s ?? "")))))
     return true;
-  const missing =
-    files?.userErrors.filter((u) => u.code === "NOT_FOUND").length ?? 0;
+  const missing = errors.filter((u) => u.code === "NOT_FOUND").length;
   const read = sources.filter((s) => s !== undefined).length;
   if (read + missing < DRAWER_FILES.length) {
-    const codes = files?.userErrors.map((u) => u.code).join() || "no content";
+    const codes = errors.map((u) => u.code).join() || "no content";
     throw new Error(`theme files not read: ${codes}`);
   }
   return false;
+}
+
+/**
+ * Whether the merchant's theme settings switch its cart drawer off, so the card has no
+ * drawer to show in. Dawn and Horizon both call the setting `cart_type` ("Type", under
+ * Cart) and leave the drawer out of the page unless it is "drawer". Only their other
+ * values count as off, so a theme with its own values never gets a false warning.
+ * Throws if the settings can't be read.
+ */
+export function drawerTurnedOff(files: ThemeFiles): boolean {
+  const content = (name: string) => {
+    const text = files.nodes.find((n) => n.filename === name)?.body.content;
+    if (text === undefined) throw new Error(`theme file not read: ${name}`);
+    return text;
+  };
+  // Shopify starts the file with a "generated file" comment, which JSON doesn't allow.
+  const data = JSON.parse(
+    content(SETTINGS).replace(/^\s*\/\*[\s\S]*?\*\//, ""),
+  ) as {
+    current?: string | Record<string, unknown>;
+    presets?: Record<string, Record<string, unknown>>;
+  };
+  // `current` is the saved settings, or the name of a preset nobody has changed yet.
+  const saved =
+    typeof data.current === "string"
+      ? data.presets?.[data.current]
+      : data.current;
+  // A setting never saved has the schema's default. Read as text: schema files may hold
+  // comments. The lookahead stops at the next setting, if this one has no default.
+  const type =
+    saved?.cart_type ??
+    /"id"\s*:\s*"cart_type"(?:(?!"id"\s*:)[\s\S])*?"default"\s*:\s*"([^"]*)"/.exec(
+      content(SETTINGS_SCHEMA),
+    )?.[1];
+  return type === "page" || type === "notification";
 }

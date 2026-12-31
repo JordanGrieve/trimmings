@@ -1,7 +1,11 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { hasKnownDrawer } from "../app/lib/theme-support.ts";
+import {
+  DRAWER_FILES,
+  drawerTurnedOff,
+  hasKnownDrawer,
+} from "../app/lib/theme-support.ts";
 
 // Cut down from the themes' own drawer files (2026-12-31).
 const DAWN = `<cart-drawer class="drawer"><div id="CartDrawer" class="cart-drawer">
@@ -9,8 +13,13 @@ const DAWN = `<cart-drawer class="drawer"><div id="CartDrawer" class="cart-drawe
 const HORIZON = `<cart-drawer-component
   class="cart-drawer"><dialog><div class="cart-drawer__items"></div></dialog></cart-drawer-component>`;
 
-const missing = { code: "NOT_FOUND" };
-const file = (content?: string) => ({ body: { content } });
+const [CART, HEADER] = DRAWER_FILES;
+const missing = { filename: HEADER, code: "NOT_FOUND" };
+const missingCart = { filename: CART, code: "NOT_FOUND" };
+const file = (content?: string, filename = CART) => ({
+  filename,
+  body: { content },
+});
 
 test("a theme is known by its drawer's code, in either file", () => {
   assert.equal(
@@ -19,12 +28,15 @@ test("a theme is known by its drawer's code, in either file", () => {
   );
   // Horizon 3.2 to 3.5: only header-actions.liquid exists.
   assert.equal(
-    hasKnownDrawer({ nodes: [file(HORIZON)], userErrors: [missing] }),
+    hasKnownDrawer({
+      nodes: [file(HORIZON, HEADER)],
+      userErrors: [missingCart],
+    }),
     true,
   );
   assert.equal(
     hasKnownDrawer({
-      nodes: [file(HORIZON), file("<header></header>")],
+      nodes: [file(HORIZON), file("<header></header>", HEADER)],
       userErrors: [],
     }),
     true,
@@ -33,7 +45,7 @@ test("a theme is known by its drawer's code, in either file", () => {
 
 test("no drawer file (Dawn before 6), or another drawer, is not known", () => {
   assert.equal(
-    hasKnownDrawer({ nodes: [], userErrors: [missing, missing] }),
+    hasKnownDrawer({ nodes: [], userErrors: [missing, missingCart] }),
     false,
   );
   for (const other of [
@@ -58,7 +70,10 @@ test("files Shopify didn't give us are an error, not an answer", () => {
   );
   assert.throws(
     () =>
-      hasKnownDrawer({ nodes: [], userErrors: [missing, { code: "TIMEOUT" }] }),
+      hasKnownDrawer({
+        nodes: [],
+        userErrors: [missing, { filename: CART, code: "TIMEOUT" }],
+      }),
     /TIMEOUT/,
   );
 });
@@ -75,4 +90,81 @@ test("the card looks for the same drawers", () => {
     '".cart-drawer__items"',
   ])
     assert.ok(card.includes(part), part);
+});
+
+test("the settings files don't stand in for a drawer file", () => {
+  assert.throws(
+    () =>
+      hasKnownDrawer({
+        nodes: [file("{}", "config/settings_data.json")],
+        userErrors: [missing],
+      }),
+    /theme files not read/,
+  );
+});
+
+const settings = (data: unknown, schema?: string) => ({
+  nodes: [
+    file(
+      `/*\n * IMPORTANT: this file is auto-generated.\n */\n${JSON.stringify(data)}`,
+      "config/settings_data.json",
+    ),
+    ...(schema === undefined
+      ? []
+      : [file(schema, "config/settings_schema.json")]),
+  ],
+  userErrors: [],
+});
+// As in Dawn: options before the default, and more settings after it.
+const schema = (id: string, fallback: string) => `[{ "settings": [
+  // a comment, which Shopify allows here
+  { "type": "select", "id": "${id}", "options": [{ "value": "drawer" }]${fallback} },
+  { "type": "text", "id": "next", "default": "page" }
+] }]`;
+
+test("the drawer is off when the theme's saved cart type isn't the drawer", () => {
+  for (const [type, off] of [
+    ["drawer", false],
+    ["page", true],
+    ["notification", true],
+    ["slide-out", false], // a theme's own value: we can't tell
+  ] as const)
+    assert.equal(
+      drawerTurnedOff(settings({ current: { cart_type: type } })),
+      off,
+      type,
+    );
+});
+
+test("an untouched preset's cart type counts, not another preset's", () => {
+  const presets = {
+    Default: { cart_type: "page" },
+    Other: { cart_type: "drawer" },
+  };
+  assert.equal(
+    drawerTurnedOff(settings({ current: "Default", presets })),
+    true,
+  );
+  assert.equal(drawerTurnedOff(settings({ current: "Other", presets })), false);
+});
+
+test("a cart type never saved has the theme's default", () => {
+  const off = (text: string) =>
+    drawerTurnedOff(settings({ current: { logo: "x" } }, text));
+  assert.equal(off(schema("cart_type", `, "default": "notification"`)), true);
+  assert.equal(off(schema("cart_type", `, "default": "drawer"`)), false);
+  // No default, or no such setting: never the next setting's value.
+  assert.equal(off(schema("cart_type", "")), false);
+  assert.equal(off(schema("cart_colour", `, "default": "page"`)), false);
+});
+
+test("settings Shopify didn't give us are an error, not an answer", () => {
+  assert.throws(
+    () => drawerTurnedOff({ nodes: [], userErrors: [] }),
+    /settings_data/,
+  );
+  assert.throws(
+    () => drawerTurnedOff(settings({ current: {} })),
+    /settings_schema/,
+  );
 });

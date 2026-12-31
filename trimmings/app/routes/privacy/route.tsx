@@ -93,8 +93,9 @@ export default function Privacy() {
             </li>
             <li>
               <strong>Themes:</strong> to check whether the card is turned on in
-              your theme and works with its cart drawer. We store nothing from
-              your theme.
+              your theme, works with its cart drawer, and that the drawer is
+              switched on in your theme settings. We store nothing from your
+              theme.
             </li>
             <li>
               <strong>Access tokens:</strong> the keys Shopify gives the app to

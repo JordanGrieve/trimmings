@@ -51,17 +51,12 @@ import {
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
 import {
-  DRAWER_FILES,
-  hasKnownDrawer,
-  type ThemeFiles,
-} from "../lib/theme-support";
-import { handleBestEffortError } from "../lib/monitoring.server";
-import {
   themeEditorLinks,
   usePlacement,
   type Placement,
 } from "../lib/use-placement";
 import type { clientLoader as previewLoader } from "./app.preview-products";
+import type { clientLoader as themeLoader } from "./app.theme-check";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
   const { admin, session } = await authenticate.admin(request);
@@ -91,47 +86,7 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
     );
   }
 
-  // Published theme, for the placement step. Best-effort: without it the step says
-  // it couldn't check the theme.
-  let theme: { name: string; supported: boolean } | null = null;
-  try {
-    const res = await admin.graphql(
-      `#graphql
-      query TrimmingsMainTheme($files: [String!]!) {
-        themes(first: 1, roles: [MAIN]) {
-          nodes {
-            name
-            files(first: 2, filenames: $files) {
-              nodes { body { ... on OnlineStoreThemeFileBodyText { content } } }
-              userErrors { code }
-            }
-          }
-        }
-      }`,
-      { variables: { files: DRAWER_FILES } },
-    );
-    const json = (await res.json()) as {
-      data?: {
-        themes: {
-          nodes: {
-            name: string;
-            files: ThemeFiles | null;
-          }[];
-        };
-      };
-    };
-    const main = json.data?.themes.nodes[0];
-    if (main)
-      theme = {
-        name: main.name,
-        supported: hasKnownDrawer(main.files),
-      };
-  } catch (e) {
-    handleBestEffortError(e, "setup: published theme", session.shop);
-  }
-
   return {
-    theme,
     config: ctx.config,
     isNew: ctx.isNew,
     titles,
@@ -574,6 +529,18 @@ export default function Setup() {
 
   const { placement } = usePlacement(step === 3);
   const links = themeEditorLinks(data.apiKey);
+
+  // The published theme, checked on this step and again when the merchant comes back
+  // to the tab, e.g. from the theme editor. Null (no banner) if it couldn't be checked.
+  const { load: loadTheme, data: theme } = useFetcher<typeof themeLoader>();
+  useEffect(() => {
+    if (step !== 3) return;
+    const check = () => void loadTheme("/app/theme-check");
+    check();
+    window.addEventListener("focus", check);
+    return () => window.removeEventListener("focus", check);
+  }, [step, loadTheme]);
+  const drawerOff = !!theme?.drawerOff && config.drawer.mode !== "off";
 
   const update = (patch: Partial<UpsellConfig>) =>
     setConfig((c) => ({ ...c, ...patch }));
@@ -1033,16 +1000,36 @@ export default function Setup() {
                     </p>
                   </s-stack>
 
-                  {data.theme && (
+                  {theme && drawerOff && (
                     <s-banner
-                      tone={data.theme.supported ? "success" : "warning"}
+                      tone="warning"
+                      heading={`Your theme (${theme.name}) has its cart drawer turned off`}
+                    >
+                      <s-paragraph>
+                        Shoppers won&apos;t see the upsell in a drawer. To turn
+                        the drawer on, open your theme settings, go to Cart, set
+                        Type to Drawer and save. Or choose &ldquo;Cart page
+                        only&rdquo; below and add the upsell to your cart page.
+                      </s-paragraph>
+                      <s-button
+                        slot="secondary-actions"
+                        href={links.settings}
+                        target="_blank"
+                      >
+                        Open theme settings
+                      </s-button>
+                    </s-banner>
+                  )}
+                  {theme && !drawerOff && (
+                    <s-banner
+                      tone={theme.supported ? "success" : "warning"}
                       heading={
-                        data.theme.supported
-                          ? `Your theme (${data.theme.name}) is supported`
-                          : `We haven't tested your theme (${data.theme.name}) yet`
+                        theme.supported
+                          ? `Your theme (${theme.name}) is supported`
+                          : `We haven't tested your theme (${theme.name}) yet`
                       }
                     >
-                      {!data.theme.supported && (
+                      {!theme.supported && (
                         <s-paragraph>
                           We&apos;ll still try to find your cart drawer
                           automatically. Use &ldquo;Open my store to
@@ -1052,6 +1039,11 @@ export default function Setup() {
                       )}
                     </s-banner>
                   )}
+                  <p className="trm-sr" aria-live="polite">
+                    {drawerOff
+                      ? "Your theme's cart drawer is turned off, so shoppers won't see the upsell in it."
+                      : ""}
+                  </p>
 
                   <Choices
                     label="Where in the cart drawer?"

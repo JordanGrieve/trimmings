@@ -256,7 +256,8 @@ written in the PR.
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
   of that theme, with a comment saying when. Unverified entries stay marked
   `UNVERIFIED` (today Horizon and Dawn are verified). Setup tells the merchant their
-  theme works from the same markers in the theme's code (`app/lib/theme-support.ts`).
+  theme works from the same markers in the theme's code, and warns when the theme's own
+  settings turn its cart drawer off (`app/lib/theme-support.ts`, `app.theme-check.tsx`).
 - After changing it, run `npm run build:storefront` and commit the regenerated
   `extensions/trimmings-cart/assets/*`. CI fails if they differ.
 
@@ -694,6 +695,7 @@ see no difference; only the daily product-list refresh stops, so the list goes s
 |---|---|
 | Merchant offline or network drops on Setup | Edits are copied to `localStorage` while the form is dirty (`app/lib/setup-draft.ts`). Save offline is refused in the browser (`clientAction`), the form and draft stay, the banner says so, and it retries once on the `online` event |
 | Setup's product preview can't load (Shopify error, dropped connection, our server down) | The preview shows sample products and a warning; the form and draft stay. Shopify errors are caught in the loader; a request that fails before reaching it is caught by the preview route's `clientLoader`. Offline, it waits for the `online` event |
+| Setup's theme check can't load | The last step shows no theme message; the form and draft stay (`app.theme-check.tsx`) |
 | Shopify's recommendations slow or failing ("Matches the cart") | The card shows best sellers after at most 1 s; a late answer redraws it, a failed one is tried again on the next cart change |
 | Our server 5xx, down or mid-deploy | `clientAction` turns it into a "not saved yet" banner with Try again instead of the error page; the draft stays |
 | Shopify write OK, our DB write fails | The metafield (what the store uses) is saved; the audit row and `config_version` bump are not, and the merchant sees "not saved". Try again re-saves the same settings (not a conflict) and writes the audit row |

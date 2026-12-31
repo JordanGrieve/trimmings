@@ -255,7 +255,8 @@ written in the PR.
   2026-12-30).
 - Every theme selector in `REGISTRY` / `CART_PAGE` must be verified on a real store
   of that theme, with a comment saying when. Unverified entries stay marked
-  `UNVERIFIED` (today only Horizon is verified).
+  `UNVERIFIED` (today Horizon and Dawn are verified). Setup tells the merchant their
+  theme works from the same markers in the theme's code (`app/lib/theme-support.ts`).
 - After changing it, run `npm run build:storefront` and commit the regenerated
   `extensions/trimmings-cart/assets/*`. CI fails if they differ.
 

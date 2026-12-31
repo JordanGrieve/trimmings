@@ -50,7 +50,11 @@ import {
   type UpsellConfig,
 } from "../lib/upsell-config";
 import { CardPreview } from "../components/CardPreview";
-import { isKnownDrawerTheme } from "../lib/theme-support";
+import {
+  DRAWER_FILES,
+  hasKnownDrawer,
+  type ThemeFiles,
+} from "../lib/theme-support";
 import { handleBestEffortError } from "../lib/monitoring.server";
 import {
   themeEditorLinks,
@@ -93,13 +97,35 @@ export const loader = async ({ request }: LoaderFunctionArgs) => {
   try {
     const res = await admin.graphql(
       `#graphql
-      query TrimmingsMainTheme { themes(first: 1, roles: [MAIN]) { nodes { name } } }`,
+      query TrimmingsMainTheme($files: [String!]!) {
+        themes(first: 1, roles: [MAIN]) {
+          nodes {
+            name
+            files(first: 2, filenames: $files) {
+              nodes { body { ... on OnlineStoreThemeFileBodyText { content } } }
+              userErrors { code }
+            }
+          }
+        }
+      }`,
+      { variables: { files: DRAWER_FILES } },
     );
     const json = (await res.json()) as {
-      data?: { themes: { nodes: { name: string }[] } };
+      data?: {
+        themes: {
+          nodes: {
+            name: string;
+            files: ThemeFiles | null;
+          }[];
+        };
+      };
     };
-    const name = json.data?.themes.nodes[0]?.name;
-    if (name) theme = { name, supported: isKnownDrawerTheme(name) };
+    const main = json.data?.themes.nodes[0];
+    if (main)
+      theme = {
+        name: main.name,
+        supported: hasKnownDrawer(main.files),
+      };
   } catch (e) {
     handleBestEffortError(e, "setup: published theme", session.shop);
   }

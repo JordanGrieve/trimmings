@@ -26,11 +26,13 @@
 
   /* Known cart drawers. `root` finds the drawer; `before` is the element we insert
    * the upsell above (usually the footer with the checkout button).
-   * UNVERIFIED: every selector here must be confirmed on a real store of each theme. */
+   * UNVERIFIED except Horizon and Dawn: confirm every other selector on a real store. */
   /* `into`: append at the end of that element (e.g. a scrolling items list).
    * `before`: insert above that element (e.g. the footer with checkout).
    * Horizon: verified against the theme's snippets/cart-drawer.liquid (Nov 2026).
-   * The items list scrolls while the summary stays fixed, so we join the list. */
+   * The items list scrolls while the summary stays fixed, so we join the list.
+   * Dawn: verified on trimmings-test's Dawn-based theme (2026-12-30).
+   * Setup's theme check looks for the same drawers: app/lib/theme-support.ts. */
   var REGISTRY = [
     {
       name: "Horizon",

@@ -8,7 +8,7 @@ import styles from "./styles.module.css";
 // the webhooks, storefront/trimmings.js, app/lib/sentry-scrub.ts and
 // app/lib/request-log.ts and the retention job (app/jobs/queue.server.ts) on 5 Dec 2026.
 
-const UPDATED = "30 December 2026";
+const UPDATED = "31 December 2026";
 
 // Set to the public privacy/support address once it exists (docs/app-review-checklist.md).
 const CONTACT_EMAIL: string | null = null;
@@ -93,7 +93,8 @@ export default function Privacy() {
             </li>
             <li>
               <strong>Themes:</strong> to check whether the card is turned on in
-              your theme. We store nothing from your theme.
+              your theme and works with its cart drawer. We store nothing from
+              your theme.
             </li>
             <li>
               <strong>Access tokens:</strong> the keys Shopify gives the app to

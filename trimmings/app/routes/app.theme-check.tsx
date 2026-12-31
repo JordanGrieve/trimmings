@@ -8,15 +8,16 @@ import {
   type ThemeFiles,
 } from "../lib/theme-support";
 
-// Resource route for Setup's last step, fetched by app/lib/use-theme-check.ts. Its own
-// route so Setup can ask again when the merchant comes back from the theme editor
-// without reloading the form's settings.
+// Resource route for Setup's last step and Home's status, fetched by
+// app/lib/use-theme-check.ts. Its own route so they can ask again when the merchant
+// comes back from the theme editor without reloading the page's data.
 
 export const loader = async ({
   request,
 }: LoaderFunctionArgs): Promise<ThemeCheck | null> => {
   const { admin, session } = await authenticate.admin(request);
-  // Best-effort: without an answer the step shows no theme message.
+  // Best-effort: without an answer Setup shows no theme message and Home goes by
+  // the app embed alone.
   try {
     const res = await admin.graphql(
       `#graphql

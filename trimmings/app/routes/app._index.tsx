@@ -28,6 +28,9 @@ import {
   type SaleStatus,
 } from "../lib/stats";
 import { themeEditorLinks, usePlacement } from "../lib/use-placement";
+import { useThemeCheck } from "../lib/use-theme-check";
+import { cardStatus } from "../lib/card-status";
+import type { DrawerMode } from "../lib/upsell-config";
 import { SalesChart } from "../components/SalesChart";
 
 export const loader = async ({ request }: LoaderFunctionArgs) => {
@@ -528,13 +531,27 @@ function StoreStatus({
   locale,
 }: {
   enabled: boolean;
-  drawerMode: string;
+  drawerMode: DrawerMode;
   apiKey: string;
   plan: PlanSummary;
   locale: string;
 }) {
   const fetcher = useFetcher();
   const { placement, recheck } = usePlacement(enabled);
+  // Only automatic placement depends on the theme's own drawer setting.
+  const checksTheme = enabled && drawerMode === "auto";
+  const { theme, checked } = useThemeCheck(checksTheme);
+  const status =
+    placement.state !== "ready"
+      ? placement.state
+      : checksTheme && !checked
+        ? "checking"
+        : cardStatus({
+            mode: drawerMode,
+            embed: placement.embed,
+            block: placement.block,
+            drawerOff: theme?.drawerOff ?? null,
+          });
   // Pausing or resuming swaps the whole banner, removing the focused button: move
   // focus to the new banner so keyboard and screen reader users hear the new state.
   const wrapper = useRef<HTMLDivElement>(null);
@@ -546,6 +563,22 @@ function StoreStatus({
       wrapper.current?.focus();
     }
   }, [fetcher.state, enabled]);
+  // The same when the merchant leaves from one of the banner's buttons, fixes something
+  // in the theme editor and comes back to a new banner without that button.
+  const leftFromHere = useRef(false);
+  useEffect(() => {
+    const onBlur = () => {
+      leftFromHere.current = !!wrapper.current?.contains(
+        document.activeElement,
+      );
+    };
+    window.addEventListener("blur", onBlur);
+    return () => window.removeEventListener("blur", onBlur);
+  }, []);
+  useEffect(() => {
+    if (leftFromHere.current && document.activeElement === document.body)
+      wrapper.current?.focus();
+  }, [status]);
   const links = themeEditorLinks(apiKey);
   const toggle = (intent: "pause" | "resume") =>
     fetcher.submit({ intent }, { method: "POST" });
@@ -598,10 +631,10 @@ function StoreStatus({
       </s-button>
     );
 
-    if (placement.state === "checking") {
+    if (status === "checking") {
       return <Banner tone="info" heading="Checking your store…" />;
     }
-    if (placement.state === "error") {
+    if (status === "error") {
       return (
         <Banner tone="info" heading="We couldn't check your theme just now">
           <s-paragraph>
@@ -618,22 +651,40 @@ function StoreStatus({
       );
     }
 
-    const drawerOn = drawerMode !== "off" && placement.embed;
-    if (drawerOn || (drawerMode === "off" && placement.block)) {
-      const where = drawerOn
-        ? placement.block
+    if (
+      status === "drawer-and-page" ||
+      status === "page" ||
+      status === "page-drawer-off"
+    ) {
+      const where =
+        status === "drawer-and-page"
           ? "in your cart drawer and on your cart page"
-          : "in your cart drawer"
-        : "on your cart page";
+          : "on your cart page";
       return (
         <Banner tone="success" heading="Your cart upsell is live">
           <s-paragraph>{`Shoppers see it ${where}.`}</s-paragraph>
+          {status === "page-drawer-off" && (
+            <s-paragraph>
+              Your theme&apos;s cart drawer is turned off. To show the upsell
+              there too, open your theme settings, go to Cart, set Type (or Cart
+              type) to Drawer and save.
+            </s-paragraph>
+          )}
+          {status === "page-drawer-off" && (
+            <s-button
+              slot="secondary-actions"
+              href={links.settings}
+              target="_blank"
+            >
+              Open theme settings
+            </s-button>
+          )}
           {pause}
         </Banner>
       );
     }
 
-    if (placement.block) {
+    if (status === "page-embed-off") {
       return (
         <Banner tone="warning" heading="Only showing on your cart page">
           <s-paragraph>

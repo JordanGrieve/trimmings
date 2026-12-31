@@ -50,8 +50,9 @@ export function hasKnownDrawer(files: ThemeFiles | null): boolean {
 /**
  * Whether the merchant's theme settings switch its cart drawer off, so the card has no
  * drawer to show in. Dawn and Horizon both call the setting `cart_type` ("Type" under
- * Cart; "Cart type" in Dawn before 16) and leave the drawer out of the page unless it is "drawer". Only their other
- * values count as off, so a theme with its own values never gets a false warning.
+ * Cart; "Cart type" in Dawn before 15.3) and leave the drawer out of the page unless it
+ * is "drawer". Only their other values count as off, so a theme with its own values
+ * never gets a false warning.
  * Throws if the settings can't be read.
  */
 export function drawerTurnedOff(files: ThemeFiles): boolean {
@@ -92,8 +93,8 @@ export function drawerTurnedOff(files: ThemeFiles): boolean {
 export interface ThemeCheck {
   name: string;
   supported: boolean;
-  /** Only ever true for a supported theme. */
-  drawerOff: boolean;
+  /** Null when we can't say: another theme's drawer, or settings we couldn't read. */
+  drawerOff: boolean | null;
 }
 
 /** Throws if the drawer files can't be read. Unreadable settings go to `onError`: the
@@ -103,7 +104,7 @@ export function checkTheme(
   onError: (e: unknown) => void,
 ): ThemeCheck {
   const supported = hasKnownDrawer(theme.files);
-  let drawerOff = false;
+  let drawerOff: boolean | null = null;
   if (supported && theme.files) {
     try {
       drawerOff = drawerTurnedOff(theme.files);
@@ -112,4 +113,23 @@ export function checkTheme(
     }
   }
   return { name: theme.name, supported, drawerOff };
+}
+
+export interface ThemeState {
+  theme: ThemeCheck | null;
+  /** The last check found the drawer on after it was off, e.g. in the theme editor. */
+  turnedOn: boolean;
+}
+
+/** The state after another check. One that couldn't read the cart setting keeps what we
+ * knew about the same theme: not knowing is never "turned on". */
+export function afterCheck(prev: ThemeState, next: ThemeCheck): ThemeState {
+  const known = prev.theme?.name === next.name ? prev.theme.drawerOff : null;
+  return {
+    theme:
+      next.supported && next.drawerOff === null
+        ? { ...next, drawerOff: known }
+        : next,
+    turnedOn: prev.theme?.drawerOff === true && next.drawerOff === false,
+  };
 }

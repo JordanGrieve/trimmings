@@ -1002,7 +1002,13 @@ export default function Setup() {
                   <div
                     ref={themeMessage}
                     role="group"
-                    aria-label="Your theme"
+                    // Says the news itself when it takes focus: a focus move can
+                    // cut off the live message below.
+                    aria-label={
+                      turnedOn
+                        ? "Your theme's cart drawer is turned on."
+                        : "Your theme"
+                    }
                     tabIndex={-1}
                     style={{ outline: "none" }}
                   >

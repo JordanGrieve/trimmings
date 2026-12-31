@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { ThemeCheck } from "./theme-support";
+import { useCallback, useEffect, useState } from "react";
+import { afterCheck, type ThemeCheck, type ThemeState } from "./theme-support";
 
 /**
  * Does the card know the published theme's cart drawer, and is that drawer switched
@@ -10,20 +10,17 @@ import type { ThemeCheck } from "./theme-support";
  * loads the route's code on first use, and if the connection is down or a deploy is
  * under way then, it replaces the Setup form with an error page or reloads it.
  */
-export function useThemeCheck(enabled: boolean) {
-  const [theme, setTheme] = useState<ThemeCheck | null>(null);
-  // The drawer was off and a later check found it on: said aloud, once.
-  const [turnedOn, setTurnedOn] = useState(false);
-  const wasOff = useRef(false);
+export function useThemeCheck(enabled: boolean): ThemeState {
+  const [state, setState] = useState<ThemeState>({
+    theme: null,
+    turnedOn: false,
+  });
 
   const check = useCallback(async (signal: AbortSignal) => {
     try {
       const res = await fetch("/app/theme-check", { signal });
       const next = res.ok ? ((await res.json()) as ThemeCheck | null) : null;
-      if (!next || signal.aborted) return;
-      setTurnedOn(wasOff.current && !next.drawerOff);
-      wasOff.current = next.drawerOff;
-      setTheme(next);
+      if (next && !signal.aborted) setState((prev) => afterCheck(prev, next));
     } catch {
       // Offline, replaced by a newer check, or our server is down (which reports its
       // own errors). The message is only a hint, so the last answer stays.
@@ -46,5 +43,5 @@ export function useThemeCheck(enabled: boolean) {
     };
   }, [enabled, check]);
 
-  return { theme, turnedOn };
+  return state;
 }

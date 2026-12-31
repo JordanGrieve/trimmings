@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
+  afterCheck,
   checkTheme,
   DRAWER_FILES,
   drawerTurnedOff,
@@ -201,6 +202,41 @@ test("the theme check: on, off, unreadable settings, unknown theme", () => {
   const known = { name: "T", supported: true, drawerOff: false, errors: 0 };
   assert.deepEqual(check(DAWN, on), known);
   assert.deepEqual(check(DAWN, off), { ...known, drawerOff: true });
-  assert.deepEqual(check(DAWN, none), { ...known, errors: 1 });
-  assert.deepEqual(check("", off), { ...known, supported: false });
+  assert.deepEqual(check(DAWN, none), {
+    ...known,
+    drawerOff: null,
+    errors: 1,
+  });
+  assert.deepEqual(check("", off), {
+    ...known,
+    supported: false,
+    drawerOff: null,
+  });
+});
+
+test("only a drawer seen off and then on is 'turned on'", () => {
+  const theme = (drawerOff: boolean | null, name = "T", supported = true) => ({
+    name,
+    supported,
+    drawerOff,
+  });
+  const start = { theme: null, turnedOn: false };
+  const off = afterCheck(start, theme(true));
+  assert.deepEqual(off, { theme: theme(true), turnedOn: false });
+  assert.deepEqual(afterCheck(off, theme(false)), {
+    theme: theme(false),
+    turnedOn: true,
+  });
+  assert.equal(afterCheck(start, theme(false)).turnedOn, false);
+  // Settings unreadable this time: the warning stays.
+  assert.deepEqual(afterCheck(off, theme(null)), off);
+  // Another theme published since: nothing carries over.
+  assert.deepEqual(afterCheck(off, theme(null, "U")), {
+    theme: theme(null, "U"),
+    turnedOn: false,
+  });
+  assert.deepEqual(afterCheck(off, theme(null, "T", false)), {
+    theme: theme(null, "T", false),
+    turnedOn: false,
+  });
 });
